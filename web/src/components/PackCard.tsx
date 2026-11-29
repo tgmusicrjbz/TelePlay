@@ -39,11 +39,14 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
     const deletePack=(deleteFiles:boolean)=>{setConfirmDelete(false);addToast('حذف در پس‌زمینه شروع شد…','info');void remove.mutateAsync({id:pack.id,deleteFiles}).then(()=>addToast(deleteFiles?'جعبه و محتویاتش حذف شدند.':'جعبه حذف شد.')).catch((error:any)=>addToast(error?.response?.data?.detail||'حذف جعبه انجام نشد.','error'))};
     useEffect(()=>{if(!menuOpen&&!confirmDelete)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape'){setMenuOpen(false);setConfirmDelete(false)}};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close)},[confirmDelete,menuOpen]);
     const isMobile=window.innerWidth<640;
+    const desktopMenuWidth=Math.min(448,window.innerWidth-20);
+    const desktopMenuHeight=286;
     const desktopMenuStyle=menuAnchor&&!isMobile?{
-        left:Math.min(Math.max(10,menuAnchor.right-248),Math.max(10,window.innerWidth-258)),
-        top:Math.min(Math.max(10,menuAnchor.bottom+8),Math.max(10,window.innerHeight-374)),
+        width:desktopMenuWidth,
+        left:Math.min(Math.max(10,menuAnchor.left-desktopMenuWidth/2),Math.max(10,window.innerWidth-desktopMenuWidth-10)),
+        top:Math.min(Math.max(10,menuAnchor.bottom+8),Math.max(10,window.innerHeight-desktopMenuHeight-10)),
     }:undefined;
-    const menuActions=<div className={isMobile?'grid grid-cols-2 gap-2':'space-y-1'}>
+    const menuActions=<div data-pack-menu-actions className="grid grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain">
         <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" onClick={()=>{setMenuOpen(false);onOpen()}}><ExternalLink className="h-5 w-5"/> بازکردن</button>
         <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" onClick={openEdit}><Pencil className="h-5 w-5"/> ویرایش جعبه</button>
         <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" disabled={sending} onClick={()=>void sendToTelegram()}>{sending?<Loader2 className="h-5 w-5 animate-spin"/>:<Send className="h-5 w-5"/>} ارسال به تلگرام</button>
@@ -55,14 +58,14 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
     </div>;
     const menu=menuOpen&&createPortal(<>
         <button type="button" aria-label="بستن منوی جعبه" className="fixed inset-0 z-[279] bg-black/65 backdrop-blur-sm sm:bg-black/25" onClick={()=>setMenuOpen(false)}/>
-        <section dir="rtl" className={`black-glass-menu fixed z-[280] text-right ${isMobile?'inset-x-0 bottom-0 rounded-t-[2rem] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] animate-slide-up':'w-[248px] rounded-2xl p-2 animate-scale-in'}`} style={desktopMenuStyle} onClick={event=>event.stopPropagation()}>
+        <section dir="rtl" data-pack-context-menu className={`black-glass-menu fixed z-[280] max-h-[calc(100dvh-1.25rem)] overflow-hidden text-right ${isMobile?'inset-x-0 bottom-0 rounded-t-[2rem] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] animate-slide-up':'rounded-2xl p-2 animate-scale-in'}`} style={desktopMenuStyle} onClick={event=>event.stopPropagation()}>
             {isMobile&&<span className="mx-auto mb-3 block h-1 w-11 rounded-full bg-white/20"/>}
             <header className={`flex items-center gap-3 ${isMobile?'mb-4 px-1':'border-b border-white/[.07] px-2 pb-2 pt-1'}`}>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-500/12 text-primary-200"><Boxes className="h-5 w-5"/></span>
                 <span className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm">{pack.name}</strong><small className="mt-0.5 block text-[10px] text-dark-500">{meta}</small></span>
                 <button type="button" className="btn-icon h-9 w-9" onClick={()=>setMenuOpen(false)} aria-label="بستن"><X className="h-4 w-4"/></button>
             </header>
-            <div className={isMobile?'':'pt-2'}>{menuActions}</div>
+            <div className={`${isMobile?'':'pt-2'} min-h-0 overflow-y-auto`}>{menuActions}</div>
         </section>
     </>,document.body);
     const deleteDialog=confirmDelete&&createPortal(<div className="fixed inset-0 z-[290] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center" onClick={()=>setConfirmDelete(false)}><section dir="rtl" className="w-full max-w-sm rounded-3xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl" onClick={event=>event.stopPropagation()}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-500/10 text-red-300"><Trash2 className="h-5 w-5"/></span><h3 className="flex-1 font-bold">حذف جعبه</h3><button className="btn-icon" onClick={()=>setConfirmDelete(false)}><X className="h-4 w-4"/></button></div><p dir="auto" className="mt-4 break-words text-sm leading-7 text-dark-300">برای فایل‌های داخل «{pack.name}» چه اتفاقی بیفتد؟</p><div className="mt-5 grid gap-2"><button className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-semibold text-white" onClick={()=>deletePack(true)}><Trash2 className="h-4 w-4"/>حذف جعبه و محتویات</button><button className="btn-secondary min-h-11" onClick={()=>deletePack(false)}>فقط حذف جعبه</button><button className="min-h-10 text-sm text-dark-400" onClick={()=>setConfirmDelete(false)}>بی‌خیال</button></div></section></div>,document.body);

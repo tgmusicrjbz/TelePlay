@@ -18,6 +18,7 @@ try {
     const browserSource = await readFile(path.resolve(process.cwd(), 'src/components/FileBrowser.tsx'), 'utf8');
     const sidebarSource = await readFile(path.resolve(process.cwd(), 'src/components/Sidebar.tsx'), 'utf8');
     const playlistSource = await readFile(path.resolve(process.cwd(), 'src/components/PlaylistBrowser.tsx'), 'utf8');
+    const packCardSource = await readFile(path.resolve(process.cwd(), 'src/components/PackCard.tsx'), 'utf8');
     const speechSource = await readFile(path.resolve(process.cwd(), 'src/components/TTSSettingsPanel.tsx'), 'utf8');
     const apiSource = await readFile(path.resolve(process.cwd(), 'src/lib/api.ts'), 'utf8');
     const mediaPlayerSource = await readFile(path.resolve(process.cwd(), 'src/components/MediaPlayer.tsx'), 'utf8');
@@ -50,6 +51,9 @@ try {
     assert.equal(playlistSource.includes('maxHeight: window.innerHeight - edge * 2'), true, 'playlist menus must stay inside the desktop viewport');
     assert.equal(playlistSource.includes('const railClearance = window.innerWidth >= 768 ? 112 : edge'), true, 'desktop playlist menus must stay clear of the right navigation rail');
     assert.equal(playlistSource.includes('style={{zIndex:2147483000}}'), true, 'playlist menus must render above the persistent navigation rail');
+    assert.equal(packCardSource.includes('data-pack-menu-actions className="grid grid-cols-2'), true, 'pack actions must use a compact two-column menu');
+    assert.equal(packCardSource.includes('max-h-[calc(100dvh-1.25rem)] overflow-hidden'), true, 'pack menus must remain inside the viewport');
+    assert.equal(packCardSource.includes('window.innerHeight-desktopMenuHeight-10'), true, 'desktop pack menus must clamp their vertical position to the viewport');
     assert.equal(playlistSource.includes('menu && createPortal('), true, 'the playlist-detail three-dot menu must escape the page stacking context');
     assert.equal(playlistSource.includes('data-playlist-detail-desktop-menu'), true, 'the playlist-detail menu must open beside its trigger on desktop');
     assert.equal(browserSource.includes('aria-label="انتخاب نوع محتوا"'), false, 'the cabinet must not use the redundant files/folders segmented bar');
