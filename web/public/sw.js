@@ -139,6 +139,17 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const cachedShell = (await cache.match('/index.html')) || (await cache.match('/'));
+      // A user-triggered recovery must be allowed to fetch a fresh HTML shell.
+      // Ordinary navigations stay cache-first so installed/offline launches are fast.
+      if (url.searchParams.has('recover')) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 6500);
+        try {
+          const fresh = await fetch(request, { cache: 'no-store', signal: controller.signal });
+          if (fresh.ok && (fresh.headers.get('content-type') || '').includes('text/html')) return fresh;
+        } catch { /* Fall through to the last known-good shell. */ }
+        finally { clearTimeout(timeout); }
+      }
       // A cached HTML shell must stay paired with the exact hashed assets that
       // were installed with it. Updating HTML inside an old cache can produce a
       // blank page if connectivity drops between deployment requests.

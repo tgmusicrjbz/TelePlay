@@ -47,6 +47,22 @@
   let ready = false;
   let recovering = false;
   let rootObserver;
+  const firstSuccessful = probes => new Promise((resolve, reject) => {
+    let failures = 0;
+    probes.forEach(probe => Promise.resolve(probe).then(resolve, () => {
+      failures += 1;
+      if (failures === probes.length) reject(new Error('All recovery probes failed'));
+    }));
+  });
+  const setBootStatus = (message, loading = true) => {
+    if (!bootStatus) return;
+    const copy = bootStatus.querySelector('[data-komod-startup-copy]');
+    const spinner = bootStatus.querySelector('.komod-boot-spinner');
+    if (copy) copy.textContent = message;
+    else bootStatus.textContent = message;
+    if (spinner) spinner.style.display = loading ? 'block' : 'none';
+    bootStatus.style.display = 'flex';
+  };
   const rootHasContent = () => {
     const root = document.getElementById('root');
     return Boolean(root?.childElementCount && !root.querySelector('[data-komod-boot]'));
@@ -72,15 +88,26 @@
     recovering = true;
     if (recovery) recovery.style.display = 'flex';
     recovery.disabled = true;
-    recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>در حال بازیابی…</span>';
+    recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)"><span class="komod-boot-spinner" aria-hidden="true"></span></span><span>در حال بازیابی…</span>';
+    setBootStatus('در حال دریافت نسخهٔ سالم برنامه…');
+    let reachable = false;
     try {
-      let reachable = false;
       if (navigator.onLine) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2200);
-        try { reachable = (await fetch('/health', { cache: 'no-store', signal: controller.signal })).ok; }
-        catch {}
-        finally { clearTimeout(timer); }
+        const timer = setTimeout(() => controller.abort(), 6000);
+        const stamp = Date.now();
+        const healthProbe = fetch(`/health?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
+          .then(response => { if (!response.ok) throw new Error('health unavailable'); return true; });
+        const shellProbe = fetch(`/index.html?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
+          .then(async response => {
+            if (!response.ok) throw new Error('shell unavailable');
+            const html = await response.text();
+            if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('invalid shell');
+            return true;
+          });
+        try { reachable = await firstSuccessful([healthProbe, shellProbe]); }
+        catch { reachable = false; }
+        finally { clearTimeout(timer); controller.abort(); }
       }
       if (reachable) {
         const tasks = [];
@@ -92,7 +119,18 @@
         registration?.active?.postMessage({ type: 'WARM_OFFLINE' });
       }
     } catch {}
-    const target = new URL('/', location.origin);
+    if (!reachable) {
+      recovering = false;
+      if (recovery) {
+        recovery.disabled = false;
+        recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>تلاش دوباره</span>';
+      }
+      setBootStatus(navigator.onLine ? 'سرور هنوز پاسخ نداده است؛ اتصال یا VPN را بررسی کن و دوباره تلاش کن.' : 'اینترنت دستگاه قطع است؛ برای بازیابی نسخهٔ برنامه باید آنلاین شوی.', false);
+      return;
+    }
+    setBootStatus('نسخهٔ سالم دریافت شد؛ در حال بازکردن کمد…');
+    const target = new URL(location.href);
+    target.searchParams.delete('recover');
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
@@ -103,16 +141,15 @@
   // therefore offered as a manual fallback and never races normal boot.
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    bootStatus.textContent = navigator.onLine
+    setBootStatus(navigator.onLine
       ? 'در حال آماده‌سازی کمد…'
-      : 'اینترنت قطع است؛ نسخهٔ ذخیره‌شده در حال بازشدن است…';
-    bootStatus.style.display = 'block';
+      : 'اینترنت قطع است؛ نسخهٔ ذخیره‌شده در حال بازشدن است…');
   }, 3000);
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    bootStatus.textContent = navigator.onLine
-      ? 'راه‌اندازی بیشتر از معمول طول کشیده؛ اتصال سرور یا VPN را بررسی کن.'
-      : 'اینترنت قطع است؛ در حال تلاش برای باز کردن نسخهٔ ذخیره‌شده…';
+    setBootStatus(navigator.onLine
+      ? 'راه‌اندازی هنوز کامل نشده؛ می‌توانی کمی صبر کنی یا بازیابی را امتحان کنی.'
+      : 'اینترنت قطع است؛ در حال تلاش برای باز کردن نسخهٔ ذخیره‌شده…');
   }, 7000);
   setTimeout(showIfBlank, 9000);
   recovery?.addEventListener('click', () => void recoverApplication());

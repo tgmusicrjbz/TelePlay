@@ -27,6 +27,11 @@ try {
     assert.equal(indexSource.includes('در حال باز کردن کمد…'), false, 'the old cabinet boot message must not be rendered before React');
     assert.equal(bootSource.includes('recoverApplication(true)'), false, 'slow startup must not automatically clear caches and reload');
     assert.equal(bootSource.includes('}, 3000);'), true, 'startup status must not flash during a normal sub-three-second boot');
+    assert.equal(indexSource.includes('@keyframes komod-spin'), true, 'recovery loading feedback must not depend on the main application stylesheet');
+    assert.equal(indexSource.includes('data-komod-startup-copy'), true, 'the boot spinner must remain visible while startup copy changes');
+    assert.equal(bootSource.includes('/index.html?recover_probe='), true, 'manual recovery must verify the application shell when health checks are slow');
+    assert.equal(bootSource.includes('راه‌اندازی بیشتر از معمول طول کشیده؛ اتصال سرور یا VPN را بررسی کن.'), false, 'slow startup alone must not be mislabeled as an internet or VPN failure');
+    assert.equal(workerSource.includes("url.searchParams.has('recover')"), true, 'manual recovery navigation must get a chance to bypass a stale cached shell');
     assert.equal(bootSource.includes('new MutationObserver(() => { if (rootHasContent()) finishReady(); })'), true, 'startup status must disappear as soon as React renders');
     assert.equal(workerSource.includes('}).then(() => self.skipWaiting())'), false, 'an update must not activate and reload an active player without confirmation');
     const downloadActionIndex = contextMenuSource.indexOf('<ActionTile icon={<Download/>} label="دانلود"');

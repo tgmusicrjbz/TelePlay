@@ -20,11 +20,20 @@
     <meta property="og:description" content="فایل‌های تلگرامت را یکجا ذخیره، مرتب و پخش کن." />
     <meta property="og:image" content="/komod-512.png" />
     <link rel="stylesheet" href="/src/boot.css" />
+    <!-- Keep recovery usable even when the hashed application stylesheet is the broken asset. -->
+    <style>
+      html,body{min-height:100%;background:#070b16;color:#f8fafc}body{margin:0;font-family:Vazirmatn,Tahoma,system-ui,-apple-system,sans-serif}
+      .komod-startup-status{display:none;position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));z-index:2147483646;transform:translateX(-50%);align-items:center;gap:9px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:11px 14px;border:1px solid #a855f733;border-radius:14px;color:#e2e8f0;background:#0f172af2;box-shadow:0 18px 45px #0009;font-size:12px;line-height:1.7;text-align:center;white-space:normal;backdrop-filter:blur(18px)}
+      .komod-boot-spinner{width:16px;height:16px;flex:0 0 auto;border:2px solid #d8b4fe;border-top-color:transparent;border-radius:999px;animation:komod-spin .8s linear infinite}
+      #komod-recovery:disabled{cursor:wait;opacity:.82}#komod-recovery .komod-boot-spinner{width:17px;height:17px}
+      @keyframes komod-spin{to{transform:rotate(360deg)}}
+      @media(prefers-reduced-motion:reduce){.komod-boot-spinner{animation-duration:1.8s}}
+    </style>
     <!-- Reading fonts are attached after first paint; they never gate offline boot. -->
   </head>
   <body class="bg-dark-950 text-white">
     <div id="root"></div>
-    <div id="komod-startup-status" class="komod-startup-status" role="status" aria-live="polite">در حال آماده‌سازی کمد…</div>
+    <div id="komod-startup-status" class="komod-startup-status" role="status" aria-live="polite"><span class="komod-boot-spinner" aria-hidden="true"></span><span data-komod-startup-copy>در حال آماده‌سازی کمد…</span></div>
     <button id="komod-recovery" type="button" aria-label="بازیابی کمد" style="display:none;align-items:center;gap:8px;position:fixed;left:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:2147483647;border:1px solid rgb(168 85 247 / .28);border-radius:16px;padding:11px 14px;background:rgb(15 23 42 / .96);color:#f8fafc;font:600 13px Vazirmatn,Tahoma,system-ui;box-shadow:0 18px 45px #0009;backdrop-filter:blur(18px)"><span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>بازیابی کمد</span></button>
     <script src="/boot.js"></script>
     <script type="module" src="/src/main.tsx"></script>

@@ -1,17 +1,38 @@
 const SHELL_CACHE_PREFIX = 'komod-shell-';
 const LAZY_RETRY_PREFIX = 'komod-lazy-retry:';
 
-export async function originIsReachable(timeout = 2200): Promise<boolean> {
+const firstSuccessful = <T>(probes: Promise<T>[]): Promise<T> => new Promise((resolve, reject) => {
+    let failures = 0;
+    probes.forEach(probe => void probe.then(resolve, () => {
+        failures += 1;
+        if (failures === probes.length) reject(new Error('All recovery probes failed'));
+    }));
+});
+
+export async function originIsReachable(timeout = 5000): Promise<boolean> {
     if (!navigator.onLine) return false;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeout);
     try {
-        const response = await fetch('/health', { cache: 'no-store', signal: controller.signal });
-        return response.ok;
+        const stamp = Date.now();
+        const healthProbe = fetch(`/health?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
+            .then(response => {
+                if (!response.ok) throw new Error('Health endpoint is unavailable');
+                return true;
+            });
+        const shellProbe = fetch(`/index.html?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
+            .then(async response => {
+                if (!response.ok) throw new Error('Application shell is unavailable');
+                const html = await response.text();
+                if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('Application shell is invalid');
+                return true;
+            });
+        return await firstSuccessful([healthProbe, shellProbe]);
     } catch {
         return false;
     } finally {
         window.clearTimeout(timer);
+        controller.abort();
     }
 }
 

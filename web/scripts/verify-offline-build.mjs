@@ -33,8 +33,8 @@ if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml)) {
 if (!bootSource.includes("serviceWorker.register('/sw.js'")) {
     throw new Error('The service worker is not registered during the earliest boot stage.');
 }
-if (!bootSource.includes("fetch('/health'")) {
-    throw new Error('Boot recovery can erase the offline shell without checking the origin first.');
+if (!bootSource.includes('/health?recover_probe=') || !bootSource.includes('/index.html?recover_probe=')) {
+    throw new Error('Boot recovery can erase the offline shell without checking both the health endpoint and application HTML.');
 }
 if (appSource.includes("if(navigator.onLine&&!sessionStorage.getItem(marker))")) {
     throw new Error('Lazy bundle recovery still trusts navigator.onLine and may erase a healthy offline shell.');

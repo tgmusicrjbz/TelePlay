@@ -19,6 +19,15 @@ describe('application recovery', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('accepts a valid application shell when the health endpoint is slow or unavailable', async () => {
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+            const url = String(input);
+            if (url.startsWith('/health')) return new Response('', { status: 503 });
+            return new Response('<!doctype html><div id="root"></div><script src="/boot.js"></script>', { status: 200 });
+        });
+        expect(await originIsReachable(100)).toBe(true);
+    });
+
     it('clears only Komod shell caches and lazy retry markers', async () => {
         sessionStorage.setItem('komod-lazy-retry:chunk', '1');
         sessionStorage.setItem('keep-me', '1');
