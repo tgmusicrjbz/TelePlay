@@ -45,7 +45,7 @@ export function InlineMediaPlayer({ file, expanded = false }: { file: TelegramFi
 
 function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline = false, inlineExpanded = false }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
-    const { playQueue, queueIndex, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
+    const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = `${file.id}:${file.stream_url}`;
@@ -179,6 +179,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
 
     const isVideo = file.file_type === 'video';
     const hasQueue = playQueue.length > 0;
+    const showTrackCounter = hasQueue && queueSource === 'playlist';
     const canShuffle = playQueue.length > 1;
     const shuffleAndContinue = () => {
         if (playQueue.length < 2) return;
@@ -697,6 +698,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const handlePlayerPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
         if (controlsLocked) return;
         const target = event.target as HTMLElement;
+        if (showVideoMoreMenu && !target.closest('[data-video-more-menu]')) {
+            setShowVideoMoreMenu(false);
+            revealControls();
+            return;
+        }
         if (target.closest('button, input, a, [role="menu"]')) {
             revealControls();
             return;
@@ -901,7 +907,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             className={`${isMinimized ? 'mini-player' : 'video-player'} ${inline ? 'relative h-full w-full overflow-hidden bg-black' : `fixed ${playerLayer}`} transition-all duration-300 ease-in-out ${
                 inline ? '' :
                 isMinimized
-                    ? 'bottom-[calc(4.65rem+env(safe-area-inset-bottom))] left-0 right-0 h-20 max-h-[25vh] border-t border-white/10 bg-dark-900 shadow-2xl md:bottom-0'
+                    ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] max-h-[25vh] rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-0 md:left-0 md:right-0 md:h-20 md:rounded-none md:border-x-0 md:border-b-0'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-media-kind={isVideo ? 'video' : 'audio'}
@@ -1073,7 +1079,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         <div className={`min-w-0 flex-1 ${inlineExpanded?'pl-24':''}`}>
                             {isVideo && <h3 dir="auto" className={`w-full truncate text-start font-medium text-white ${compactInline?'text-sm':'text-base sm:text-lg'}`} title={cleanFileName}>{cleanFileName}</h3>}
                         </div>
-                        {hasQueue && <p data-track-counter dir="rtl" className="absolute left-1/2 top-16 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl border border-white/15 bg-black/75 px-4 py-2 text-sm font-bold text-white shadow-xl backdrop-blur-md">ترک <span className="font-black text-primary-300">{queuePosition.toLocaleString('fa-IR')}</span> از <span className="font-black text-primary-300">{queueLength.toLocaleString('fa-IR')}</span></p>}
                         {!inline && <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
                              <button
                                 onClick={() => void minimizePlayer()}
@@ -1090,10 +1095,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                             </button>
                         </div>}
                     </div>
+                    {showTrackCounter && <p data-track-counter dir="rtl" className="absolute left-1/2 top-16 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl border border-white/15 bg-black/75 px-4 py-2 text-sm font-bold text-white shadow-xl backdrop-blur-md">ترک <span className="font-black text-primary-300">{queuePosition.toLocaleString('fa-IR')}</span> از <span className="font-black text-primary-300">{queueLength.toLocaleString('fa-IR')}</span></p>}
 
                     {/* Secondary tools stay away from the transport controls. */}
                     <div data-player-controls data-player-tools className={`absolute left-1/2 z-40 flex w-max max-w-[calc(100%-0.75rem)] -translate-x-1/2 flex-nowrap items-center justify-center gap-0.5 rounded-2xl border border-white/10 bg-black/45 shadow-xl backdrop-blur-md ${compactInline?'top-12 p-0.5':'top-28 p-1 sm:top-28 sm:gap-1 sm:p-1.5'}`}>
-                        {isVideo && <div className="relative">
+                        {isVideo && <div data-video-more-menu className="relative">
                             <button onClick={() => { setShowVideoMoreMenu(open => !open); setShowSpeedMenu(false); setShowSleepMenu(false); }} className={`rounded-lg p-2 transition-all ${showVideoMoreMenu || repeatMode !== 'off' || audioOnly || sleepMode !== 'off' ? 'bg-primary-500/25 text-primary-200' : 'text-white/80 hover:bg-white/10'}`} title="گزینه‌های بیشتر" aria-expanded={showVideoMoreMenu}><MoreHorizontal className="h-5 w-5"/></button>
                             {showVideoMoreMenu && <div role="menu" aria-label="گزینه‌های بیشتر ویدیو" dir="rtl" onPointerDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} className="absolute left-0 top-[calc(100%+.45rem)] z-[80] box-border max-h-[min(60dvh,22rem)] w-44 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-primary-400/25 bg-black/90 p-1.5 text-right shadow-2xl shadow-black/60 backdrop-blur-2xl">
                                 <div className="space-y-1">

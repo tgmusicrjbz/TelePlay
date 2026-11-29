@@ -195,15 +195,15 @@ function PlaylistDetail({ id, onBack }: { id: number; onBack: () => void }) {
     const visibleItems=useMemo(()=>{const needle=trackQuery.trim().toLocaleLowerCase('fa');return needle?orderedItems.filter(item=>[item.file.file_name,item.file.description||'',...(item.file.tags||[])].some(value=>value.toLocaleLowerCase('fa').includes(needle))):orderedItems},[orderedItems,trackQuery]);
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(TouchSensor, { activationConstraint: { delay: 80, tolerance: 5 } }));
     if (isLoading || !playlist) return <div className="m-6 h-52 animate-pulse rounded-3xl bg-dark-800"/>;
-    const play = (index = 0) => startQueue(orderedItems.map(x => x.file), index);
+    const play = (index = 0) => startQueue(orderedItems.map(x => x.file), index, 'playlist');
     const playShuffled = () => {
         const files=shuffleItems(orderedItems.map(item=>item.file));
-        if(files.length)startQueue(files,0);
+        if(files.length)startQueue(files,0,'playlist');
     };
     const toggleSelected = (itemId: number) => setSelected(previous => { const next = new Set(previous); next.has(itemId) ? next.delete(itemId) : next.add(itemId); return next; });
     const allVisibleSelected=visibleItems.length>0&&visibleItems.every(item=>selected.has(item.id));
     const selectAll = () => setSelected(previous => {const next=new Set(previous);if(allVisibleSelected)visibleItems.forEach(item=>next.delete(item.id));else visibleItems.forEach(item=>next.add(item.id));return next});
-    const playSelected = () => { const files = orderedItems.filter(item => selected.has(item.id)).map(item => item.file); if (files.length) startQueue(files, 0); };
+    const playSelected = () => { const files = orderedItems.filter(item => selected.has(item.id)).map(item => item.file); if (files.length) startQueue(files, 0, 'playlist'); };
     const saveSelectedOffline = async () => { const files = orderedItems.filter(item => selected.has(item.id)).map(item => item.file); if (!files.length) return; try { await Promise.all(files.map(file => saveFileOffline(file))); addToast(`${files.length.toLocaleString('fa-IR')} فایل برای پخش آفلاین ذخیره شد 📥`); } catch { addToast('ذخیره آفلاین بعضی فایل‌ها انجام نشد', 'error'); } };
     const deleteSelected = () => { const itemIds=[...selected]; setSelected(new Set()); setManaging(false); addToast('حذف موارد در پس‌زمینه شروع شد.','info'); void Promise.allSettled(itemIds.map(itemId => remove.mutateAsync({ id, itemId }))).then(results=>{const failed=results.filter(result=>result.status==='rejected').length;addToast(failed?`حذف ${failed.toLocaleString('fa-IR')} مورد انجام نشد.`:'موارد انتخاب‌شده حذف شدند.',failed?'error':'success')}); };
     const dragEnd = async ({ active, over }: DragEndEvent) => {

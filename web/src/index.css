@@ -1215,25 +1215,16 @@ body {
   transform: translateX(-50%);
 }
 
-/* The queue counter is part of the video header. Leaving it absolutely
-   positioned inside the clipped top bar exposed only a rounded black sliver. */
-.video-player[data-media-kind="video"] [data-track-counter] {
-  position: static;
-  flex-shrink: 0;
-  max-width: min(9rem, 30vw);
-  transform: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: .375rem .625rem;
-  font-size: .75rem;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .room-reaction { animation: none; opacity: 1; }
 }
 
 /* Keep the full player usable on short mobile landscape screens. */
 @media (orientation: landscape) and (max-height: 620px) {
+  .mini-player {
+    bottom: calc(4.35rem + env(safe-area-inset-bottom)) !important;
+  }
+
   .video-player:not([data-inline="true"]) [data-player-loading-spinner] {
     top: calc(50% - 2.75rem);
     width: 2.5rem;

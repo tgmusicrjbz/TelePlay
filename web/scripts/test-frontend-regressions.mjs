@@ -20,10 +20,13 @@ try {
     const speechSource = await readFile(path.resolve(process.cwd(), 'src/components/TTSSettingsPanel.tsx'), 'utf8');
     const apiSource = await readFile(path.resolve(process.cwd(), 'src/lib/api.ts'), 'utf8');
     const mediaPlayerSource = await readFile(path.resolve(process.cwd(), 'src/components/MediaPlayer.tsx'), 'utf8');
+    const storeSource = await readFile(path.resolve(process.cwd(), 'src/lib/store.ts'), 'utf8');
     const stylesSource = await readFile(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
     assert.equal(indexSource.includes('data-komod-boot'), false, 'the application shell must not block first paint with a boot splash');
     assert.equal(indexSource.includes('در حال باز کردن کمد…'), false, 'the old cabinet boot message must not be rendered before React');
     assert.equal(bootSource.includes('recoverApplication(true)'), false, 'slow startup must not automatically clear caches and reload');
+    assert.equal(bootSource.includes('}, 3000);'), true, 'startup status must not flash during a normal sub-three-second boot');
+    assert.equal(bootSource.includes('new MutationObserver(() => { if (rootHasContent()) finishReady(); })'), true, 'startup status must disappear as soon as React renders');
     assert.equal(workerSource.includes('}).then(() => self.skipWaiting())'), false, 'an update must not activate and reload an active player without confirmation');
     const downloadActionIndex = contextMenuSource.indexOf('<ActionTile icon={<Download/>} label="دانلود"');
     const moreActionsIndex = contextMenuSource.indexOf("{showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'}");
@@ -69,7 +72,10 @@ try {
     assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the landscape-only secondary action row');
     assert.equal(mediaPlayerSource.includes('data-player-loading-status'), true, 'player loading copy must have a lane separate from transport controls');
     assert.equal(stylesSource.includes('top: calc(50% + 5rem);'), true, 'player loading copy must sit below the center transport controls');
-    assert.equal(stylesSource.includes('.video-player[data-media-kind="video"] [data-track-counter] {\n  position: static;'), true, 'video queue counter must stay inside the unclipped header flow');
+    assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
+    assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue && queueSource === 'playlist'"), true, 'track counter must only appear for playlist playback');
+    assert.equal(mediaPlayerSource.includes("showVideoMoreMenu && !target.closest('[data-video-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
+    assert.equal(mediaPlayerSource.includes("rounded-[1.35rem] border border-white/10 bg-dark-900/95"), true, 'mobile mini player must be inset and rounded above the bottom dock');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
     assert.equal(stylesSource.includes('[data-player-audio-actions] {\n    display: none;'), true, 'duplicated audio actions must be hidden in short landscape mode');
 

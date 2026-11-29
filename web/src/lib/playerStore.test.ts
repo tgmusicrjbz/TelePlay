@@ -15,6 +15,7 @@ describe('player store', () => {
             autoAdvance: false,
             playQueue: [],
             queueIndex: -1,
+            queueSource: 'other',
             previewFile: null,
         });
     });
@@ -38,5 +39,13 @@ describe('player store', () => {
         expect(state.queueIndex).toBe(0);
         expect(state.previewFile?.id).toBe(2);
         expect(state.playQueue[0].id).toBe(2);
+    });
+
+    it('retains playlist origin separately from temporary queues', () => {
+        useAppStore.getState().startQueue([media(1), media(2)], 0, 'playlist');
+        expect(useAppStore.getState().queueSource).toBe('playlist');
+
+        useAppStore.getState().startQueue([media(3)], 0);
+        expect(useAppStore.getState().queueSource).toBe('other');
     });
 });

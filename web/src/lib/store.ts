@@ -6,6 +6,7 @@ import { TelegramFile, Folder } from './api';
 import { moveQueueEntry, nextQueueIndex, previousQueueIndex, shuffleRemainingQueue } from './playerQueue';
 
 type QueueFile = TelegramFile & { _queueEntryId?: string };
+type QueueSource = 'playlist' | 'other';
 
 let queueEntrySequence = 0;
 function createQueueEntry(file: TelegramFile): QueueFile {
@@ -25,6 +26,7 @@ type SavedPlayerState = {
     current: TelegramFile | null;
     repeatMode: 'off' | 'all' | 'one';
     autoAdvance: boolean;
+    queueSource?: QueueSource;
 };
 
 function playerStorageKey() {
@@ -44,7 +46,7 @@ function restorableMedia(file: unknown): file is TelegramFile {
 }
 
 function loadPlayerState(): SavedPlayerState {
-    const empty: SavedPlayerState = { version: 1, queue: [], queueIndex: -1, current: null, repeatMode: 'off', autoAdvance: true };
+    const empty: SavedPlayerState = { version: 1, queue: [], queueIndex: -1, current: null, repeatMode: 'off', autoAdvance: true, queueSource: 'other' };
     try {
         const raw = JSON.parse(localStorage.getItem(playerStorageKey()) || 'null') as Partial<SavedPlayerState> | null;
         if (!raw || raw.version !== 1) return empty;
@@ -55,7 +57,7 @@ function loadPlayerState(): SavedPlayerState {
         // the same track appears more than once and one occurrence is reordered.
         const current = queue[queueIndex] || (restorableMedia(raw.current) ? createQueueEntry(raw.current) : null);
         const repeatMode = ['off', 'all', 'one'].includes(String(raw.repeatMode)) ? raw.repeatMode as SavedPlayerState['repeatMode'] : 'off';
-        return { version: 1, queue, queueIndex, current, repeatMode, autoAdvance: raw.autoAdvance !== false };
+        return { version: 1, queue, queueIndex, current, repeatMode, autoAdvance: raw.autoAdvance !== false, queueSource: raw.queueSource === 'playlist' ? 'playlist' : 'other' };
     } catch {
         return empty;
     }
@@ -129,9 +131,10 @@ interface AppState {
     setPlayerMinimized: (minimized: boolean) => void;
     playQueue: TelegramFile[];
     queueIndex: number;
+    queueSource: QueueSource;
     repeatMode: 'off' | 'all' | 'one';
     autoAdvance: boolean;
-    startQueue: (files: TelegramFile[], index?: number) => void;
+    startQueue: (files: TelegramFile[], index?: number, source?: QueueSource) => void;
     playQueueItem: (index: number) => void;
     playNext: () => boolean;
     playPrevious: () => boolean;
@@ -244,7 +247,7 @@ export const useAppStore = create<AppState>((set) => ({
     // state restored during app bootstrap is assigned above and stays paused
     // and minimized until the user presses play.
     setPreviewFile: (file) => set(file
-        ? { previewFile: file, playQueue: [], queueIndex: -1, isPlayerMinimized: false }
+        ? { previewFile: file, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false }
         : { previewFile: null }),
     contentPreviewFile: null,
     isContentPreviewMinimized: false,
@@ -302,12 +305,13 @@ export const useAppStore = create<AppState>((set) => ({
     setPlayerMinimized: (minimized) => set({ isPlayerMinimized: minimized }),
     playQueue: restoredPlayer.queue,
     queueIndex: restoredPlayer.queueIndex,
+    queueSource: restoredPlayer.queueSource || 'other',
     repeatMode: restoredPlayer.repeatMode,
     autoAdvance: restoredPlayer.autoAdvance,
-    startQueue: (files, index = 0) => set((state) => {
+    startQueue: (files, index = 0, queueSource = 'other') => set((state) => {
         const queue = normalizeQueueEntries(files);
         const safeIndex = queue.length ? Math.min(Math.max(index, 0), queue.length - 1) : -1;
-        return { playQueue: queue, queueIndex: safeIndex, previewFile: queue[safeIndex] || null, isPlayerMinimized: false, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
+        return { playQueue: queue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: false, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
     }),
     playQueueItem: (index) => set((state) => {
         if (index < 0 || index >= state.playQueue.length) return state;
@@ -362,7 +366,7 @@ export const useAppStore = create<AppState>((set) => ({
     }),
     setRepeatMode: (repeatMode) => set({ repeatMode }),
     setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
-    clearQueue: () => set({ playQueue: [], queueIndex: -1 }),
+    clearQueue: () => set({ playQueue: [], queueIndex: -1, queueSource: 'other' }),
 
     // Search
     searchQuery: '',
@@ -412,6 +416,7 @@ useAppStore.subscribe((state) => {
             current,
             repeatMode: state.repeatMode,
             autoAdvance: state.autoAdvance,
+            queueSource: state.queueSource,
         };
         const serialized = JSON.stringify(payload);
         if (serialized === lastSavedPlayerState) return;

@@ -24,4 +24,4 @@ select {
 }
 
 body { margin: 0; background: #070b16; }
-.komod-startup-status { display: none; position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 2147483646; transform: translateX(-50%); max-width: calc(100vw - 32px); box-sizing: border-box; padding: 10px 14px; border: 1px solid #a855f733; border-radius: 14px; color: #e2e8f0; background: #0f172af2; box-shadow: 0 18px 45px #0009; font-size: 12px; white-space: nowrap; }
+.komod-startup-status { display: none; position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 2147483646; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 10px 14px; border: 1px solid #a855f733; border-radius: 14px; color: #e2e8f0; background: #0f172af2; box-shadow: 0 18px 45px #0009; font-size: 12px; line-height: 1.7; text-align: center; white-space: normal; }

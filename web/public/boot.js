@@ -46,6 +46,23 @@
   const bootStatus = document.getElementById('komod-startup-status');
   let ready = false;
   let recovering = false;
+  let rootObserver;
+  const rootHasContent = () => {
+    const root = document.getElementById('root');
+    return Boolean(root?.childElementCount && !root.querySelector('[data-komod-boot]'));
+  };
+  const finishReady = () => {
+    if (ready) return;
+    ready = true;
+    rootObserver?.disconnect();
+    if (bootStatus) bootStatus.style.display = 'none';
+    if (recovery) recovery.style.display = 'none';
+  };
+  const root = document.getElementById('root');
+  if (root && 'MutationObserver' in window) {
+    rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
+    rootObserver.observe(root, { childList: true });
+  }
   const showIfBlank = () => {
     const root = document.getElementById('root');
     if (!ready && (!root?.childElementCount || root.querySelector('[data-komod-boot]')) && recovery) recovery.style.display = 'flex';
@@ -85,19 +102,19 @@
   // that would have completed startup, creating a recovery loop. Recovery is
   // therefore offered as a manual fallback and never races normal boot.
   setTimeout(() => {
-    if (!ready && bootStatus) bootStatus.style.display = 'block';
-  }, 900);
+    if (ready || rootHasContent() || !bootStatus) return;
+    bootStatus.textContent = navigator.onLine
+      ? 'در حال آماده‌سازی کمد…'
+      : 'اینترنت قطع است؛ نسخهٔ ذخیره‌شده در حال بازشدن است…';
+    bootStatus.style.display = 'block';
+  }, 3000);
   setTimeout(() => {
-    if (ready || !bootStatus) return;
+    if (ready || rootHasContent() || !bootStatus) return;
     bootStatus.textContent = navigator.onLine
       ? 'راه‌اندازی بیشتر از معمول طول کشیده؛ اتصال سرور یا VPN را بررسی کن.'
       : 'اینترنت قطع است؛ در حال تلاش برای باز کردن نسخهٔ ذخیره‌شده…';
-  }, 4500);
-  setTimeout(showIfBlank, 8000);
+  }, 7000);
+  setTimeout(showIfBlank, 9000);
   recovery?.addEventListener('click', () => void recoverApplication());
-  window.addEventListener('komod-app-ready', () => {
-    ready = true;
-    if (bootStatus) bootStatus.style.display = 'none';
-    if (recovery) recovery.style.display = 'none';
-  });
+  window.addEventListener('komod-app-ready', finishReady);
 })();
