@@ -68,8 +68,9 @@ try {
     assert.equal(fileCardSource.includes('!selectionMode && <div className="relative z-30">'), true, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');
     assert.equal(contentPreviewSource.includes('data-minimized-reader-badge'), true, 'a minimized text reader must render as a floating badge');
-    assert.equal(contentPreviewSource.includes('h-14 w-[8.5rem] items-center rounded-full'), true, 'the minimized text badge must match the compact media badge');
-    assert.equal(contentPreviewSource.includes("isPlayerMinimized&&previewFile?'left-[9.75rem]'"), true, 'text and media badges must sit beside each other when both are minimized');
+    assert.equal(contentPreviewSource.includes('h-14 w-[8.5rem] items-center p-1'), true, 'the minimized text badge must match the compact media badge');
+    assert.equal(contentPreviewSource.includes("isPlayerMinimized&&previewFile?'left-[9.125rem] border-l"), true, 'text and media badges must join without a gap when both are minimized');
+    assert.equal(contentPreviewSource.includes('document.activeElement instanceof HTMLElement)document.activeElement.blur()'), true, 'restoring text must clear the temporary focus ring');
     assert.equal(contentPreviewSource.includes('absolute -right-1 -top-1 flex h-5 w-5'), true, 'the minimized text badge must have a small corner close button');
     assert.equal(speechSource.includes("window.confirm('همه موارد پایان‌یافته"), false, 'clearing speech history must not open a browser confirmation popup');
     assert.equal(apiSource.includes("queryClient.setQueryData<TTSJobStatus[]>(['tts-jobs'],items=>items?.filter"), true, 'TTS history deletion must update the UI optimistically');
@@ -92,6 +93,9 @@ try {
     assert.equal(mediaPlayerSource.includes('isMiniPlayerBadge'), false, 'restoring media must not flash an intermediate expanded mini player');
     assert.equal(mediaPlayerSource.includes('aria-label="بستن پخش"'), true, 'the minimized media badge must have a small corner close button');
     assert.equal(mediaPlayerSource.includes("w-[8.5rem] rounded-full"), true, 'the collapsed player must remain a compact floating badge');
+    assert.equal(mediaPlayerSource.includes('data-minimized-tray-backdrop'), true, 'simultaneous text and media badges must share one visual tray');
+    assert.equal(mediaPlayerSource.includes('transition-colors duration-150'), true, 'restoring media must not animate the rounded badge frame into the full player');
+    assert.equal(mediaPlayerSource.includes('document.activeElement instanceof HTMLElement) document.activeElement.blur()'), true, 'restoring media must clear the temporary focus ring');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
     assert.equal(stylesSource.includes('[data-player-audio-actions] {\n    display: none;'), true, 'duplicated audio actions must be hidden in short landscape mode');
 
