@@ -63,7 +63,9 @@ try {
     assert.equal(fileCardSource.includes('!selectionMode && <div className="relative z-30">'), true, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');
     assert.equal(contentPreviewSource.includes('data-minimized-reader-badge'), true, 'a minimized text reader must render as a floating badge');
-    assert.equal(contentPreviewSource.includes('w-[min(15rem,calc(100vw-1.25rem))] items-center gap-1 rounded-full'), true, 'the minimized text badge must remain bounded and fully rounded');
+    assert.equal(contentPreviewSource.includes('h-14 w-[8.5rem] items-center rounded-full'), true, 'the minimized text badge must match the compact media badge');
+    assert.equal(contentPreviewSource.includes("isPlayerMinimized&&previewFile?'left-[9.75rem]'"), true, 'text and media badges must sit beside each other when both are minimized');
+    assert.equal(contentPreviewSource.includes('absolute -right-1 -top-1 flex h-5 w-5'), true, 'the minimized text badge must have a small corner close button');
     assert.equal(speechSource.includes("window.confirm('همه موارد پایان‌یافته"), false, 'clearing speech history must not open a browser confirmation popup');
     assert.equal(apiSource.includes("queryClient.setQueryData<TTSJobStatus[]>(['tts-jobs'],items=>items?.filter"), true, 'TTS history deletion must update the UI optimistically');
     assert.equal(speechSource.includes('createSTT.mutateAsync(payload)'), true, 'new STT jobs must update the shared history query immediately');
@@ -79,9 +81,11 @@ try {
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
     assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue && queueSource === 'playlist'"), true, 'track counter must only appear for playlist playback');
     assert.equal(mediaPlayerSource.includes("showVideoMoreMenu && !target.closest('[data-video-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
-    assert.equal(mediaPlayerSource.includes("rounded-[1.35rem] border border-white/10 bg-dark-900/95"), true, 'mobile mini player must be inset and rounded above the bottom dock');
-    assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMiniPlayerBadge'), true, 'the mini player must expose its temporary badge state');
-    assert.equal(mediaPlayerSource.includes('aria-label="جمع‌کردن پخش‌کننده"'), true, 'the mini player must offer a control that collapses it without stopping playback');
+    assert.equal(mediaPlayerSource.includes("h-14 w-[8.5rem] rounded-full border border-white/10 bg-dark-900/95"), true, 'mobile mini player must be a small rounded badge above the bottom dock');
+    assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMinimized'), true, 'minimized media must render directly as a badge');
+    assert.equal(mediaPlayerSource.includes('aria-label="جمع‌کردن پخش‌کننده"'), false, 'the redundant intermediate minimize control must stay removed');
+    assert.equal(mediaPlayerSource.includes('isMiniPlayerBadge'), false, 'restoring media must not flash an intermediate expanded mini player');
+    assert.equal(mediaPlayerSource.includes('aria-label="بستن پخش"'), true, 'the minimized media badge must have a small corner close button');
     assert.equal(mediaPlayerSource.includes("w-[8.5rem] rounded-full"), true, 'the collapsed player must remain a compact floating badge');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
     assert.equal(stylesSource.includes('[data-player-audio-actions] {\n    display: none;'), true, 'duplicated audio actions must be hidden in short landscape mode');
