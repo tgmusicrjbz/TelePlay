@@ -2,7 +2,7 @@
  * MediaPlayer - full screen video/audio player
  */
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, ChevronUp, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, StopCircle, ListEnd } from 'lucide-react';
+import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, ChevronUp, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, StopCircle, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
 import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -18,7 +18,7 @@ const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as c
 const playbackSpeedLabel = (speed: number) => `${speed === 1 ? '1.0' : speed}x`;
 
 export default function MediaPlayer() {
-    const { previewFile, playQueue, queueIndex, setPreviewFile, isPlayerMinimized, setPlayerMinimized, clearQueue, contentPreviewFile, isContentPreviewMinimized } = useAppStore(useShallow(state=>({previewFile:state.previewFile,playQueue:state.playQueue,queueIndex:state.queueIndex,setPreviewFile:state.setPreviewFile,isPlayerMinimized:state.isPlayerMinimized,setPlayerMinimized:state.setPlayerMinimized,clearQueue:state.clearQueue,contentPreviewFile:state.contentPreviewFile,isContentPreviewMinimized:state.isContentPreviewMinimized})));
+    const { previewFile, playQueue, queueIndex, setPreviewFile, isPlayerMinimized, setPlayerMinimized, clearQueue, contentPreviewFile, isContentPreviewMinimized, setContentPreviewMinimized, setContentPreviewFile } = useAppStore(useShallow(state=>({previewFile:state.previewFile,playQueue:state.playQueue,queueIndex:state.queueIndex,setPreviewFile:state.setPreviewFile,isPlayerMinimized:state.isPlayerMinimized,setPlayerMinimized:state.setPlayerMinimized,clearQueue:state.clearQueue,contentPreviewFile:state.contentPreviewFile,isContentPreviewMinimized:state.isContentPreviewMinimized,setContentPreviewMinimized:state.setContentPreviewMinimized,setContentPreviewFile:state.setContentPreviewFile})));
     // The queue index is the playback source of truth. Keeping the compact bar
     // tied only to previewFile allowed it to show the previous item while the
     // queue had already advanced.
@@ -27,7 +27,23 @@ export default function MediaPlayer() {
 
     if (!file || (file.file_type !== 'video' && file.file_type !== 'audio')) return null;
 
-    return <MediaPlayerContent file={file} onClose={() => { sessionStorage.removeItem('komod-pack-preview-origin'); setPreviewFile(null); clearQueue(); }} isMinimized={isPlayerMinimized} setMinimized={setPlayerMinimized} joinedWithReader={Boolean(contentPreviewFile&&isContentPreviewMinimized)} />;
+    const minimizedReader = contentPreviewFile && isContentPreviewMinimized ? contentPreviewFile : null;
+    const restoreReader = () => {
+        if (!minimizedReader) return;
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        try {
+            const origin=JSON.parse(sessionStorage.getItem('komod-pack-preview-origin')||'null') as {packId?:number;fileId?:number}|null;
+            if(origin?.packId&&origin.fileId===minimizedReader.id){
+                sessionStorage.removeItem('komod-pack-preview-origin');
+                window.dispatchEvent(new CustomEvent('komod-pack-restore',{detail:{packId:origin.packId,fileId:origin.fileId}}));
+                setContentPreviewFile(null);
+                return;
+            }
+        } catch { sessionStorage.removeItem('komod-pack-preview-origin'); }
+        setContentPreviewMinimized(false);
+    };
+
+    return <MediaPlayerContent file={file} onClose={() => { sessionStorage.removeItem('komod-pack-preview-origin'); setPreviewFile(null); clearQueue(); }} isMinimized={isPlayerMinimized} setMinimized={setPlayerMinimized} minimizedReader={minimizedReader} onRestoreReader={restoreReader} onCloseReader={()=>setContentPreviewFile(null)} />;
 }
 
 interface MediaPlayerContentProps {
@@ -37,14 +53,16 @@ interface MediaPlayerContentProps {
     setMinimized: (minimized: boolean) => void;
     inline?: boolean;
     inlineExpanded?: boolean;
-    joinedWithReader?: boolean;
+    minimizedReader?: TelegramFile | null;
+    onRestoreReader?: () => void;
+    onCloseReader?: () => void;
 }
 
 export function InlineMediaPlayer({ file, expanded = false }: { file: TelegramFile; expanded?: boolean }) {
     return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline inlineExpanded={expanded} />;
 }
 
-function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline = false, inlineExpanded = false, joinedWithReader = false }: MediaPlayerContentProps) {
+function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline = false, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
     const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -62,6 +80,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const [isMuted, setIsMuted] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [miniPlayerMode, setMiniPlayerMode] = useState<'badge'|'bar'>('badge');
     const compactInline = inline && !inlineExpanded && !isFullscreen;
     const [playbackSpeed, setPlaybackSpeed] = useState(() => {
         const saved = Number(localStorage.getItem('komod-playback-speed') || 1);
@@ -785,6 +804,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
         ? Math.max(0, safeDuration > 0 ? Math.min(currentTime, safeDuration) : currentTime)
         : 0;
     const progressPercent = safeDuration > 0 ? Math.min(100, (safeCurrentTime / safeDuration) * 100) : 0;
+    useEffect(() => {
+        if (!isMinimized) setMiniPlayerMode('badge');
+    }, [isMinimized]);
     const restoreFromMinimized=()=>{
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         try {
@@ -901,6 +923,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     // The compact player remains above the mobile navigation, but below menus and
     // modal sheets.  This keeps destructive/confirming actions fully tappable.
     const playerLayer = isMinimized ? 'z-[120]' : 'z-[240]';
+    const compactMiniPlayer = isMinimized && miniPlayerMode === 'badge';
+    const hasMinimizedReader = Boolean(minimizedReader);
 
     // Unified Render
     return (
@@ -909,9 +933,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             className={`${isMinimized ? 'mini-player' : 'video-player'} ${inline ? 'relative h-full w-full overflow-hidden bg-black' : `fixed ${playerLayer}`} transition-colors duration-150 ${
                 inline ? '' :
                 isMinimized
-                    ? joinedWithReader
-                        ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 w-[8.5rem] bg-transparent md:bottom-3 md:left-3'
-                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 w-[8.5rem] rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3'
+                    ? compactMiniPlayer
+                        ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17rem]' : 'w-[8.5rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
+                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] overflow-hidden rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-0 md:left-0 md:right-0 md:h-20 md:rounded-none md:border-x-0 md:border-b-0'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-media-kind={isVideo ? 'video' : 'audio'}
@@ -920,12 +944,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             data-fullscreen={isFullscreen ? 'true' : 'false'}
             data-controls-locked={controlsLocked ? 'true' : 'false'}
             data-mini-player-badge={isMinimized ? 'true' : 'false'}
+            data-mini-player-mode={isMinimized ? miniPlayerMode : 'full'}
+            data-minimized-items-tray={isMinimized && hasMinimizedReader ? 'true' : 'false'}
             style={!isMinimized && !isVideo ? ({ backgroundImage: authorizedThumbnailUrl ? `linear-gradient(135deg, rgba(8,10,20,.96), rgba(38,12,54,.84)), url(${authorizedThumbnailUrl})` : 'linear-gradient(135deg, #080a14, #260c36)', backgroundPosition: 'center', backgroundSize: 'cover' }) : undefined}
             onMouseMove={undefined}
             onPointerUp={!isMinimized ? handlePlayerPointerUp : undefined}
             onDoubleClick={!isMinimized && !controlsLocked ? toggleFullscreen : undefined}
         >
-            {isMinimized && joinedWithReader && <div data-minimized-tray-backdrop className="pointer-events-none absolute inset-y-0 left-0 w-[17rem] rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl" />}
             {/* Media Element - Always present */}
             <div className={`w-full h-full ${isMinimized ? 'hidden' : 'flex items-center justify-center'}`}>
                 {error ? (
@@ -1013,42 +1038,59 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             </div>
 
             {/* Minimized Controls */}
-            {isMinimized && (
-                <div dir="rtl" className="relative z-10 flex h-full w-full items-center justify-between gap-1 p-1">
-                    <button
-                        onClick={restoreFromMinimized}
-                        className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner"
-                        title="بازکردن پخش‌کننده"
-                        aria-label="بازکردن پخش‌کننده"
-                    >
-                        {authorizedThumbnailUrl && !thumbnailFailed ? (
-                            <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} />
-                        ) : (
-                            <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>
-                        )}
-                    </button>
-                    <button
-                        onClick={togglePlay}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500"
-                        title={isPlaying ? 'مکث' : 'پخش'}
-                        aria-label={isPlaying ? 'مکث' : 'پخش'}
-                    >
-                        {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                    </button>
-                    <button
-                        onClick={restoreFromMinimized}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-dark-300 transition hover:bg-white/10 hover:text-white"
-                        title="بازکردن پخش‌کننده"
-                        aria-label="بازکردن پخش‌کننده"
-                    >
-                        <ChevronUp className="h-4 w-4" />
-                    </button>
-                    <button onClick={onClose} className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg transition hover:text-red-300" title="بستن پخش" aria-label="بستن پخش">
-                        <X className="h-3 w-3" />
-                    </button>
-                    <div className="absolute bottom-0 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-dark-700">
-                        <div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} />
+            {isMinimized && miniPlayerMode === 'badge' && (
+                <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
+                    <div dir="rtl" className="relative flex h-full w-[8.5rem] shrink-0 items-center justify-between gap-1 p-1">
+                        <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
+                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
+                        </button>
+                        <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
+                            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                        </button>
+                        <button onClick={() => setMiniPlayerMode('bar')} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-dark-300 transition hover:bg-white/10 hover:text-white" title="نمایش نوار پخش پایین" aria-label="نمایش نوار پخش پایین">
+                            <PanelBottomOpen className="h-4 w-4" />
+                        </button>
+                        <button onClick={onClose} className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg transition hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-3 w-3" /></button>
+                        <div className="absolute bottom-0 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
                     </div>
+                    {minimizedReader && (
+                        <div dir="rtl" className="relative flex h-full w-[8.5rem] shrink-0 items-center border-l border-white/10 p-1">
+                            <button onClick={onRestoreReader} className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-full text-right transition hover:bg-white/[.05]" title="بازکردن متن">
+                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-blue-500/15 text-blue-300"><FileText className="h-5 w-5" /></span>
+                                <strong dir="auto" className="min-w-0 flex-1 truncate text-start text-[11px]">{minimizedReader.file_name}</strong>
+                                <Maximize className="ml-1 h-4 w-4 shrink-0 text-dark-300" />
+                            </button>
+                            <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg transition hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-3 w-3" /></button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {isMinimized && miniPlayerMode === 'bar' && (
+                <div dir="rtl" className="relative z-10 mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-2.5 sm:gap-4 sm:px-4">
+                    <button onClick={restoreFromMinimized} className="flex min-w-0 flex-1 items-center gap-2 text-right sm:max-w-sm" title="بازکردن پخش‌کننده">
+                        <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-dark-800">
+                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
+                        </span>
+                        <span className="min-w-0"><strong dir="auto" className="block truncate text-start text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="block text-start text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                        <button onClick={playPrevious} className="btn-icon hidden sm:flex" title="قبلی"><SkipBack className="h-4 w-4" /></button>
+                        <button onClick={togglePlay} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
+                        <button onClick={playNext} className="btn-icon hidden sm:flex" title="بعدی"><SkipForward className="h-4 w-4" /></button>
+                    </div>
+                    {minimizedReader && (
+                        <div className="relative flex shrink-0 items-center border-r border-white/10 pr-2">
+                            <button onClick={onRestoreReader} className="flex h-10 max-w-36 items-center gap-1.5 rounded-xl px-1.5 text-blue-200 transition hover:bg-white/[.05]" title="بازکردن متن"><FileText className="h-5 w-5 shrink-0" /><span dir="auto" className="hidden max-w-20 truncate text-xs sm:block">{minimizedReader.file_name}</span></button>
+                            <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
+                        </div>
+                    )}
+                    <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+                        <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
+                        <button onClick={restoreFromMinimized} className="btn-icon" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده"><ChevronUp className="h-4 w-4" /></button>
+                        <button onClick={onClose} className="btn-icon hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
+                    </div>
+                    <div className="absolute inset-x-3 top-0 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
                 </div>
             )}
 
