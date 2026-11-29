@@ -14,6 +14,7 @@ try {
     const bootSource = await readFile(path.resolve(process.cwd(), 'public/boot.js'), 'utf8');
     const workerSource = await readFile(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
     const contextMenuSource = await readFile(path.resolve(process.cwd(), 'src/components/GlobalContextMenu.tsx'), 'utf8');
+    const contentPreviewSource = await readFile(path.resolve(process.cwd(), 'src/components/ContentPreview.tsx'), 'utf8');
     const browserSource = await readFile(path.resolve(process.cwd(), 'src/components/FileBrowser.tsx'), 'utf8');
     const sidebarSource = await readFile(path.resolve(process.cwd(), 'src/components/Sidebar.tsx'), 'utf8');
     const playlistSource = await readFile(path.resolve(process.cwd(), 'src/components/PlaylistBrowser.tsx'), 'utf8');
@@ -60,6 +61,9 @@ try {
     assert.equal(browserSource.includes('flex items-end bg-black/60 p-3'), false, 'mobile selection actions must not fall back to a bottom sheet');
     const fileCardSource = await readFile(path.resolve(process.cwd(), 'src/components/FileCard.tsx'), 'utf8');
     assert.equal(fileCardSource.includes('!selectionMode && <div className="relative z-30">'), true, 'list cards must hide their overflow menu while multi-selection is active');
+    assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');
+    assert.equal(contentPreviewSource.includes('data-minimized-reader-badge'), true, 'a minimized text reader must render as a floating badge');
+    assert.equal(contentPreviewSource.includes('w-[min(15rem,calc(100vw-1.25rem))] items-center gap-1 rounded-full'), true, 'the minimized text badge must remain bounded and fully rounded');
     assert.equal(speechSource.includes("window.confirm('همه موارد پایان‌یافته"), false, 'clearing speech history must not open a browser confirmation popup');
     assert.equal(apiSource.includes("queryClient.setQueryData<TTSJobStatus[]>(['tts-jobs'],items=>items?.filter"), true, 'TTS history deletion must update the UI optimistically');
     assert.equal(speechSource.includes('createSTT.mutateAsync(payload)'), true, 'new STT jobs must update the shared history query immediately');
@@ -76,6 +80,9 @@ try {
     assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue && queueSource === 'playlist'"), true, 'track counter must only appear for playlist playback');
     assert.equal(mediaPlayerSource.includes("showVideoMoreMenu && !target.closest('[data-video-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
     assert.equal(mediaPlayerSource.includes("rounded-[1.35rem] border border-white/10 bg-dark-900/95"), true, 'mobile mini player must be inset and rounded above the bottom dock');
+    assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMiniPlayerBadge'), true, 'the mini player must expose its temporary badge state');
+    assert.equal(mediaPlayerSource.includes('aria-label="جمع‌کردن پخش‌کننده"'), true, 'the mini player must offer a control that collapses it without stopping playback');
+    assert.equal(mediaPlayerSource.includes("w-[8.5rem] rounded-full"), true, 'the collapsed player must remain a compact floating badge');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
     assert.equal(stylesSource.includes('[data-player-audio-actions] {\n    display: none;'), true, 'duplicated audio actions must be hidden in short landscape mode');
 

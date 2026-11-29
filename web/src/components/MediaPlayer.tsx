@@ -61,6 +61,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const [isMuted, setIsMuted] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [isMiniPlayerBadge, setIsMiniPlayerBadge] = useState(false);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
     const [playbackSpeed, setPlaybackSpeed] = useState(() => {
         const saved = Number(localStorage.getItem('komod-playback-speed') || 1);
@@ -785,6 +786,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
         : 0;
     const progressPercent = safeDuration > 0 ? Math.min(100, (safeCurrentTime / safeDuration) * 100) : 0;
     const restoreFromMinimized=()=>{
+        setIsMiniPlayerBadge(false);
         try {
             const origin=JSON.parse(sessionStorage.getItem('komod-pack-preview-origin')||'null') as {packId?:number;fileId?:number}|null;
             if(origin?.packId&&origin.fileId===file.id){
@@ -900,6 +902,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     // modal sheets.  This keeps destructive/confirming actions fully tappable.
     const playerLayer = isMinimized ? 'z-[120]' : 'z-[240]';
 
+    useEffect(() => {
+        if (!isMinimized) setIsMiniPlayerBadge(false);
+    }, [isMinimized]);
+
     // Unified Render
     return (
         <div
@@ -907,7 +913,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             className={`${isMinimized ? 'mini-player' : 'video-player'} ${inline ? 'relative h-full w-full overflow-hidden bg-black' : `fixed ${playerLayer}`} transition-all duration-300 ease-in-out ${
                 inline ? '' :
                 isMinimized
-                    ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] max-h-[25vh] rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-0 md:left-0 md:right-0 md:h-20 md:rounded-none md:border-x-0 md:border-b-0'
+                    ? isMiniPlayerBadge
+                        ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 w-[8.5rem] rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3'
+                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] max-h-[25vh] rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-0 md:left-0 md:right-0 md:h-20 md:rounded-none md:border-x-0 md:border-b-0'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-media-kind={isVideo ? 'video' : 'audio'}
@@ -915,6 +923,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             data-embedded={inline ? 'true' : 'false'}
             data-fullscreen={isFullscreen ? 'true' : 'false'}
             data-controls-locked={controlsLocked ? 'true' : 'false'}
+            data-mini-player-badge={isMiniPlayerBadge ? 'true' : 'false'}
             style={!isMinimized && !isVideo ? ({ backgroundImage: authorizedThumbnailUrl ? `linear-gradient(135deg, rgba(8,10,20,.96), rgba(38,12,54,.84)), url(${authorizedThumbnailUrl})` : 'linear-gradient(135deg, #080a14, #260c36)', backgroundPosition: 'center', backgroundSize: 'cover' }) : undefined}
             onMouseMove={undefined}
             onPointerUp={!isMinimized ? handlePlayerPointerUp : undefined}
@@ -1007,7 +1016,43 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             </div>
 
             {/* Minimized Controls */}
-            {isMinimized && (
+            {isMinimized && isMiniPlayerBadge && (
+                <div dir="rtl" className="relative flex h-full w-full items-center justify-between gap-1 p-1">
+                    <button
+                        onClick={() => setIsMiniPlayerBadge(false)}
+                        className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner"
+                        title="بازکردن نوار پخش"
+                        aria-label="بازکردن نوار پخش"
+                    >
+                        {authorizedThumbnailUrl && !thumbnailFailed ? (
+                            <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} />
+                        ) : (
+                            <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>
+                        )}
+                    </button>
+                    <button
+                        onClick={togglePlay}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500"
+                        title={isPlaying ? 'مکث' : 'پخش'}
+                        aria-label={isPlaying ? 'مکث' : 'پخش'}
+                    >
+                        {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    </button>
+                    <button
+                        onClick={() => setIsMiniPlayerBadge(false)}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-dark-300 transition hover:bg-white/10 hover:text-white"
+                        title="بازکردن نوار پخش"
+                        aria-label="بازکردن نوار پخش"
+                    >
+                        <ChevronUp className="h-4 w-4" />
+                    </button>
+                    <div className="absolute bottom-0 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-dark-700">
+                        <div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} />
+                    </div>
+                </div>
+            )}
+
+            {isMinimized && !isMiniPlayerBadge && (
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4 p-3 h-full">
                     <div className="flex items-center gap-3 overflow-hidden flex-1 cursor-pointer" onClick={restoreFromMinimized}>
                          {/* Thumbnail/Icon */}
@@ -1041,6 +1086,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                     </div>
 
                     <div className="flex items-center gap-1 sm:gap-2 border-l border-white/10 pl-1 sm:pl-4">
+                        <button onClick={() => setIsMiniPlayerBadge(true)} className="p-2 text-dark-400 hover:text-white" title="جمع‌کردن به نشان پخش" aria-label="جمع‌کردن پخش‌کننده">
+                            <Minimize className="h-5 w-5" />
+                        </button>
                          <button onClick={restoreFromMinimized} className="p-2 text-dark-400 hover:text-white" title="بازگشت به جعبه">
                             <ChevronUp className="w-5 h-5" />
                         </button>
