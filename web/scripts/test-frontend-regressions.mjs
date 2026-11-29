@@ -45,14 +45,18 @@ try {
     assert.equal(playlistSource.includes('data-playlist-detail-desktop-menu'), true, 'the playlist-detail menu must open beside its trigger on desktop');
     assert.equal(browserSource.includes('aria-label="انتخاب نوع محتوا"'), false, 'the cabinet must not use the redundant files/folders segmented bar');
     assert.equal(browserSource.includes('cabinet-command-bar'), true, 'the cabinet must expose the consolidated command bar');
-    assert.equal(browserSource.includes('cabinet-command-bar flex w-full items-center'), true, 'the cabinet command bar must fill its row and keep controls aligned');
-    assert.equal(browserSource.includes('select aria-label="انتخاب نما"'), true, 'mobile cabinet view selection must use a compact icon control');
+    assert.equal(browserSource.includes('cabinet-command-bar relative z-[100] flex w-full items-center'), true, 'the cabinet command bar must fill its row and stay above cabinet cards');
+    assert.equal(browserSource.includes('aria-haspopup="menu" aria-expanded={showViewDropdown} aria-label="انتخاب نما"'), true, 'mobile cabinet view selection must use a compact icon control');
+    assert.equal(browserSource.includes('role="menu" aria-label="نماهای کمد" className="absolute left-0 top-full z-[90] mt-2 flex w-44 max-w-[calc(100vw-2rem)] flex-col'), true, 'mobile cabinet view options must stay in one bounded column');
+    assert.equal(browserSource.includes('className="mx-auto w-full max-w-7xl animate-fade-in"'), true, 'cabinet empty state must align with the content width');
     assert.equal(browserSource.includes('sm:flex" aria-label="انتخاب نما"'), true, 'desktop cabinet view icons must remain side by side');
     assert.equal(browserSource.includes('فایل‌ها و کشوها، کنار هم و آمادهٔ دسترسی'), false, 'the redundant cabinet subtitle must stay removed');
     assert.equal(browserSource.includes('data-selection-action-menu'), true, 'mobile multi-selection must open a unified icon action row');
     assert.equal(browserSource.includes('showSelectionMore&&createPortal'), true, 'mobile selection actions must escape the cabinet stacking context');
     assert.equal(browserSource.includes('selectionMoreButtonRef.current?.getBoundingClientRect()'), true, 'mobile selection actions must stay anchored below the three-dot button');
     assert.equal(browserSource.includes('flex items-end bg-black/60 p-3'), false, 'mobile selection actions must not fall back to a bottom sheet');
+    const fileCardSource = await readFile(path.resolve(process.cwd(), 'src/components/FileCard.tsx'), 'utf8');
+    assert.equal(fileCardSource.includes('!selectionMode && <div className="relative z-30">'), true, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(speechSource.includes("window.confirm('همه موارد پایان‌یافته"), false, 'clearing speech history must not open a browser confirmation popup');
     assert.equal(apiSource.includes("queryClient.setQueryData<TTSJobStatus[]>(['tts-jobs'],items=>items?.filter"), true, 'TTS history deletion must update the UI optimistically');
     assert.equal(speechSource.includes('createSTT.mutateAsync(payload)'), true, 'new STT jobs must update the shared history query immediately');
@@ -63,6 +67,9 @@ try {
     assert.equal(speechSource.includes('تبدیل مستقل به صف اضافه شد'), false, 'STT enqueue feedback must not describe jobs as independent');
     assert.ok(speechSource.indexOf("label:'تنظیمات'") < speechSource.indexOf("sttPanel==='settings'&&<ModelUsageCard"), 'the STT model card must render below the panel tabs');
     assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the landscape-only secondary action row');
+    assert.equal(mediaPlayerSource.includes('data-player-loading-status'), true, 'player loading copy must have a lane separate from transport controls');
+    assert.equal(stylesSource.includes('top: calc(50% + 5rem);'), true, 'player loading copy must sit below the center transport controls');
+    assert.equal(stylesSource.includes('.video-player[data-media-kind="video"] [data-track-counter] {\n  position: static;'), true, 'video queue counter must stay inside the unclipped header flow');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
     assert.equal(stylesSource.includes('[data-player-audio-actions] {\n    display: none;'), true, 'duplicated audio actions must be hidden in short landscape mode');
 

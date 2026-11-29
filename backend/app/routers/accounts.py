@@ -1032,6 +1032,19 @@ async def remove_authorized_user(user_id: int, admin: User = Depends(require_adm
         raise HTTPException(status_code=404, detail="کاربر پیدا نشد.")
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="نمی‌توانی دسترسی حساب مدیر فعلی را حذف کنی.")
+    # A local account that has never been approved is still a registration
+    # request, not an established user. Rejecting it must remove the reserved
+    # username as well, otherwise the rejected person cannot register again.
+    # Delete the small set of rows created by registration explicitly. This
+    # also behaves consistently on SQLite installations where FK cascades may
+    # not be enabled for every connection.
+    if user.telegram_id < 0 and not user.is_active:
+        await db.execute(delete(SecurityEvent).where(SecurityEvent.user_id == user.id))
+        await db.execute(delete(TTSUsage).where(TTSUsage.user_id == user.id))
+        await db.execute(delete(Folder).where(Folder.user_id == user.id))
+        await db.delete(user)
+        await db.commit()
+        return Response(status_code=204)
     user.is_active = False
     user.auth_version += 1
     sessions = (await db.execute(select(AuthSession).where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)))).scalars().all()

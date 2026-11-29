@@ -1708,7 +1708,7 @@ export default function FileBrowser() {
                                         </div>)}
                                     </div>
                                 </div>}
-                                <div className="cabinet-command-bar flex w-full items-center gap-2 rounded-[1.35rem] border border-white/[0.075] bg-dark-900/65 p-2 shadow-lg shadow-black/[.06] backdrop-blur-xl">
+                                <div className="cabinet-command-bar relative z-[100] flex w-full items-center gap-2 overflow-visible rounded-[1.35rem] border border-white/[0.075] bg-dark-900/65 p-2 shadow-lg shadow-black/[.06] backdrop-blur-xl">
                                     <div className="flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto rounded-2xl bg-dark-950/35 p-1">
                                     <button title="تازه‌سازی" aria-label="تازه‌سازی" onClick={handleRefresh} className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-2.5 text-dark-400 transition hover:bg-white/[.05] hover:text-white sm:px-3"><RefreshCw className={`h-4 w-4 ${filesFetching ? 'animate-spin' : ''}`}/><span className="hidden text-xs font-semibold lg:inline">تازه‌سازی</span></button>
                                     <button title="فیلتر نوع فایل" aria-label="فیلتر نوع فایل" onClick={() => { setShowFilters(value => !value); setShowSort(false); }} className={`flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-2.5 text-xs font-semibold transition-colors sm:px-3 ${fileTypeFilter.length || showFilters ? 'bg-primary-600 text-white shadow' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>
@@ -1831,7 +1831,7 @@ export default function FileBrowser() {
                             )}
                         </div>
                     ) : isLoading && !displayFiles ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 animate-fade-in">
+                        <div className="mx-auto grid w-full max-w-7xl grid-cols-2 gap-4 animate-fade-in sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                             {[...Array(10)].map((_, i) => (
                                 <div key={i} className="aspect-video bg-dark-800/50 rounded-xl animate-pulse"></div>
                             ))}
@@ -1873,7 +1873,7 @@ export default function FileBrowser() {
                                 </div>
                             ) : (
                                 <EmptyState
-                                    className="animate-fade-in"
+                                    className="mx-auto w-full max-w-7xl animate-fade-in"
                                     icon={hiddenOnly ? <EyeOff /> : contentScope === 'folders' ? <FolderIcon /> : <Search />}
                                     title={hiddenOnly ? 'گاوصندوق خالی است' : contentScope === 'folders' ? 'کشویی پیدا نشد' : 'چیزی پیدا نشد'}
                                     description={hiddenOnly ? 'در حال حاضر فایل یا کشوی مخفی‌ای نداری.' : searchQuery ? 'عبارت جست‌وجو یا فیلترها را تغییر بده.' : 'فایل‌ها را برای ربات تلگرام بفرست تا به کمدت اضافه شوند.'}

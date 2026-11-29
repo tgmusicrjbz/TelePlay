@@ -154,7 +154,7 @@ export default function FileCard({
                     </div>
                 </div>
 
-                <div className="relative z-30">
+                {!selectionMode && <div className="relative z-30">
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
@@ -169,7 +169,7 @@ export default function FileCard({
                     >
                         <MoreVertical className="w-4 h-4" />
                     </button>
-                </div>
+                </div>}
             </div>
         );
     }
@@ -259,7 +259,7 @@ export default function FileCard({
                     </div>}
                 </div>
 
-                <div className={`z-30 shrink-0 transition-opacity ${compact?'absolute left-1 top-1':'relative'}`}>
+                {!selectionMode && <div className={`z-30 shrink-0 transition-opacity ${compact?'absolute left-1 top-1':'relative'}`}>
                    <button
                         onClick={(e) => {
                             e.stopPropagation();
@@ -274,7 +274,7 @@ export default function FileCard({
                     >
                         <MoreVertical className={compact?'h-3 w-3':'h-4 w-4'} />
                     </button>
-                </div>
+                </div>}
             </div>
         </div>
     );

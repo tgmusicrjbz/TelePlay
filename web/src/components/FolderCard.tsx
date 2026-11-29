@@ -138,7 +138,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                     {cardDisplay.folderDescription&&folder.description && <p dir="auto" className="text-xs text-dark-400 truncate mt-1" title={folder.description}>{folder.description}</p>}
                 </div>
 
-                <div className="relative z-30 flex items-center gap-2">
+                {!selectionMode && <div className="relative z-30 flex items-center gap-2">
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
@@ -153,7 +153,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                     >
                         <MoreVertical className="w-4 h-4" />
                     </button>
-                </div>
+                </div>}
             </div>
         );
     }

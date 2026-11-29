@@ -986,9 +986,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
 
                         {/* Loading Spinner */}
                         {isLoading && !error && !isMinimized && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 pointer-events-none z-20 bg-black/20">
-                                <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-primary-500"></div>
-                                <div dir="rtl" className="w-[min(17rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-dark-950/85 px-4 py-3 text-center shadow-2xl backdrop-blur-xl"><p className="truncate text-xs font-medium text-dark-100">{compatibilityMessage||'در حال اتصال و آماده‌سازی پخش…'}</p>{compatibilityMessage&&<div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-l from-primary-300 via-primary-500 to-fuchsia-500 transition-[width] duration-500 ease-out" style={{width:`${compatibilityProgress}%`}}/></div>}</div>
+                            <div data-player-loading className="pointer-events-none absolute inset-0 z-20 bg-black/20">
+                                <div data-player-loading-spinner className="h-16 w-16 animate-spin rounded-full border-b-2 border-primary-500"></div>
+                                <div data-player-loading-status dir="rtl" className="w-[min(17rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-dark-950/85 px-4 py-3 text-center shadow-2xl backdrop-blur-xl"><p className="truncate text-xs font-medium text-dark-100">{compatibilityMessage||'در حال اتصال و آماده‌سازی پخش…'}</p>{compatibilityMessage&&<div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-l from-primary-300 via-primary-500 to-fuchsia-500 transition-[width] duration-500 ease-out" style={{width:`${compatibilityProgress}%`}}/></div>}</div>
                             </div>
                         )}
                         {skipFeedback && !isMinimized && (

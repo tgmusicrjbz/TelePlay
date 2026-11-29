@@ -1197,12 +1197,56 @@ body {
   will-change: transform, opacity;
 }
 
+/* Loading feedback has its own lanes above and below the center transport.
+   Keeping it out of the transport row prevents the status from covering the
+   play/seek buttons on both phone and desktop players. */
+.video-player [data-player-loading-spinner] {
+  position: absolute;
+  top: calc(50% - 5rem);
+  left: 50%;
+  margin-top: -2rem;
+  margin-left: -2rem;
+}
+
+.video-player [data-player-loading-status] {
+  position: absolute;
+  top: calc(50% + 5rem);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* The queue counter is part of the video header. Leaving it absolutely
+   positioned inside the clipped top bar exposed only a rounded black sliver. */
+.video-player[data-media-kind="video"] [data-track-counter] {
+  position: static;
+  flex-shrink: 0;
+  max-width: min(9rem, 30vw);
+  transform: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: .375rem .625rem;
+  font-size: .75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .room-reaction { animation: none; opacity: 1; }
 }
 
 /* Keep the full player usable on short mobile landscape screens. */
 @media (orientation: landscape) and (max-height: 620px) {
+  .video-player:not([data-inline="true"]) [data-player-loading-spinner] {
+    top: calc(50% - 2.75rem);
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-top: -1.25rem;
+    margin-left: -1.25rem;
+  }
+
+  .video-player:not([data-inline="true"]) [data-player-loading-status] {
+    top: calc(50% + 2.5rem);
+    padding: .45rem .75rem;
+  }
+
   .video-player:not([data-inline="true"]) [data-track-counter] {
     display: none;
   }
@@ -1312,6 +1356,13 @@ body {
 /* Give the desktop audio player fixed visual zones. Artwork, secondary tools
    and transport controls no longer compete for the same vertical space. */
 @media (min-width: 768px) and (min-height: 621px) {
+  .video-player[data-media-kind="audio"]:not([data-inline="true"]) [data-track-counter] {
+    top: 1rem;
+    right: auto;
+    left: 1.25rem;
+    transform: none;
+  }
+
   .video-player[data-media-kind="audio"]:not([data-inline="true"]) [data-player-tools] {
     top: 4.5rem;
   }
@@ -1344,4 +1395,30 @@ bdi {
   direction: ltr;
   unicode-bidi: isolate;
   font-variant-numeric: tabular-nums;
+}
+
+/* Playlist detail hero: keep navigation clear of the cover and let the
+   information/actions use the complete desktop column instead of leaving a
+   large dead area beside two narrow buttons. */
+.playlist-typography > header .mt-3.flex.flex-wrap > span {
+  min-height: 2rem;
+  padding: .35rem .65rem;
+  border: 1px solid rgb(255 255 255 / .055);
+  border-radius: .75rem;
+  background: rgb(255 255 255 / .03);
+}
+
+@media (min-width: 768px) {
+  .playlist-typography > header > .absolute.right-3 {
+    right: auto;
+    left: 3.75rem;
+  }
+
+  .playlist-typography > header > .relative.flex {
+    align-items: center;
+  }
+
+  .playlist-typography > header .mt-5.grid.grid-cols-2 {
+    max-width: none;
+  }
 }

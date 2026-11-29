@@ -32,7 +32,7 @@ from app.config import _session_values
 from app.monitoring import TelegramMonitorClientPool, settings as monitor_settings, source_monitor_service, telegram_monitor_pool
 from app.routers.auth import _require_telegram_two_factor, _session_for_device, password_login, password_register, update_credentials
 from app.account_security import encrypt_secret, new_totp_secret, totp_code
-from app.routers.accounts import admin_error_logs, admin_health, delete_tag_definition, delete_tag_definitions_batch, export_account_data, get_saved_filters, get_tag_settings, import_account_data, report_client_error, resolve_admin_error, update_saved_filters, update_tag_settings
+from app.routers.accounts import admin_error_logs, admin_health, delete_tag_definition, delete_tag_definitions_batch, export_account_data, get_saved_filters, get_tag_settings, import_account_data, remove_authorized_user, report_client_error, resolve_admin_error, update_saved_filters, update_tag_settings
 from app.stt import consume_stt_quota
 from app.downloader import link_importer
 from app.routers.files import (
@@ -761,6 +761,44 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 db,
             )
             self.assertEqual(login.user.id, user.id)
+
+    async def test_admin_can_reject_pending_standalone_registration(self):
+        async with async_session() as db:
+            await password_register(
+                self.auth_request(),
+                PasswordRegisterRequest(
+                    username="rejected.user",
+                    password="Safe-Password-1405!",
+                    display_name="درخواست آزمایشی",
+                ),
+                db,
+            )
+            pending_user = (
+                await db.execute(select(User).where(User.login_username == "rejected.user"))
+            ).scalar_one()
+            pending_user_id = pending_user.id
+            admin = await db.get(User, self.user_id)
+
+            response = await remove_authorized_user(pending_user_id, admin, db)
+
+            self.assertEqual(response.status_code, 204)
+            self.assertIsNone(await db.get(User, pending_user_id))
+            self.assertEqual(
+                (await db.execute(select(Folder).where(Folder.user_id == pending_user_id))).scalars().all(),
+                [],
+            )
+            self.assertIsNone(await db.get(TTSUsage, pending_user_id))
+
+            retry = await password_register(
+                self.auth_request(),
+                PasswordRegisterRequest(
+                    username="rejected.user",
+                    password="Safe-Password-1405!",
+                    display_name="ثبت‌نام دوباره",
+                ),
+                db,
+            )
+            self.assertEqual(retry.status, "pending_approval")
 
     async def test_tag_settings_counts_and_hash_search(self):
         async with async_session() as db:
