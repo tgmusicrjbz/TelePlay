@@ -407,6 +407,23 @@ api.interceptors.response.use(
             }
         }
 
+        // Axios does not retry requests by itself. A brief VPN handover often
+        // drops exactly one connection, so retry one idempotent API read after
+        // a short pause. Never replay writes, cancellations, explicit offline
+        // mode, or long timeouts: those need user intent or React Query's own
+        // normal retry policy.
+        const requestMethod = String(originalRequest?.method || 'get').toLowerCase();
+        if (
+            error.code === 'ERR_NETWORK'
+            && ['get', 'head', 'options'].includes(requestMethod)
+            && !originalRequest?._komodNetworkRetry
+            && isEffectivelyOnline()
+        ) {
+            originalRequest._komodNetworkRetry = true;
+            await new Promise(resolve => window.setTimeout(resolve, 350));
+            return api(originalRequest);
+        }
+
         const isAuthChallenge = error.response?.status===401 && AUTH_CHALLENGE_ENDPOINTS.some(path=>String(originalRequest?.url||'').includes(path));
         if(isAuthChallenge)return Promise.reject(error);
         if (error.response?.status === 401 && !originalRequest._retry) {

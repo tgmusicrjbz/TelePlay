@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
 
 describe('connectivity probes', () => {
     beforeEach(() => {
@@ -43,5 +44,22 @@ describe('connectivity probes', () => {
         expect(await connectivity.checkServerReachability({ force: true, timeout: 100 })).toBe(false);
         expect(connectivity.connectivityState()).not.toBe('offline');
         expect(connectivity.isEffectivelyOnline()).toBe(true);
+    });
+
+    it('rechecks a stuck checking state and recovers after a VPN change', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn()
+            .mockRejectedValueOnce(new TypeError('origin blocked'))
+            .mockResolvedValue(new Response('', { status: 200 }));
+        vi.stubGlobal('fetch', fetchMock);
+        const connectivity = await import('./connectivity');
+        const hook = renderHook(() => connectivity.useConnectivity());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(connectivity.connectivityState()).toBe('online');
+        hook.unmount();
+        vi.useRealTimers();
     });
 });

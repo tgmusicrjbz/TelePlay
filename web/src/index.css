@@ -1332,7 +1332,10 @@ body {
   }
 }
 /* Keep mixed Persian/Latin filenames and technical values visually stable. */
-bdi,
+bdi {
+  unicode-bidi: isolate;
+}
+
 [dir="auto"] {
   unicode-bidi: plaintext;
 }

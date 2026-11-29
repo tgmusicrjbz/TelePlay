@@ -1,7 +1,9 @@
 """Google OAuth and Drive API helpers. Tokens are encrypted at rest."""
 from __future__ import annotations
 
-import asyncio, json, re, time
+import asyncio, json, mimetypes, re, time
+from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from jose import jwt
@@ -9,7 +11,7 @@ from .config import get_settings
 from .encrypted_data import decrypt_value, encrypt_value
 
 settings=get_settings()
-FULL_SCOPE="openid email https://www.googleapis.com/auth/drive.readonly"
+FULL_SCOPE="openid email https://www.googleapis.com/auth/drive"
 PICKER_SCOPE="openid email https://www.googleapis.com/auth/drive.file"
 
 def full_configured()->bool: return bool(settings.google_client_id and settings.google_client_secret)
@@ -136,3 +138,47 @@ async def list_files(token:str,folder_id:str="root",query:str="")->list[dict]:
     params={"q":" and ".join(conditions),"pageSize":"100","orderBy":"folder,name","fields":"files(id,name,mimeType,size,modifiedTime,thumbnailLink,iconLink)"}
     result=await asyncio.to_thread(_json_request,"https://www.googleapis.com/drive/v3/files?"+urlencode(params),token=token)
     return result.get("files",[])
+
+def _upload_resumable(token:str,path:str,name:str,folder_id:str="root",mime_type:str|None=None,progress=None,cancelled=None)->dict:
+    """Upload a local file without buffering it in memory."""
+    source=Path(path)
+    size=source.stat().st_size
+    content_type=mime_type or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    metadata={"name":name}
+    if folder_id and folder_id!="root": metadata["parents"]=[folder_id]
+    request=Request(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink",
+        data=json.dumps(metadata,ensure_ascii=False).encode("utf-8"),method="POST",
+        headers={"Authorization":f"Bearer {token}","Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Type":content_type,"X-Upload-Content-Length":str(size)},
+    )
+    try:
+        with urlopen(request,timeout=45) as response: session_url=response.headers.get("Location")
+    except HTTPError as error:
+        if error.code in {401,403}:
+            raise PermissionError("اتصال گوگل اجازهٔ آپلود ندارد؛ حساب گوگل را یک‌بار دوباره متصل کن.") from error
+        raise
+    if not session_url: raise RuntimeError("گوگل درایو نشانی ادامهٔ آپلود را برنگرداند.")
+    if size==0:
+        with urlopen(Request(session_url,data=b"",method="PUT",headers={"Content-Type":content_type,"Content-Length":"0","Content-Range":"bytes */0"}),timeout=45) as response:
+            return json.loads(response.read() or b"{}")
+    chunk_size=8*1024*1024
+    sent=0
+    result={}
+    with source.open("rb") as stream:
+        while sent<size:
+            if cancelled and cancelled(): raise InterruptedError("cancelled")
+            chunk=stream.read(min(chunk_size,size-sent))
+            end=sent+len(chunk)-1
+            part=Request(session_url,data=chunk,method="PUT",headers={"Content-Type":content_type,"Content-Length":str(len(chunk)),"Content-Range":f"bytes {sent}-{end}/{size}"})
+            try:
+                with urlopen(part,timeout=120) as response:
+                    result=json.loads(response.read() or b"{}")
+                    sent=end+1
+            except HTTPError as error:
+                if error.code!=308: raise
+                sent=end+1
+            if progress: progress(sent,size)
+    return result
+
+async def upload_file(token:str,path:str,name:str,folder_id:str="root",mime_type:str|None=None,progress=None,cancelled=None)->dict:
+    return await asyncio.to_thread(_upload_resumable,token,path,name,folder_id,mime_type,progress,cancelled)

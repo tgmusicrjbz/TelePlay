@@ -27,6 +27,7 @@ from .database import verify_database_schema, engine
 from .telegram import start_telegram_client, stop_telegram_client
 from .downloader import link_importer
 from .drive_importer import drive_importer
+from .drive_exporter import drive_exporter
 from .tts import tts_queue
 from .stt import stt_queue
 from .monitoring import source_monitor_service, telegram_monitor_pool
@@ -161,6 +162,7 @@ async def lifespan(app: FastAPI):
             except Exception:
                 logger.exception("Background link importer could not start; the rest of the app remains available")
         await drive_importer.start()
+        await drive_exporter.start()
         await media_studio.recover()
         # Recovery also supports users who configured only personal Gemini keys.
         await tts_queue.start()
@@ -182,6 +184,7 @@ async def lifespan(app: FastAPI):
         await source_monitor_service.stop()
         await telegram_monitor_pool.stop()
         await drive_importer.stop()
+        await drive_exporter.stop()
         await media_studio.stop()
         await link_importer.stop()
         await tts_queue.stop()

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../lib/store';
 import { TelegramFile, Folder, api, canPreviewText, sendFilesToTelegram, useCreateTTSJob, useTextFirstMode, useUpdateFile, useUpdateFolder, useUploadFile } from '../lib/api';
-import { Play, Download, DownloadCloud, Link, Edit, FolderInput, Trash2, Globe, ShieldOff, HardDriveDownload, Eye, EyeOff, AlignLeft, ListPlus, Heart, Info, Pin, Tags, ChevronDown, ChevronUp, X, AudioLines, Send, Palette, Image as ImageIcon, Boxes, BookOpen, Sparkles } from 'lucide-react';
+import { Play, Download, DownloadCloud, Link, Edit, FolderInput, Trash2, Globe, ShieldOff, HardDriveDownload, Eye, EyeOff, AlignLeft, ListPlus, Heart, Info, Pin, Tags, ChevronDown, ChevronUp, X, AudioLines, Send, Palette, Image as ImageIcon, Boxes, BookOpen, Sparkles, UploadCloud } from 'lucide-react';
 import { saveFileOffline } from '../lib/offline';
 import { useQueryClient } from '@tanstack/react-query';
 import { downloadFileToDevice } from '../lib/deviceDownload';
@@ -76,6 +76,11 @@ export default function GlobalContextMenu() {
 
     const handleAction = (action: () => void) => {
         action();
+        setActiveContextMenu(null);
+    };
+
+    const handleSendToDrive=(files:TelegramFile[])=>{
+        window.dispatchEvent(new CustomEvent('komod-upload-to-drive',{detail:{fileIds:files.map(item=>item.id),files}}));
         setActiveContextMenu(null);
     };
 
@@ -216,13 +221,14 @@ export default function GlobalContextMenu() {
                 <button className="btn-icon h-9 w-9" aria-label="بستن منو" onClick={()=>setActiveContextMenu(null)}><X className="h-4 w-4"/></button>
             </header>
             <div className="min-h-0 overflow-y-auto p-3">
-                {isMultiSelect ? <div className="space-y-3"><p className="rounded-xl bg-primary-500/10 px-3 py-2 text-sm text-primary-200">{selectedFileIds.size.toLocaleString('fa-IR')} فایل انتخاب شده</p><div className="grid grid-cols-2 gap-2"><ActionTile icon={<Send/>} label="ارسال به تلگرام" onClick={()=>void handleSendToTelegram(selectedFiles)}/>{!readOnlyWorkspace&&<><ActionTile icon={<Boxes/>} label="افزودن به جعبه" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-add-to-pack',{detail:{fileIds:[...selectedFileIds]}}));setActiveContextMenu(null)}}/><ActionTile icon={<FolderInput/>} label="جابه‌جایی" onClick={()=>handleAction(()=>setMoveFiles(selectedFiles))}/><ActionTile danger icon={<Trash2/>} label="حذف" onClick={()=>handleAction(()=>setDeleteConfirm({type:'file',items:Array.from(selectedFileIds).map(id=>({id} as any))}))}/></>}</div></div> : file ? <>
+                {isMultiSelect ? <div className="space-y-3"><p className="rounded-xl bg-primary-500/10 px-3 py-2 text-sm text-primary-200">{selectedFileIds.size.toLocaleString('fa-IR')} فایل انتخاب شده</p><div className="grid grid-cols-2 gap-2"><ActionTile icon={<Send/>} label="ارسال به تلگرام" onClick={()=>void handleSendToTelegram(selectedFiles)}/>{!readOnlyWorkspace&&<><ActionTile icon={<UploadCloud/>} label="ارسال به گوگل درایو" onClick={()=>handleSendToDrive(selectedFiles)}/><ActionTile icon={<Boxes/>} label="افزودن به جعبه" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-add-to-pack',{detail:{fileIds:[...selectedFileIds]}}));setActiveContextMenu(null)}}/><ActionTile icon={<FolderInput/>} label="جابه‌جایی" onClick={()=>handleAction(()=>setMoveFiles(selectedFiles))}/><ActionTile danger icon={<Trash2/>} label="حذف" onClick={()=>handleAction(()=>setDeleteConfirm({type:'file',items:Array.from(selectedFileIds).map(id=>({id} as any))}))}/></>}</div></div> : file ? <>
                     <div className="grid grid-cols-2 gap-2">
                         {playable&&<ActionTile icon={<Play/>} label="پخش" onClick={()=>handleAction(()=>handlePlay(file))}/>}
                         {previewable&&<ActionTile icon={<Eye/>} label={previewLabel} onClick={()=>handleAction(()=>setContentPreviewFile(file))}/>}
                         <ActionTile icon={<Download/>} label="دانلود" onClick={()=>{void handleDownload(file);setActiveContextMenu(null);}}/>
                         <ActionTile icon={<DownloadCloud/>} label="ذخیره آفلاین" onClick={()=>handleOfflineSave(file)}/>
                         <ActionTile icon={<Send/>} label="ارسال به تلگرام" onClick={()=>void handleSendToTelegram([file])}/>
+                        {!readOnlyWorkspace&&<ActionTile icon={<UploadCloud/>} label="ارسال به گوگل درایو" onClick={()=>handleSendToDrive([file])}/>}
                         {!readOnlyWorkspace&&playable&&<ActionTile icon={<ListPlus/>} label="افزودن به پلی‌لیست" onClick={()=>handleAction(()=>setPlaylistFile(file))}/>}
                         {activeContextMenu.packId&&activeContextMenu.packItemId&&<ActionTile icon={<X/>} label="برداشتن از جعبه" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-pack-confirm-remove',{detail:{packId:activeContextMenu.packId,itemId:activeContextMenu.packItemId}}));setActiveContextMenu(null)}}/>}
                         {!readOnlyWorkspace&&<>

@@ -36,6 +36,7 @@ from ..config import get_settings
 from ..media_metadata import extract_embedded_cover
 from ..downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from ..drive_importer import drive_importer, extract_google_drive_file_id, infer_google_workspace_mime
+from ..drive_exporter import drive_exporter
 from ..google_drive import authorization_url, decode_state, exchange_code, account_email, access_token as google_access_token, list_files as google_list_files, configured as google_drive_configured, full_configured as google_drive_full_configured, picker_configured as google_picker_configured, picker_bootstrap, active_credentials, account_key, credential_accounts, encrypt_account_store, redirect_uri as google_redirect_uri, web_base_url as google_web_base_url
 from ..processing_jobs import update_job
 from .folders import ensure_default_folder
@@ -471,6 +472,10 @@ class DriveSelectionImportRequest(BaseModel):
     send_to_telegram: bool = False
     destination_ids: list[int] = Field(default_factory=list, max_length=20)
 
+class DriveUploadRequest(BaseModel):
+    file_ids: list[int] = Field(min_length=1,max_length=50)
+    folder_id: str = Field(default="root",min_length=1,max_length=200,pattern=r"^(root|[A-Za-z0-9_-]+)$")
+
 class DriveAccountRequest(BaseModel):
     email: str = Field(min_length=3,max_length=255)
     mode: Optional[str] = None
@@ -786,7 +791,9 @@ async def import_from_google_drive(
 async def google_drive_status(current_user:User=Depends(get_current_user)):
     accounts,active=credential_accounts(current_user.google_drive_credentials_encrypted,current_user.google_drive_email)
     active_account=next((item for item in accounts if account_key(item)==active),None)
-    return {"configured":google_drive_configured(),"full_configured":google_drive_full_configured(),"picker_configured":google_picker_configured(),"connected":bool(accounts),"email":(active_account or {}).get("email"),"mode":(active_account or {}).get("mode") if active_account else None,"accounts":[{"email":item.get("email"),"mode":item.get("mode","full")} for item in accounts],"redirect_uri":google_redirect_uri((active_account or {}).get("mode","picker"))}
+    scope=str((active_account or {}).get("scope") or "")
+    can_upload="https://www.googleapis.com/auth/drive.file" in scope or "https://www.googleapis.com/auth/drive " in f"{scope} "
+    return {"configured":google_drive_configured(),"full_configured":google_drive_full_configured(),"picker_configured":google_picker_configured(),"connected":bool(accounts),"can_upload":can_upload,"email":(active_account or {}).get("email"),"mode":(active_account or {}).get("mode") if active_account else None,"accounts":[{"email":item.get("email"),"mode":item.get("mode","full")} for item in accounts],"redirect_uri":google_redirect_uri((active_account or {}).get("mode","picker"))}
 
 @router.get("/drive/connect")
 async def connect_google_drive(mode:str="picker",current_user:User=Depends(get_current_user)):
@@ -869,21 +876,41 @@ async def import_selected_google_drive(payload:DriveSelectionImportRequest,reque
     return {"job_ids":jobs,"message":f"{len(jobs)} فایل به صف انتقال اضافه شد."}
 
 
+@router.post("/drive/upload",status_code=202)
+async def upload_cabinet_files_to_google_drive(payload:DriveUploadRequest,current_user:User=Depends(get_current_user),db:AsyncSession=Depends(get_db)):
+    if not current_user.google_drive_credentials_encrypted:
+        raise HTTPException(status_code=401,detail="اول حساب گوگل را متصل کن.")
+    _,credentials=active_credentials(current_user)
+    scope=str((credentials or {}).get("scope") or "")
+    if "https://www.googleapis.com/auth/drive.file" not in scope and "https://www.googleapis.com/auth/drive " not in f"{scope} ":
+        raise HTTPException(status_code=403,detail="اتصال فعلی فقط خواندنی است؛ حساب گوگل را دوباره متصل کن تا ارسال به درایو فعال شود.")
+    unique_ids=list(dict.fromkeys(payload.file_ids))
+    files=(await db.execute(select(File).where(File.user_id==current_user.id,File.id.in_(unique_ids)))).scalars().all()
+    by_id={item.id:item for item in files}
+    if len(by_id)!=len(unique_ids):
+        raise HTTPException(status_code=404,detail="یکی از فایل‌های انتخاب‌شده دیگر در کمد نیست.")
+    jobs=[]
+    for file_id in unique_ids:
+        item=by_id[file_id]
+        jobs.append(await drive_exporter.enqueue(file_id=file_id,user_id=current_user.id,drive_folder_id=payload.folder_id,title=item.file_name))
+    return {"job_ids":jobs,"message":f"{len(jobs)} فایل به صف ارسال به گوگل درایو اضافه شد."}
+
+
 @router.get("/import-drive/status")
 async def google_drive_import_queue(current_user: User = Depends(get_current_user)):
-    return drive_importer.list(current_user.id)
+    return drive_importer.list(current_user.id)+drive_exporter.list(current_user.id)
 
 
 @router.get("/import-drive/status/{job_id}")
 async def google_drive_import_status(job_id: str,current_user: User = Depends(get_current_user)):
-    status=drive_importer.status(job_id,current_user.id)
+    status=drive_exporter.status(job_id,current_user.id) if job_id.startswith("upload-") else drive_importer.status(job_id,current_user.id)
     if status is None: raise HTTPException(status_code=404,detail="وضعیت این انتقال پیدا نشد.")
     return status
 
 
 @router.post("/import-drive/status/{job_id}/cancel")
 async def cancel_google_drive_import(job_id: str,current_user: User = Depends(get_current_user)):
-    status=drive_importer.cancel(job_id,current_user.id)
+    status=drive_exporter.cancel(job_id,current_user.id) if job_id.startswith("upload-") else drive_importer.cancel(job_id,current_user.id)
     if status is None: raise HTTPException(status_code=404,detail="وضعیت این انتقال پیدا نشد.")
     await update_job(job_id,status)
     return status
@@ -891,20 +918,23 @@ async def cancel_google_drive_import(job_id: str,current_user: User = Depends(ge
 
 @router.post("/import-drive/status/{job_id}/retry",status_code=202)
 async def retry_google_drive_import(job_id:str,current_user:User=Depends(get_current_user)):
-    new_job_id=await drive_importer.retry(job_id,current_user.id)
+    exporter=job_id.startswith("upload-")
+    new_job_id=await drive_exporter.retry(job_id,current_user.id) if exporter else await drive_importer.retry(job_id,current_user.id)
     if new_job_id is None:
         raise HTTPException(status_code=409,detail="این انتقال قابل تلاش دوباره نیست.")
-    return {"job_id":new_job_id,"status":drive_importer.status(new_job_id,current_user.id)}
+    return {"job_id":new_job_id,"status":drive_exporter.status(new_job_id,current_user.id) if exporter else drive_importer.status(new_job_id,current_user.id)}
 
 
 @router.post("/import-drive/cancel-all")
 async def cancel_all_google_drive_imports(current_user: User = Depends(get_current_user)):
-    return {"cancelled":await drive_importer.cancel_all(current_user.id)}
+    imported,exported=await asyncio.gather(drive_importer.cancel_all(current_user.id),drive_exporter.cancel_all(current_user.id))
+    return {"cancelled":imported+exported}
 
 
 @router.delete("/import-drive/status")
 async def clear_finished_google_drive_imports(current_user: User = Depends(get_current_user)):
-    return {"removed":await drive_importer.clear_finished(current_user.id)}
+    imported,exported=await asyncio.gather(drive_importer.clear_finished(current_user.id),drive_exporter.clear_finished(current_user.id))
+    return {"removed":imported+exported}
 
 
 @router.get("/offline-manifest", response_model=OfflineManifestResponse)

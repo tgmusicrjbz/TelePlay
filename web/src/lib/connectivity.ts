@@ -10,6 +10,8 @@ let consecutiveFailures = 0;
 let pendingProbe: Promise<boolean> | null = null;
 const subscribers = new Set<() => void>();
 let stopMonitoring: (() => void) | null = null;
+const CHECKING_RETRY_MS = 8_000;
+const OFFLINE_RETRY_MS = 20_000;
 
 const forcedOffline = () => localStorage.getItem('komod-force-offline') === '1';
 
@@ -97,9 +99,15 @@ function beginMonitoring() {
     window.addEventListener('online', browserOnline);
     window.addEventListener('offline', browserOffline);
     document.addEventListener('visibilitychange', onVisible);
+    // VPN/proxy changes usually do not fire the browser's `online` event: the
+    // network adapter is still up while only our origin becomes reachable (or
+    // unreachable). Keep probing both the indeterminate and offline states so
+    // the app can recover by itself without a reload.
     const timer = window.setInterval(() => {
-        if (state === 'offline' && navigator.onLine && !forcedOffline()) void checkServerReachability({ force: true });
-    }, 30_000);
+        if (state === 'online' || !navigator.onLine || forcedOffline() || pendingProbe) return;
+        const retryAfter = state === 'checking' ? CHECKING_RETRY_MS : OFFLINE_RETRY_MS;
+        if (Date.now() - lastCheckedAt >= retryAfter) void checkServerReachability({ force: true });
+    }, 2_000);
     void checkServerReachability();
     stopMonitoring = () => {
         window.removeEventListener('komod-connectivity-mode', modeChanged);

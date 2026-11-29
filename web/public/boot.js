@@ -43,6 +43,7 @@
 })();
 (() => {
   const recovery = document.getElementById('komod-recovery');
+  const bootStatus = document.getElementById('komod-startup-status');
   let ready = false;
   let recovering = false;
   const showIfBlank = () => {
@@ -83,10 +84,20 @@
   // clearing caches and reloading at that point interrupted the very request
   // that would have completed startup, creating a recovery loop. Recovery is
   // therefore offered as a manual fallback and never races normal boot.
+  setTimeout(() => {
+    if (!ready && bootStatus) bootStatus.style.display = 'block';
+  }, 900);
+  setTimeout(() => {
+    if (ready || !bootStatus) return;
+    bootStatus.textContent = navigator.onLine
+      ? 'راه‌اندازی بیشتر از معمول طول کشیده؛ اتصال سرور یا VPN را بررسی کن.'
+      : 'اینترنت قطع است؛ در حال تلاش برای باز کردن نسخهٔ ذخیره‌شده…';
+  }, 4500);
   setTimeout(showIfBlank, 8000);
   recovery?.addEventListener('click', () => void recoverApplication());
   window.addEventListener('komod-app-ready', () => {
     ready = true;
+    if (bootStatus) bootStatus.style.display = 'none';
     if (recovery) recovery.style.display = 'none';
   });
 })();
