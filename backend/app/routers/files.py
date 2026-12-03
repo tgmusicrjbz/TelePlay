@@ -21,6 +21,7 @@ from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, Field
 from datetime import datetime, timedelta
 from passlib.context import CryptContext
+from pyrogram.types import InputMediaDocument
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from urllib.parse import urlparse
@@ -1336,11 +1337,18 @@ async def update_text_content(
         require_vault_access(request, current_user)
     if file.file_type != "text":
         raise HTTPException(status_code=415, detail="Only saved text notes can be edited")
+    content_hash = hashlib.sha256(payload.content.encode("utf-8")).hexdigest()
+    if file.content_hash == content_hash or (file.content_hash is None and file.search_text == payload.content):
+        stored = (await db.execute(select(File).where(
+            File.id == file_id, File.user_id == current_user.id
+        ).options(selectinload(File.watch_progress)))).scalar_one()
+        return {"content": payload.content, "file": add_urls_to_file(stored)}
     if (file.file_id or "").startswith("text-post:"):
         file.search_text = payload.content
         file.file_size = len(payload.content.encode("utf-8"))
         file.description = next((line.strip() for line in payload.content.splitlines() if line.strip()), file.description or "")[:240] or None
         file.updated_at = datetime.utcnow()
+        file.content_hash = content_hash
         await db.commit()
         stored = (await db.execute(select(File).where(
             File.id == file_id, File.user_id == current_user.id
@@ -1352,10 +1360,18 @@ async def update_text_content(
     file_name = file.file_name
     description = file.description
     user_id = current_user.id
-    # Do not reserve a database connection while Telegram uploads the replacement.
+    other_reference = (await db.execute(select(File.id).where(
+        File.id != file_id,
+        func.coalesce(File.storage_channel_id, settings.telegram_storage_channel_id) == target_channel_id,
+        File.channel_message_id == old_message_id,
+    ).limit(1))).scalar_one_or_none()
+    # Do not reserve a database connection while Telegram uploads the edited document.
     # This operation may take several seconds on a busy storage channel.
     await db.rollback()
     replacement = None
+    edited_in_place = False
+    original_document_id = None
+    original_caption = ""
     committed = False
     try:
         message = await get_message_from_channel(old_message_id, storage_channel_id)
@@ -1366,24 +1382,41 @@ async def update_text_content(
             with tempfile.TemporaryDirectory(prefix="komod-text-") as temporary_dir:
                 text_path = Path(temporary_dir) / f"note{suffix}"
                 text_path.write_text(payload.content, encoding="utf-8")
-                replacement = await telegram.tg_client.send_document(
-                    chat_id=target_channel_id,
-                    document=str(text_path),
-                    caption=description,
-                    parse_mode=None,
-                )
-            media = replacement.document
+                original_document_id = message.document.file_id
+                original_caption = message.caption or ""
+                edited = None
+                if other_reference is None:
+                    try:
+                        edited = await telegram.tg_client.edit_message_media(
+                            chat_id=target_channel_id,
+                            message_id=old_message_id,
+                            media=InputMediaDocument(str(text_path), caption=description or "", parse_mode=None),
+                        )
+                        if edited.document is None:
+                            raise RuntimeError("Telegram returned no document for edited note")
+                        edited_in_place = True
+                    except Exception:
+                        logger.info("Could not edit text document in place; replacing storage message", exc_info=True)
+                if edited is None or not edited_in_place:
+                    replacement = await telegram.tg_client.send_document(
+                        chat_id=target_channel_id,
+                        document=str(text_path),
+                        caption=description,
+                        parse_mode=None,
+                    )
+                    edited = replacement
+            media = edited.document
             if media is None:
                 raise RuntimeError("Telegram returned no document for edited note")
             await db.execute(update(File).where(File.id == file_id, File.user_id == user_id).values(
                 file_id=media.file_id,
                 file_unique_id=media.file_unique_id,
-                channel_message_id=replacement.id,
+                channel_message_id=old_message_id if edited_in_place else replacement.id,
                 file_size=media.file_size or len(payload.content.encode("utf-8")),
                 mime_type=media.mime_type or "text/markdown",
                 updated_at=datetime.utcnow(),
                 search_text=payload.content,
-                content_hash=hashlib.sha256(payload.content.encode("utf-8")).hexdigest(),
+                content_hash=content_hash,
                 is_shortcut=False,
             ))
         else:
@@ -1393,7 +1426,7 @@ async def update_text_content(
                 file_size=len(payload.content.encode("utf-8")),
                 updated_at=datetime.utcnow(),
                 search_text=payload.content,
-                content_hash=hashlib.sha256(payload.content.encode("utf-8")).hexdigest(),
+                content_hash=content_hash,
                 is_shortcut=False,
             ))
         await db.commit()
@@ -1405,13 +1438,22 @@ async def update_text_content(
                 await delete_from_storage_channel(replacement.id, storage_channel_id)
             except Exception:
                 logger.warning("Could not clean up replacement text message %s", replacement.id, exc_info=True)
+        if edited_in_place and not committed and original_document_id:
+            try:
+                await telegram.tg_client.edit_message_media(
+                    chat_id=target_channel_id,
+                    message_id=old_message_id,
+                    media=InputMediaDocument(original_document_id, caption=original_caption, parse_mode=None),
+                )
+            except Exception:
+                logger.warning("Could not restore text message %s after a failed update", old_message_id, exc_info=True)
         logger.exception("Could not edit text note %s", file_id)
         raise HTTPException(status_code=502, detail="Could not update text in Telegram") from error
     if replacement is not None:
         try:
             remaining = (await db.execute(select(File.id).where(
                 File.id != file_id,
-                File.storage_channel_id == storage_channel_id,
+                func.coalesce(File.storage_channel_id, settings.telegram_storage_channel_id) == target_channel_id,
                 File.channel_message_id == old_message_id,
             ).limit(1))).scalar_one_or_none()
             await db.rollback()

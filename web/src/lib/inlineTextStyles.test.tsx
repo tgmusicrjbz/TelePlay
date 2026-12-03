@@ -73,4 +73,12 @@ describe('inline text formatting',()=>{
         expect(styled.style.backgroundColor).toBe('rgb(253, 230, 138)');
         expect(styled.style.color).toBe('rgb(96, 165, 250)');
     });
+
+    it('can reset either color independently without removing the other',()=>{
+        const source='[سلام](komod-style://highlight/yellow,color/blue)';
+        const selected={start:1,end:5,text:'سلام',...sourceStyleAt(source,1,5)};
+        expect(updateInlineStyle(source,selected,{kind:'color'})).toBe('[سلام](komod-style://highlight/yellow)');
+        expect(updateInlineStyle(source,selected,{kind:'highlight'})).toBe('[سلام](komod-style://color/blue)');
+        expect(updateInlineStyle('سلام',{start:0,end:4,text:'سلام'},{kind:'highlight'})).toBe('سلام');
+    });
 });

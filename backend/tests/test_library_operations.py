@@ -3,6 +3,7 @@ import os
 import io
 import sys
 import asyncio
+import hashlib
 import json
 import tempfile
 import unittest
@@ -282,6 +283,99 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["file"]["last_pos"], 0)
             stored = await db.get(File, note.id)
             self.assertEqual(stored.search_text, result["content"])
+
+    async def test_unchanged_text_does_not_create_another_telegram_document(self):
+        content = "# یادداشت\n\nمتن بدون تغییر"
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            note = self.make_file(user.id, self.folder_id, 997)
+            note.file_type = "text"
+            note.mime_type = "text/markdown"
+            note.file_name = "note.md"
+            note.search_text = content
+            note.content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            db.add(note)
+            await db.commit()
+            with patch("app.routers.files.get_message_from_channel", new_callable=AsyncMock) as fetch:
+                result = await update_text_content(note.id, TextContentUpdate(content=content), db, user, None)
+            fetch.assert_not_awaited()
+            self.assertEqual(result["content"], content)
+            self.assertEqual(result["file"]["id"], note.id)
+
+    async def test_text_document_edit_keeps_the_channel_message(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            note = self.make_file(user.id, self.folder_id, 998)
+            note.file_type = "text"
+            note.file_name = "note.md"
+            db.add(note)
+            await db.commit()
+            original = SimpleNamespace(document=SimpleNamespace(file_id="old-document"), caption="old caption")
+            edited = SimpleNamespace(id=998, document=SimpleNamespace(
+                file_id="new-document", file_unique_id="new-unique", file_size=20, mime_type="text/markdown"
+            ))
+            client = SimpleNamespace(edit_message_media=AsyncMock(return_value=edited), send_document=AsyncMock())
+            with patch("app.routers.files.get_message_from_channel", new_callable=AsyncMock, return_value=original), \
+                 patch("app.routers.files.telegram.tg_client", client), \
+                 patch("app.routers.files.delete_from_storage_channel", new_callable=AsyncMock) as remove:
+                result = await update_text_content(note.id, TextContentUpdate(content="# متن تازه"), db, user, None)
+            client.edit_message_media.assert_awaited_once()
+            client.send_document.assert_not_awaited()
+            remove.assert_not_awaited()
+            self.assertEqual(result["file"]["file_id"], "new-document")
+            self.assertEqual((await db.get(File, note.id)).channel_message_id, 998)
+
+    async def test_text_document_edit_falls_back_when_telegram_rejects_media_edit(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            note = self.make_file(user.id, self.folder_id, 999)
+            note.file_type = "text"
+            note.file_name = "note.md"
+            db.add(note)
+            await db.commit()
+            original = SimpleNamespace(document=SimpleNamespace(file_id="old-document"), caption="")
+            replacement = SimpleNamespace(id=1000, document=SimpleNamespace(
+                file_id="replacement-document", file_unique_id="replacement-unique", file_size=20, mime_type="text/markdown"
+            ))
+            client = SimpleNamespace(
+                edit_message_media=AsyncMock(side_effect=RuntimeError("edit unavailable")),
+                send_document=AsyncMock(return_value=replacement),
+            )
+            with patch("app.routers.files.get_message_from_channel", new_callable=AsyncMock, return_value=original), \
+                 patch("app.routers.files.telegram.tg_client", client), \
+                 patch("app.routers.files.delete_from_storage_channel", new_callable=AsyncMock, return_value=True) as remove:
+                await update_text_content(note.id, TextContentUpdate(content="# متن تازه"), db, user, None)
+            client.send_document.assert_awaited_once()
+            remove.assert_awaited_once_with(999, None)
+            self.assertEqual((await db.get(File, note.id)).channel_message_id, 1000)
+
+    async def test_text_document_edit_preserves_a_shared_storage_message(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            note = self.make_file(user.id, self.folder_id, 1001)
+            note.file_type = "text"
+            note.file_name = "note.md"
+            shortcut = self.make_file(user.id, self.folder_id, 1001)
+            shortcut.file_type = "text"
+            shortcut.file_name = "shortcut.md"
+            shortcut.is_shortcut = True
+            db.add_all([note, shortcut])
+            await db.commit()
+            note_id, shortcut_id = note.id, shortcut.id
+            original = SimpleNamespace(document=SimpleNamespace(file_id="old-document"), caption="")
+            replacement = SimpleNamespace(id=1002, document=SimpleNamespace(
+                file_id="new-document", file_unique_id="new-unique", file_size=20, mime_type="text/markdown"
+            ))
+            client = SimpleNamespace(edit_message_media=AsyncMock(), send_document=AsyncMock(return_value=replacement))
+            with patch("app.routers.files.get_message_from_channel", new_callable=AsyncMock, return_value=original), \
+                 patch("app.routers.files.telegram.tg_client", client), \
+                 patch("app.routers.files.delete_from_storage_channel", new_callable=AsyncMock) as remove:
+                await update_text_content(note_id, TextContentUpdate(content="# متن تازه"), db, user, None)
+            client.edit_message_media.assert_not_awaited()
+            client.send_document.assert_awaited_once()
+            remove.assert_not_awaited()
+            self.assertEqual((await db.get(File, note_id)).channel_message_id, 1002)
+            self.assertEqual((await db.get(File, shortcut_id)).channel_message_id, 1001)
 
     async def test_file_description_saves_long_markdown_and_can_be_cleared(self):
         async with async_session() as db:

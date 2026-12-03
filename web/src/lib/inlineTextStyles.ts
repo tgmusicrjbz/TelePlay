@@ -150,8 +150,7 @@ export function updateInlineStyle(source:string,selection:InlineSourceSelection,
     if(change.kind==='underline')nextStyle.underline=!style.underline;
     else {
         const value=change.value;
-        if(!value)return null;
-        nextStyle[change.kind]=style[change.kind]===value?undefined:value;
+        nextStyle[change.kind]=!value||style[change.kind]===value?undefined:value;
     }
     const wrap=(value:string,applied:InlineStyle)=>{
         const url=inlineStyleUrl(applied);
