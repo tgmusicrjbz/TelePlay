@@ -14,41 +14,34 @@ interface RenameModalProps {
 }
 
 export default function RenameModal({ isOpen, onClose, onRename, currentName, itemType }: RenameModalProps) {
-    const [name, setName] = useState(currentName);
+    const extensionIndex=itemType==='file'?currentName.lastIndexOf('.'):-1;
+    const extension=extensionIndex>0?currentName.slice(extensionIndex):'';
+    const baseName=extension?currentName.slice(0,extensionIndex):currentName;
+    const [name, setName] = useState(baseName);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (isOpen) {
-            setName(currentName);
+            setName(baseName);
             setError('');
             setTimeout(() => {
                 if (inputRef.current) {
                     inputRef.current.focus();
-                    // Select filename without extension for files
-                    if (itemType === 'file') {
-                        const lastDot = currentName.lastIndexOf('.');
-                        if (lastDot > 0) {
-                            inputRef.current.setSelectionRange(0, lastDot);
-                        } else {
-                            inputRef.current.select();
-                        }
-                    } else {
-                        inputRef.current.select();
-                    }
+                    inputRef.current.select();
                 }
             }, 50);
         }
-    }, [isOpen, currentName, itemType]);
+    }, [isOpen, baseName]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!name.trim() || name.trim() === currentName) return;
+        if (!name.trim() || name.trim() === baseName) return;
         setIsSaving(true);
         setError('');
         try {
-            await onRename(name.trim());
+            await onRename(name.trim()+extension);
             onClose();
         } catch {
             setError('نام مورد تغییر نکرد. دوباره تلاش کن.');
@@ -83,7 +76,7 @@ export default function RenameModal({ isOpen, onClose, onRename, currentName, it
                         </button>
                         <button
                             type="submit"
-                            disabled={isSaving || !name.trim() || name.trim() === currentName}
+                            disabled={isSaving || !name.trim() || name.trim() === baseName}
                             className="btn-primary disabled:opacity-50"
                         >
                             {isSaving ? 'در حال ذخیره…' : 'تغییر نام'}

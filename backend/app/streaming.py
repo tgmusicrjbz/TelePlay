@@ -33,6 +33,7 @@ async def parallel_stream_generator(
     initial_message,
     offset: int,
     length: int,
+    primary_client: Client | None = None,
     chunk_size: int = 1024 * 1024,
     concurrency: int = None,
 ):
@@ -42,6 +43,8 @@ async def parallel_stream_generator(
     to avoid cross-bot FILE_REFERENCE_INVALID errors.
     """
     active_clients = [client for client in clients if getattr(client, "is_connected", False)]
+    if primary_client and getattr(primary_client, "is_connected", False) and primary_client not in active_clients:
+        active_clients.insert(0, primary_client)
     pool_size = len(active_clients)
     if concurrency is None:
         concurrency = max(pool_size, 1)
@@ -58,7 +61,9 @@ async def parallel_stream_generator(
     # take part in streaming.
     async def fetch_msg(client, client_index, pool_index):
         try:
-            msg = await client.get_messages(chat_id, message_id)
+            # The route already fetched this message with the primary client.
+            # Re-fetching it for every HTTP range stalled the first media byte.
+            msg = initial_message if client is primary_client else await asyncio.wait_for(client.get_messages(chat_id, message_id), timeout=1.5)
             if msg and (msg.document or msg.video or msg.audio or msg.voice):
                 return ((client_index, pool_index), msg)
             else:
@@ -167,7 +172,7 @@ async def stream_file(
     logger.debug("Streaming %d-%d (%d bytes)", from_bytes, until_bytes, total_bytes_needed)
 
     async for chunk in parallel_stream_generator(
-        message, from_bytes, total_bytes_needed
+        message, from_bytes, total_bytes_needed, primary_client=client
     ):
         if bytes_to_skip > 0:
             chunk = chunk[bytes_to_skip:]

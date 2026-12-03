@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import Base, async_session, engine
 from app.models import ProcessingJob, User
 from app.processing_jobs import create_job, delete_finished_jobs, delete_job, job_status, list_job_statuses, load_jobs
-from app.stt import GeminiSTTProvider, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media
+from app.stt import GeminiSTTProvider, IncompleteTranscriptError, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media
 from app.tts import GeminiRequestError
 
 
@@ -30,9 +30,16 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(extract_interaction_text({"steps": [{"type": "model_output", "content": [{"type": "text", "text": "سلام"}, {"type": "text", "text": "سلام"}]}]}), "سلام\nسلام")
 
     def test_truncated_transcript_is_rejected(self):
-        with self.assertRaisesRegex(RuntimeError, "ممکن است ناقص باشد"):
+        with self.assertRaisesRegex(IncompleteTranscriptError, "ممکن است ناقص باشد"):
             extract_candidate_text({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "متن ناقص"}]}}]})
         self.assertEqual(extract_candidate_text({"candidates": [{"content": {"parts": [{"text": "متن کامل"}]}}]}), "متن کامل")
+
+    async def test_incomplete_response_tries_another_model(self):
+        provider = GeminiSTTProvider(["test-key"], stt_model="gemini-3.8-flash")
+        with patch.object(provider, "_request", side_effect=[IncompleteTranscriptError("incomplete"), "متن کامل"]) as request:
+            result = await provider.transcribe(Path("speech.mp3"), "audio/mpeg", "")
+        self.assertEqual(result, "متن کامل")
+        self.assertEqual(request.call_args.args[-1], "gemini-2.5-flash")
 
     def test_transcript_removes_unsolicited_timestamps_and_reflows_lines(self):
         result = normalize_transcript("[00:01] جمله اول.\n00:04 - جمله دوم.\n\nگوینده دوم\nادامه صحبت")
@@ -40,14 +47,14 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, "جمله اول. جمله دوم.\n\nگوینده دوم ادامه صحبت")
         self.assertTrue(prompt_requests_timestamps("خروجی را با تایم‌استمپ بنویس"))
 
-    def test_medium_media_is_split_into_ordered_five_minute_chunks(self):
+    def test_medium_media_is_split_into_ordered_two_minute_chunks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source.mp4"
             source.write_bytes(b"video")
 
             def fake_run(command, **_kwargs):
-                self.assertIn("300", command)
+                self.assertIn("120", command)
                 (root / "speech-001.mp3").write_bytes(b"second")
                 (root / "speech-000.mp3").write_bytes(b"first")
 

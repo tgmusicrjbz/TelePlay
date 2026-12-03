@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 
 from ..database import async_session, get_db
 from ..json_fields import bounded_int, load_json_object
-from ..models import File, User, WatchProgress, Folder, Playlist, Pack, PackItem, TelegramDestination
+from ..models import File, User, WatchProgress, Folder, Playlist, PlaylistItem, Pack, PackItem, TelegramDestination
 from ..schemas import ActivityResponse, BatchFileUpdate, FileDescriptionUpdate, FileResponse, FileListResponse, FileUpdate, PlayerStateResponse, PlayerStateUpdate, PublicShareCreate, WatchProgressUpdate
 from ..auth import get_current_user, has_vault_access, require_scoped_folder, require_vault_access, workspace_scope
 from ..telegram import delete_from_storage_channel, get_message_from_channel
@@ -2011,6 +2011,7 @@ async def delete_file(
         await db.execute(update(Folder).where(Folder.cover_file_id == file.id).values(cover_file_id=None))
         await db.execute(update(Playlist).where(Playlist.cover_file_id == file.id).values(cover_file_id=None))
         await db.execute(update(Pack).where(Pack.cover_file_id == file.id).values(cover_file_id=None))
+        await db.execute(delete(PlaylistItem).where(PlaylistItem.file_id == file.id))
         await db.delete(file)
         await db.commit()
     except Exception:
@@ -2069,6 +2070,7 @@ async def batch_delete_files(
         await db.execute(update(Folder).where(Folder.cover_file_id.in_(ids)).values(cover_file_id=None))
         await db.execute(update(Playlist).where(Playlist.cover_file_id.in_(ids)).values(cover_file_id=None))
         await db.execute(update(Pack).where(Pack.cover_file_id.in_(ids)).values(cover_file_id=None))
+        await db.execute(delete(PlaylistItem).where(PlaylistItem.file_id.in_(ids)))
         for file in files:
             await db.delete(file)
         await db.commit()

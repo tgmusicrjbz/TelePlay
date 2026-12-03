@@ -1,0 +1,15 @@
+import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, Palette } from 'lucide-react';
+import { applyAppearanceMode, applyTheme, appearanceThemes, colorThemes, getStoredAppearanceMode, getStoredTheme, type AppearanceMode, type ColorTheme } from '../lib/theme';
+
+const quickModes:AppearanceMode[]=['dark','black','light','paper'];
+
+export default function QuickAppearanceMenu({onAdvanced}:{onAdvanced:()=>void}){
+ const trigger=useRef<HTMLButtonElement>(null);const [open,setOpen]=useState(false);
+ const [mode,setMode]=useState(getStoredAppearanceMode);const [color,setColor]=useState(getStoredTheme);
+ const chooseMode=(value:AppearanceMode)=>{localStorage.setItem('komod-appearance-mode',value);applyAppearanceMode(value);setMode(value)};
+ const chooseColor=(value:ColorTheme)=>{localStorage.setItem('komod-color-theme',value);applyTheme(value);setColor(value)};
+ const rect=trigger.current?.getBoundingClientRect();const left=Math.max(8,Math.min(window.innerWidth-304,(rect?.left||8)-120));
+ return <><button ref={trigger} type="button" title="تغییر سریع ظاهر" aria-label="تغییر سریع ظاهر" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[.08] bg-dark-800/70 text-primary-200 transition hover:bg-primary-500/10"><Palette className="h-4 w-4"/></button>{open&&createPortal(<div className="fixed inset-0 z-[280]" onPointerDown={()=>setOpen(false)}><div dir="rtl" role="dialog" aria-label="تغییر سریع ظاهر" className="fixed w-[min(19rem,calc(100vw-1rem))] rounded-2xl border border-white/10 bg-dark-900 p-3 text-white shadow-2xl shadow-black/40" style={{left,top:Math.min((rect?.bottom||60)+8,window.innerHeight-260)}} onPointerDown={event=>event.stopPropagation()}><strong className="text-xs">پوسته</strong><div className="mt-2 grid grid-cols-4 gap-1.5">{quickModes.map(value=><button type="button" key={value} onClick={()=>chooseMode(value)} className={`rounded-xl border p-1.5 text-center text-[10px] ${mode===value?'border-primary-400/50 bg-primary-500/10':'border-white/[.08]'}`}><span className="mb-1 block h-8 rounded-lg border border-white/10" style={{background:`linear-gradient(140deg,${appearanceThemes[value].colors[0]},${appearanceThemes[value].colors[1]})`}}/>{appearanceThemes[value].label}</button>)}</div><strong className="mt-3 block text-xs">رنگ اصلی</strong><div className="mt-2 flex items-center justify-between gap-2">{(Object.keys(colorThemes) as ColorTheme[]).map(value=><button type="button" key={value} title={colorThemes[value].label} aria-label={`رنگ ${colorThemes[value].label}`} onClick={()=>chooseColor(value)} className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20" style={{backgroundColor:colorThemes[value].dot}}>{color===value&&<Check className="h-4 w-4 text-white drop-shadow"/>}</button>)}</div><button type="button" onClick={()=>{setOpen(false);onAdvanced()}} className="mt-3 w-full rounded-xl border border-white/[.07] bg-white/[.04] py-2 text-xs text-dark-200">تنظیمات پیشرفتهٔ ظاهر</button></div></div>,document.body)}</>;
+}

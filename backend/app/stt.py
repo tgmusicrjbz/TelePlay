@@ -35,8 +35,8 @@ from .tts import GeminiRequestError, speech_parallelism
 logger = logging.getLogger(__name__)
 settings = get_settings()
 TERMINAL_STATES = {"done", "error", "cancelled"}
-STT_SEGMENT_SECONDS = 5 * 60
-STT_SEGMENT_THRESHOLD_SECONDS = 8 * 60
+STT_SEGMENT_SECONDS = 2 * 60
+STT_SEGMENT_THRESHOLD_SECONDS = 2 * 60
 
 TIMESTAMP_REQUEST_MARKERS = ("timestamp", "time stamp", "timecode", "تایم‌استمپ", "تایم استمپ", "زمان‌بندی", "کد زمانی")
 TIMESTAMP_PREFIX = re.compile(
@@ -111,15 +111,16 @@ def probe_media_duration(path: Path) -> int:
         return 0
 
 
-def split_long_media(path: Path, directory: Path, duration: int) -> list[Path]:
+def split_long_media(path: Path, directory: Path, duration: int, segment_seconds: int = STT_SEGMENT_SECONDS, force: bool = False) -> list[Path]:
     """Convert long media to small speech chunks so no model output is cut off."""
-    if duration < STT_SEGMENT_THRESHOLD_SECONDS or not shutil.which("ffmpeg"):
+    if (not force and duration < STT_SEGMENT_THRESHOLD_SECONDS) or not shutil.which("ffmpeg"):
         return []
+    directory.mkdir(parents=True, exist_ok=True)
     pattern = directory / "speech-%03d.mp3"
     command = [
         "ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-vn",
         "-ac", "1", "-ar", "16000", "-b:a", "48k",
-        "-f", "segment", "-segment_time", str(STT_SEGMENT_SECONDS),
+        "-f", "segment", "-segment_time", str(segment_seconds),
         "-reset_timestamps", "1", str(pattern),
     ]
     subprocess.run(command, check=True, capture_output=True)
@@ -158,13 +159,17 @@ def extract_interaction_text(payload: dict) -> str:
     return "\n".join(texts).strip()
 
 
+class IncompleteTranscriptError(RuntimeError):
+    """The provider explicitly reported that its answer was incomplete."""
+
+
 def extract_candidate_text(payload: dict) -> str:
     """Reject visibly truncated Gemini output instead of saving a partial transcript."""
     candidates = payload.get("candidates") or []
     candidate = candidates[0] if candidates else {}
     finish_reason = str(candidate.get("finishReason") or candidate.get("finish_reason") or "").upper()
     if finish_reason and finish_reason != "STOP":
-        raise RuntimeError(f"پاسخ رونویسی Gemini کامل نشد ({finish_reason}) و ممکن است ناقص باشد.")
+        raise IncompleteTranscriptError(f"پاسخ رونویسی Gemini کامل نشد ({finish_reason}) و ممکن است ناقص باشد.")
     parts = candidate.get("content", {}).get("parts", [])
     text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text")).strip()
     if not text:
@@ -224,6 +229,15 @@ class GeminiSTTProvider:
             try:
                 result = await asyncio.to_thread(self._request, key, path, mime_type, prompt)
                 return result
+            except IncompleteTranscriptError as error:
+                # A different model may finish the same short audio when the
+                # selected model refuses or truncates its answer. If it also
+                # fails, the queue will split this part into smaller chunks.
+                fallback_model = "gemini-2.5-flash" if self.stt_model != "gemini-2.5-flash" else "gemini-3.8-flash"
+                try:
+                    return await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
+                except (IncompleteTranscriptError, GeminiRequestError, TimeoutError, URLError):
+                    raise error
             except GeminiRequestError as error:
                 last_error = error
                 if error.status == 404:
@@ -701,6 +715,23 @@ class STTQueue:
                 source_duration = int(source.duration or 0)
                 if source_duration <= 0:
                     source_duration = await asyncio.to_thread(probe_media_duration, media_path)
+                async def transcribe_with_recovery(path: Path, media_type: str, prompt: str, label: str) -> str:
+                    try:
+                        async with self.request_semaphore:
+                            return await provider.transcribe(path, media_type, prompt)
+                    except IncompleteTranscriptError:
+                        retry_dir = Path(directory) / f"retry-{label}"
+                        retry_duration = await asyncio.to_thread(probe_media_duration, path)
+                        retry_parts = await asyncio.to_thread(split_long_media, path, retry_dir, retry_duration, 45, True)
+                        if len(retry_parts) <= 1:
+                            raise
+                        recovered = []
+                        for retry_part in retry_parts:
+                            if self.controls.get(job.id):
+                                return ""
+                            async with self.request_semaphore:
+                                recovered.append(await provider.transcribe(retry_part, "audio/mpeg", prompt))
+                        return "\n\n".join(recovered)
                 segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration)
                 if not segments and shutil.which("ffmpeg") and ((source.file_type == "video" and not has_audio_variant) or media_path.stat().st_size > 18 * 1024 * 1024):
                     compressed = Path(directory) / "speech.mp3"
@@ -729,8 +760,7 @@ class STTQueue:
                             segment_prompt = (
                                 f"{job.prompt.strip()}\n\n" if job.prompt.strip() else ""
                             ) + "متن همین قطعه را کامل و بدون خلاصه‌سازی بنویس. عنوان یا شمارهٔ بخش و توضیح اضافی ننویس."
-                            async with self.request_semaphore:
-                                content = await provider.transcribe(segments[index], "audio/mpeg", segment_prompt)
+                            content = await transcribe_with_recovery(segments[index], "audio/mpeg", segment_prompt, str(index))
                             content = normalize_transcript(content, keep_timestamps=prompt_requests_timestamps(job.prompt))
                             if not content:
                                 raise RuntimeError(f"متن قطعهٔ {index + 1} از فایل خالی برگشت.")
@@ -745,7 +775,7 @@ class STTQueue:
                 else:
                     self.statuses[job.id].update(state="transcribing", message="در حال تبدیل", progress=45)
                     await self._persist_status(job.id)
-                    markdown = await provider.transcribe(media_path, mime_type, job.prompt)
+                    markdown = await transcribe_with_recovery(media_path, mime_type, job.prompt, "full")
                     markdown = normalize_transcript(markdown, keep_timestamps=prompt_requests_timestamps(job.prompt))
             if self.controls.get(job.id):
                 return

@@ -2,7 +2,7 @@
  * MediaPlayer - full screen video/audio player
  */
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, ChevronUp, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, StopCircle, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
+import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, StopCircle, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
 import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -80,7 +80,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const [isMuted, setIsMuted] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [miniPlayerMode, setMiniPlayerMode] = useState<'badge'|'bar'>('badge');
+    const [miniPlayerMode, setMiniPlayerMode] = useState<'badge'|'bar'>(()=>localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
+    useEffect(()=>{const sync=()=>setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
     const [playbackSpeed, setPlaybackSpeed] = useState(() => {
         const saved = Number(localStorage.getItem('komod-playback-speed') || 1);
@@ -88,6 +89,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     });
     const [isPiP, setIsPiP] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
+    const [showLoadingStatus,setShowLoadingStatus]=useState(false);
+    useEffect(()=>{if(!isLoading){setShowLoadingStatus(false);return}const timer=window.setTimeout(()=>setShowLoadingStatus(true),450);return()=>window.clearTimeout(timer)},[isLoading]);
     const [error, setError] = useState<string | null>(null);
     const [missingFromStorage, setMissingFromStorage] = useState(false);
     const [streamRetry, setStreamRetry] = useState(0);
@@ -188,7 +191,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             if(record)objectUrl=URL.createObjectURL(record.blob);
             setPlaybackSource({key:playbackSourceKey,offlineUrl:objectUrl,ready:true});
         };
-        const timeout=window.setTimeout(()=>complete(),700);
+        const timeout=window.setTimeout(()=>complete(),navigator.onLine?80:700);
         void getOfflineMedia(file.id).then(record=>complete(record)).catch(()=>complete());
         return()=>{disposed=true;window.clearTimeout(timeout);if(objectUrl)URL.revokeObjectURL(objectUrl)};
     },[file.id,file.stream_url,playbackSourceKey]);
@@ -414,6 +417,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const minimizePlayer = async () => {
         // Update the UI first. Fullscreen/orientation APIs are unreliable in some
         // Telegram WebViews and must never block the minimize action.
+        setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
         setMinimized(true);
         const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void };
         try { orientation?.unlock?.(); } catch { /* unsupported by this WebView */ }
@@ -486,7 +490,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
         }
     };
 
-    const handleWaiting = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget === videoRef.current) setIsLoading(true); };
+    const handleWaiting = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget === videoRef.current && !event.currentTarget.paused) setIsLoading(true); };
     const handlePlaying = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget !== videoRef.current) return; backgroundPlaybackRequested.current = true; endedEntryRef.current = null; setIsLoading(false); setIsPlaying(true); };
     const handlePause = (event: React.SyntheticEvent<HTMLMediaElement>) => {
         if (event.currentTarget !== videoRef.current) return;
@@ -893,6 +897,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             className={`max-w-full max-h-full w-full h-full object-contain ${isMinimized ? 'hidden' : ''} ${audioOnly || videoHidden ? 'invisible' : 'visible'}`}
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
+            onCanPlay={()=>setIsLoading(false)}
             onWaiting={handleWaiting}
             onPlaying={handlePlaying}
             onPause={handlePause}
@@ -910,6 +915,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             src={playbackSourceReady ? authorizedStreamUrl : undefined}
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
+            onCanPlay={()=>setIsLoading(false)}
             onWaiting={handleWaiting}
             onPlaying={handlePlaying}
             onPause={handlePause}
@@ -1022,7 +1028,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         {MediaElement}
 
                         {/* Loading Spinner */}
-                        {isLoading && !error && !isMinimized && (
+                        {isLoading && showLoadingStatus && !error && !isMinimized && (
                             <div data-player-loading className="pointer-events-none absolute inset-0 z-20 bg-black/20">
                                 <div data-player-loading-spinner className="h-16 w-16 animate-spin rounded-full border-b-2 border-primary-500"></div>
                                 <div data-player-loading-status dir="rtl" className="w-[min(17rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/10 bg-dark-950/85 px-4 py-3 text-center shadow-2xl backdrop-blur-xl"><p className="truncate text-xs font-medium text-dark-100">{compatibilityMessage||'در حال اتصال و آماده‌سازی پخش…'}</p>{compatibilityMessage&&<div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-l from-primary-300 via-primary-500 to-fuchsia-500 transition-[width] duration-500 ease-out" style={{width:`${compatibilityProgress}%`}}/></div>}</div>
@@ -1051,7 +1057,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                             <PanelBottomOpen className="h-4 w-4" />
                         </button>
                         <button onClick={onClose} className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg transition hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-3 w-3" /></button>
-                        <div className="absolute bottom-0 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
+                        <div dir="ltr" className="absolute bottom-0 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
                     </div>
                     {minimizedReader && (
                         <div dir="rtl" className="relative flex h-full w-[8.5rem] shrink-0 items-center border-l border-white/10 p-1">
@@ -1074,10 +1080,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         </span>
                         <span className="min-w-0"><strong dir="auto" className="block truncate text-start text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="block text-start text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
                     </button>
-                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-                        <button onClick={playPrevious} className="btn-icon hidden sm:flex" title="قبلی"><SkipBack className="h-4 w-4" /></button>
+                    <div dir="ltr" className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+                        <button onClick={playPrevious} className="btn-icon flex h-8 w-8" title="قبلی" aria-label="قبلی"><SkipBack className="h-4 w-4" /></button>
                         <button onClick={togglePlay} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
-                        <button onClick={playNext} className="btn-icon hidden sm:flex" title="بعدی"><SkipForward className="h-4 w-4" /></button>
+                        <button onClick={playNext} className="btn-icon flex h-8 w-8" title="بعدی" aria-label="بعدی"><SkipForward className="h-4 w-4" /></button>
                     </div>
                     {minimizedReader && (
                         <div className="relative flex shrink-0 items-center border-r border-white/10 pr-2">
@@ -1085,12 +1091,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                             <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
                         </div>
                     )}
-                    <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-                        <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
-                        <button onClick={restoreFromMinimized} className="btn-icon" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده"><ChevronUp className="h-4 w-4" /></button>
-                        <button onClick={onClose} className="btn-icon hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                        <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon h-8 w-8" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
+                        <button onClick={onClose} className="btn-icon h-8 w-8 hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
                     </div>
-                    <div className="absolute inset-x-3 top-0 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
+                    <div dir="ltr" className="absolute inset-x-3 top-0 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
                 </div>
             )}
 

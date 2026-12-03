@@ -785,6 +785,7 @@ export const useDeleteFile = () => {
             queryClient.setQueriesData<Pack>({ queryKey: ['packs', 'detail'] }, pack => removeFilesFromCachedPack(pack, new Set([id])));
             queryClient.invalidateQueries({ queryKey: ['files'] });
             queryClient.invalidateQueries({ queryKey: ['packs'] });
+            queryClient.invalidateQueries({ queryKey: ['playlists'] });
             publishLibraryChange({ deletedFileIds: [id] });
         },
     });
@@ -818,6 +819,7 @@ export const useDeleteFiles = () => {
             queryClient.invalidateQueries({ queryKey: ['folders'] });
             queryClient.invalidateQueries({ queryKey: ['storage'] });
             queryClient.invalidateQueries({ queryKey: ['packs'] });
+            queryClient.invalidateQueries({ queryKey: ['playlists'] });
             publishLibraryChange({ deletedFileIds: ids });
         },
     });
@@ -972,9 +974,9 @@ export const useFolderTree = (includeHidden = false, enabled = true) => {
 export const useCreateFolder = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (data: { name: string; description?: string; parent_id?: number | null }) => {
+        mutationFn: async (data: { name: string; description?: string; parent_id?: number | null; color?:string|null; icon?:string|null }) => {
             const tempId=-Date.now();const now=new Date().toISOString();
-            return runOrQueueMetadataMutation(async()=>(await api.post<Folder>('/folders',data)).data,{entity:'folder',method:'post',url:'/folders',payload:data,tempId},()=>({id:tempId,name:data.name,description:data.description||null,parent_id:data.parent_id??null,user_id:cachedCurrentUser()?.id||0,created_at:now,updated_at:now,file_count:0,children:[]}));
+            return runOrQueueMetadataMutation(async()=>(await api.post<Folder>('/folders',data)).data,{entity:'folder',method:'post',url:'/folders',payload:data,tempId},()=>({id:tempId,name:data.name,description:data.description||null,parent_id:data.parent_id??null,color:data.color||null,icon:data.icon||null,user_id:cachedCurrentUser()?.id||0,created_at:now,updated_at:now,file_count:0,children:[]}));
         },
         onSuccess: (folder) => {
             queryClient.setQueriesData<Folder[]>({predicate:query=>query.queryKey[0]==='folders'&&query.queryKey[1]===folder.parent_id},current=>current&&!current.some(item=>item.id===folder.id)?[folder,...current]:current);

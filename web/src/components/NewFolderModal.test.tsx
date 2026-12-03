@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import NewFolderModal from './NewFolderModal';
 
@@ -15,15 +15,26 @@ vi.mock('../lib/store',()=>({
 describe('NewFolderModal',()=>{
     beforeEach(()=>{mutateAsync.mockReset();addToast.mockReset();mutateAsync.mockReturnValue(new Promise(()=>undefined))});
 
-    it('closes immediately and continues folder creation in the background',()=>{
+    it('waits for creation and sends the chosen appearance',async()=>{
+        mutateAsync.mockResolvedValue({id:42});
         const onClose=vi.fn();
         render(<NewFolderModal parentId={12} onClose={onClose}/>);
         fireEvent.change(screen.getByPlaceholderText('نام کشو'),{target:{value:'  سفر  '}});
         fireEvent.change(screen.getByPlaceholderText('توضیحات کشو (اختیاری)'),{target:{value:' عکس‌ها '}});
+        fireEvent.click(screen.getByRole('button',{name:'آیکون 🎵'}));
+        fireEvent.click(screen.getByRole('button',{name:'رنگ #3B82F6'}));
         fireEvent.click(screen.getByRole('button',{name:'ساخت کشو'}));
+        expect(mutateAsync).toHaveBeenCalledWith({name:'سفر',description:'عکس‌ها',parent_id:12,icon:'🎵',color:'#3B82F6'});
+        await waitFor(()=>expect(onClose).toHaveBeenCalledOnce());
+    });
 
-        expect(onClose).toHaveBeenCalledOnce();
-        expect(mutateAsync).toHaveBeenCalledWith({name:'سفر',description:'عکس‌ها',parent_id:12});
-        expect(addToast).toHaveBeenCalledWith('ساخت کشوی تازه در پس‌زمینه شروع شد…','info');
+    it('keeps the form open and shows the server reason on failure',async()=>{
+        mutateAsync.mockRejectedValue({response:{data:{detail:'کشویی با این نام وجود دارد.'}}});
+        const onClose=vi.fn();
+        render(<NewFolderModal parentId={null} onClose={onClose}/>);
+        fireEvent.change(screen.getByPlaceholderText('نام کشو'),{target:{value:'سفر'}});
+        fireEvent.click(screen.getByRole('button',{name:'ساخت کشو'}));
+        expect(await screen.findByRole('alert')).toHaveTextContent('کشویی با این نام وجود دارد.');
+        expect(onClose).not.toHaveBeenCalled();
     });
 });

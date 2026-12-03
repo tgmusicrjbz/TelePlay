@@ -291,6 +291,9 @@ async def create_folder(
     current_user: User = Depends(get_current_user),
 ):
     """Create a new folder."""
+    name = folder_data.name.strip()
+    if not name or len(name)>255:
+        raise HTTPException(status_code=400, detail="نام کشو باید بین ۱ تا ۲۵۵ نویسه باشد.")
     # Validate parent exists if specified
     if folder_data.parent_id:
         parent_result = await db.execute(
@@ -300,22 +303,21 @@ async def create_folder(
             )
         )
         if not parent_result.scalar_one_or_none():
-            raise HTTPException(status_code=404, detail="Parent folder not found")
+            raise HTTPException(status_code=404, detail="کشوی والد پیدا نشد؛ مقصد را دوباره انتخاب کن.")
     
     # Check for duplicate name in same parent
     existing = await db.execute(
-        select(Folder).where(
+        select(Folder.name).where(
             Folder.user_id == current_user.id,
             Folder.parent_id == folder_data.parent_id,
-            Folder.name == folder_data.name
         )
     )
-    if existing.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Folder with this name already exists")
+    if any(sibling.casefold()==name.casefold() for sibling in existing.scalars()):
+        raise HTTPException(status_code=409, detail=f"کشویی با نام «{name}» در همین مقصد وجود دارد. نام دیگری انتخاب کن.")
     
     folder = Folder(
         user_id=current_user.id,
-        name=folder_data.name,
+        name=name,
         description=folder_data.description.strip()[:1024] if folder_data.description else None,
         parent_id=folder_data.parent_id,
         color=normalize_folder_color(folder_data.color),
