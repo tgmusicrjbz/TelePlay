@@ -35,8 +35,8 @@ from .tts import GeminiRequestError, speech_parallelism
 logger = logging.getLogger(__name__)
 settings = get_settings()
 TERMINAL_STATES = {"done", "error", "cancelled"}
-STT_SEGMENT_SECONDS = 10 * 60
-STT_SEGMENT_THRESHOLD_SECONDS = 18 * 60
+STT_SEGMENT_SECONDS = 5 * 60
+STT_SEGMENT_THRESHOLD_SECONDS = 8 * 60
 
 TIMESTAMP_REQUEST_MARKERS = ("timestamp", "time stamp", "timecode", "تایم‌استمپ", "تایم استمپ", "زمان‌بندی", "کد زمانی")
 TIMESTAMP_PREFIX = re.compile(
@@ -154,7 +154,8 @@ def extract_interaction_text(payload: dict) -> str:
                 walk(child, inside_output)
 
     walk(payload)
-    return "\n".join(dict.fromkeys(texts)).strip()
+    # Repeated phrases may be genuine speech; do not deduplicate model output.
+    return "\n".join(texts).strip()
 
 
 async def consume_stt_quota(db, user_id: int, duration: int, cost: int = 1) -> TTSUsage:
@@ -208,7 +209,6 @@ class GeminiSTTProvider:
         for key in ordered_keys:
             try:
                 result = await asyncio.to_thread(self._request, key, path, mime_type, prompt)
-                self.cursor = (self.api_keys.index(key) + 1) % len(self.api_keys)
                 return result
             except GeminiRequestError as error:
                 last_error = error
@@ -219,7 +219,6 @@ class GeminiSTTProvider:
                             continue
                         try:
                             result = await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
-                            self.cursor = (self.api_keys.index(key) + 1) % len(self.api_keys)
                             return result
                         except GeminiRequestError as fallback_error:
                             last_error = fallback_error
@@ -726,18 +725,18 @@ class STTQueue:
                         async def transcribe_segment(index: int) -> tuple[int, str]:
                             segment_prompt = (
                                 f"{job.prompt.strip()}\n\n" if job.prompt.strip() else ""
-                            ) + f"این بخش {index + 1} از {total_segments} فایل است. متن همین بخش را کامل و بدون خلاصه‌سازی بنویس."
+                            ) + "متن همین قطعه را کامل و بدون خلاصه‌سازی بنویس. عنوان یا شمارهٔ بخش و توضیح اضافی ننویس."
                             async with self.request_semaphore:
                                 content = await provider.transcribe(segments[index], "audio/mpeg", segment_prompt)
                             content = normalize_transcript(content, keep_timestamps=prompt_requests_timestamps(job.prompt))
-                            return index, f"## بخش {index + 1}\n\n{content}"
+                            return index, content
 
                         results = await asyncio.gather(*(transcribe_segment(index) for index in range(batch_start, batch_end)))
                         for index, content in results:
                             chunks[index] = content
                         self.statuses[job.id].update(progress=35 + int((batch_end / total_segments) * 42))
                         await self._persist_status(job.id)
-                    markdown = "\n\n---\n\n".join(chunks)
+                    markdown = "\n\n".join(chunks)
                 else:
                     self.statuses[job.id].update(state="transcribing", message="در حال تبدیل", progress=45)
                     await self._persist_status(job.id)

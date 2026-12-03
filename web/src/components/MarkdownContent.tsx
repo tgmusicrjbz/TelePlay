@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState } from 'react';
 import { Copy, FileText } from 'lucide-react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -8,6 +8,7 @@ import remarkBreaks from 'remark-breaks';
 import { api, TelegramFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { getMarkdownPalette, MarkdownPalette } from '../lib/markdownSettings';
+import {highlightColors,parseInlineStyleUrl,textColors} from '../lib/inlineTextStyles';
 
 type ReaderTone = string;
 type MarkdownNode = { type:string; value?:string; lang?:string; children?:MarkdownNode[] };
@@ -154,7 +155,7 @@ function MarkdownCodeBlock({ code, language }: { code: string; language?: string
     </div>;
 }
 
-export default function MarkdownContent({ content, fontSize = 15, lineHeight = 2, theme = 'dark', fontFamily = 'vazir', wrap = true, wide = false, align = 'right', direction = 'rtl', customPalette }: { content: string; fontSize?: number; lineHeight?: number; theme?: ReaderTone; fontFamily?: string; wrap?: boolean; wide?: boolean; align?: 'right' | 'left' | 'center' | 'justify'; direction?:'rtl'|'ltr'; customPalette?:MarkdownPalette }) {
+function MarkdownContent({ content, fontSize = 15, lineHeight = 2, theme = 'dark', fontFamily = 'vazir', wrap = true, wide = false, align = 'right', direction = 'rtl', customPalette }: { content: string; fontSize?: number; lineHeight?: number; theme?: ReaderTone; fontFamily?: string; wrap?: boolean; wide?: boolean; align?: 'right' | 'left' | 'center' | 'justify'; direction?:'rtl'|'ltr'; customPalette?:MarkdownPalette }) {
     const [,setThemeRevision]=useState(0);
     useEffect(()=>{
         const refresh=()=>setThemeRevision(value=>value+1);
@@ -178,21 +179,22 @@ export default function MarkdownContent({ content, fontSize = 15, lineHeight = 2
         <article dir={direction} className={`markdown-article ${palette?'markdown-article--custom':`markdown-article--${theme}`} markdown-font--${fontFamily} w-full max-w-none overflow-hidden rounded-2xl border p-4 shadow-inner transition-colors sm:p-6 ${wrap ? 'break-words' : 'overflow-x-auto whitespace-pre'}`} style={{fontSize, lineHeight, textAlign: align}}>
             <ReactMarkdown
                 remarkPlugins={[remarkGfm,remarkKomodMath,remarkBreaks]}
-                urlTransform={(url)=>/^(?:komod:\/\/file\/\d+|komod-style:\/\/(?:underline|highlight\/(?:yellow|green|pink)|color\/(?:purple|blue|red)))$/i.test(url)?url:defaultUrlTransform(url)}
+                urlTransform={(url)=>/^komod:\/\/file\/\d+$/i.test(url)||parseInlineStyleUrl(url)?url:defaultUrlTransform(url)}
                 components={{
-                    h1:({children})=><h1 className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-3xl font-black leading-tight text-primary-200">{children}</h1>,
-                    h2:({children})=><h2 className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-2xl font-black leading-tight text-sky-200">{children}</h2>,
-                    h3:({children})=><h3 className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-xl font-black leading-tight text-violet-200">{children}</h3>,
-                    h4:({children})=><h4 className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-lg font-black leading-tight text-emerald-200">{children}</h4>,
-                    p:({children})=><p className="my-2 whitespace-pre-wrap break-words">{children}</p>,
-                    a:({href='',children})=>{if(href==='komod-style://underline')return <u className="decoration-primary-400/70 decoration-2 underline-offset-4">{children}</u>;const highlight=href.match(/^komod-style:\/\/highlight\/(yellow|green|pink)$/);if(highlight)return <mark className={`rounded px-0.5 ${highlight[1]==='yellow'?'bg-yellow-300/70':highlight[1]==='green'?'bg-green-300/70':'bg-pink-300/70'} text-slate-950`}>{children}</mark>;const color=href.match(/^komod-style:\/\/color\/(purple|blue|red)$/);if(color)return <span className={color[1]==='purple'?'text-purple-300':color[1]==='blue'?'text-blue-300':'text-red-300'}>{children}</span>;const internal=href.match(/^komod:\/\/file\/(\d+)$/i);return internal?<button type="button" onClick={()=>void openInternalFile(Number(internal[1]))} className="my-1 inline-flex max-w-full items-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.07] px-3 py-2 text-right text-sm font-medium text-primary-200 transition hover:bg-primary-500/[.14]"><FileText className="h-4 w-4 shrink-0"/><span className="min-w-0 break-words">{children}</span></button>:<a href={href} target="_blank" rel="noreferrer" className="break-all font-medium text-sky-300 underline decoration-sky-500/40 underline-offset-4">{children}</a>},
+                    h1:({node,children})=><h1 data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-3xl font-black leading-tight text-primary-200">{children}</h1>,
+                    h2:({node,children})=><h2 data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-2xl font-black leading-tight text-sky-200">{children}</h2>,
+                    h3:({node,children})=><h3 data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-xl font-black leading-tight text-violet-200">{children}</h3>,
+                    h4:({node,children})=><h4 data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-lg font-black leading-tight text-emerald-200">{children}</h4>,
+                    p:({node,children})=><p data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="my-2 whitespace-pre-wrap break-words">{children}</p>,
+                    a:({node,href='',children})=>{const style=parseInlineStyleUrl(href);if(style){const background=highlightColors.find(item=>item.id===style.highlight)?.background;const foreground=textColors.find(item=>item.id===style.color)?.foreground;return <span data-inline-style-start={node?.position?.start.offset} data-inline-style-end={node?.position?.end.offset} className={`rounded px-0.5 ${style.underline?'underline decoration-2 underline-offset-4':''}`} style={{backgroundColor:background,color:foreground||(background?'#0f172a':undefined)}}>{children}</span>}const internal=href.match(/^komod:\/\/file\/(\d+)$/i);return internal?<button type="button" onClick={()=>void openInternalFile(Number(internal[1]))} className="my-1 inline-flex max-w-full items-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.07] px-3 py-2 text-right text-sm font-medium text-primary-200 transition hover:bg-primary-500/[.14]"><FileText className="h-4 w-4 shrink-0"/><span className="min-w-0 break-words">{children}</span></button>:<a href={href} target="_blank" rel="noreferrer" className="break-all font-medium text-sky-300 underline decoration-sky-500/40 underline-offset-4">{children}</a>},
+                    em:({children})=><em className="italic">{children}</em>,
                     img:({src='',alt=''})=>{const token=localStorage.getItem('access_token')||'';const source=src.startsWith('/api/')?`${src}${src.includes('?')?'&':'?'}token=${encodeURIComponent(token)}`:src;return <img src={source} alt={alt} loading="lazy" decoding="async" className="my-4 max-h-[70vh] max-w-full rounded-2xl border border-white/[.07] object-contain shadow-xl"/>},
                     pre:({children})=><>{children}</>,
                     code:({className,children})=>{const raw=String(children).replace(/\n$/,'');const language=className?.replace(/^language-/,'');const displayPrefix='komod-math-display:',inlinePrefix='komod-math:';if(!className&&(raw.startsWith(displayPrefix)||raw.startsWith(inlinePrefix))){const display=raw.startsWith(displayPrefix),prefix=display?displayPrefix:inlinePrefix;try{return <MathFormula source={decodeURIComponent(raw.slice(prefix.length))} displayMode={display}/> }catch{return <code>{raw}</code>}}if(className||raw.includes('\n'))return <MarkdownCodeBlock code={raw} language={language}/>;return <code dir="ltr" className="mx-0.5 break-all rounded-md border border-cyan-400/15 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[.9em] text-cyan-200">{children}</code>},
                     blockquote:({children})=><blockquote className="my-3 rounded-l-xl border-r-4 border-violet-400/60 bg-violet-400/[.07] px-4 py-2 italic text-violet-100/90">{children}</blockquote>,
                     ul:({children,className})=><ul className={`my-3 list-disc space-y-1 pr-6 marker:text-primary-300 ${className||''}`}>{children}</ul>,
                     ol:({children})=><ol className="my-3 list-decimal space-y-1 pr-7 marker:font-bold marker:text-primary-200">{children}</ol>,
-                    li:({children,className})=><li className={`break-words pr-1 ${className||''}`}>{children}</li>,
+                    li:({node,children,className})=><li data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className={`break-words pr-1 ${className||''}`}>{children}</li>,
                     table:({children})=><div className="my-5 max-w-full overflow-x-auto rounded-2xl border border-white/[.08] shadow-lg"><table className="w-full min-w-max border-collapse text-sm">{children}</table></div>,
                     thead:({children})=><thead className="bg-primary-500/12 text-primary-100">{children}</thead>,
                     tr:({children})=><tr className="border-t border-white/[.06] odd:bg-white/[.018]">{children}</tr>,
@@ -204,3 +206,5 @@ export default function MarkdownContent({ content, fontSize = 15, lineHeight = 2
         </article>
     </div>;
 }
+
+export default memo(MarkdownContent);

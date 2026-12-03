@@ -1,0 +1,161 @@
+export const highlightColors = [
+    {id:'yellow',label:'زرد',background:'#fde68a'},
+    {id:'amber',label:'کهربایی',background:'#fcd34d'},
+    {id:'orange',label:'نارنجی',background:'#fdba74'},
+    {id:'green',label:'سبز',background:'#86efac'},
+    {id:'teal',label:'فیروزه‌ای',background:'#5eead4'},
+    {id:'blue',label:'آبی',background:'#93c5fd'},
+    {id:'purple',label:'بنفش',background:'#d8b4fe'},
+    {id:'pink',label:'صورتی',background:'#f9a8d4'},
+    {id:'gray',label:'خاکستری',background:'#cbd5e1'},
+] as const;
+
+export const textColors = [
+    {id:'red',label:'قرمز',foreground:'#f87171'},
+    {id:'orange',label:'نارنجی',foreground:'#fb923c'},
+    {id:'amber',label:'کهربایی',foreground:'#fbbf24'},
+    {id:'green',label:'سبز',foreground:'#4ade80'},
+    {id:'teal',label:'فیروزه‌ای',foreground:'#2dd4bf'},
+    {id:'blue',label:'آبی',foreground:'#60a5fa'},
+    {id:'purple',label:'بنفش',foreground:'#c084fc'},
+    {id:'pink',label:'صورتی',foreground:'#f472b6'},
+    {id:'gray',label:'خاکستری',foreground:'#cbd5e1'},
+] as const;
+
+export type InlineStyle = {highlight?:string;color?:string;underline?:boolean};
+export type InlineSourceSelection = {start:number;end:number;text:string;styleStart?:number;styleEnd?:number};
+export type InlineStyleChange = {kind:'highlight'|'color'|'underline'|'bold'|'italic';value?:string};
+
+export function sourceStyleAt(source:string,start:number,end:number):{styleStart:number;styleEnd:number}|null {
+    const pattern=/\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)/g;
+    for(const match of source.matchAll(pattern)){
+        if(!parseInlineStyleUrl(match[2]))continue;
+        const labelStart=match.index+1,labelEnd=labelStart+match[1].length;
+        if(start>=labelStart&&end<=labelEnd)return {styleStart:match.index,styleEnd:match.index+match[0].length};
+    }
+    return null;
+}
+
+function ancestor(node:Node):Element|null { return node.nodeType===Node.ELEMENT_NODE?node as Element:node.parentElement; }
+function textBefore(root:Element,node:Node,offset:number):string {
+    const range=document.createRange();range.selectNodeContents(root);range.setEnd(node,offset);return range.toString();
+}
+
+export function resolveInlineSelection(source:string,range:Range):InlineSourceSelection|null {
+    const text=range.toString();
+    if(!text.trim()||text.includes('\n'))return null;
+    const startElement=ancestor(range.startContainer),endElement=ancestor(range.endContainer);
+    if(!startElement||!endElement)return null;
+    const startStyle=startElement.closest('[data-inline-style-start]');
+    const endStyle=endElement.closest('[data-inline-style-start]');
+    if(startStyle||endStyle){
+        if(!startStyle||startStyle!==endStyle)return null;
+        const styleStart=Number(startStyle.getAttribute('data-inline-style-start'));
+        const styleEnd=Number(startStyle.getAttribute('data-inline-style-end'));
+        const raw=source.slice(styleStart,styleEnd);
+        const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
+        if(!match||!parseInlineStyleUrl(match[2])||startStyle.textContent!==match[1])return null;
+        const start=styleStart+1+textBefore(startStyle,range.startContainer,range.startOffset).length;
+        const end=start+text.length;
+        return source.slice(start,end)===text?{start,end,text,styleStart,styleEnd}:null;
+    }
+    const block=startElement.closest('[data-md-block]');
+    if(!block||block!==endElement.closest('[data-md-block]'))return null;
+    const blockStart=Number(block.getAttribute('data-md-start'));
+    const blockEnd=Number(block.getAttribute('data-md-end'));
+    if(!Number.isFinite(blockStart)||!Number.isFinite(blockEnd))return null;
+    const ordinal=textBefore(block,range.startContainer,range.startOffset).split(text).length-1;
+    const raw=source.slice(blockStart,blockEnd);
+    const targets=Array.from(raw.matchAll(/\]\([^)]*\)/g),match=>({start:match.index+2,end:match.index+match[0].length-1}));
+    let found=-1,count=0,cursor=0;
+    while((cursor=raw.indexOf(text,cursor))!==-1){
+        if(!targets.some(target=>cursor>=target.start&&cursor<target.end)){
+            if(count===ordinal){found=cursor;break}
+            count++;
+        }
+        cursor+=text.length;
+    }
+    if(found<0)return null;
+    const start=blockStart+found,end=start+text.length;
+    return source.slice(start,end)===text?{start,end,text}:null;
+}
+
+export function parseInlineStyleUrl(url:string):InlineStyle|null {
+    if(!url.startsWith('komod-style://'))return null;
+    const style:InlineStyle={};
+    for(const part of url.slice('komod-style://'.length).split(',')){
+        if(part==='underline'){style.underline=true;continue}
+        const [kind,value]=part.split('/');
+        if(kind==='highlight'&&highlightColors.some(color=>color.id===value)){style.highlight=value;continue}
+        if(kind==='color'&&textColors.some(color=>color.id===value)){style.color=value;continue}
+        return null;
+    }
+    return Object.keys(style).length?style:null;
+}
+
+export function inlineStyleUrl(style:InlineStyle):string|null {
+    const parts=[style.underline?'underline':'',style.highlight?`highlight/${style.highlight}`:'',style.color?`color/${style.color}`:''].filter(Boolean);
+    return parts.length?`komod-style://${parts.join(',')}`:null;
+}
+
+export function repairLegacyInlineStyles(source:string):string {
+    const nested=new RegExp('\\[([^\\[\\]\\n]*)\\[([^\\[\\]\\n]+)\\]\\((komod-style://[^)\\n]+)\\)([^\\[\\]\\n]*)\\]\\((komod-style://[^)\\n]+)\\)','g');
+    let result=source;
+    for(let depth=0;depth<4;depth++){
+        const next=result.replace(nested,(original,prefix:string,middle:string,innerUrl:string,suffix:string,outerUrl:string)=>{
+            const inner=parseInlineStyleUrl(innerUrl),outer=parseInlineStyleUrl(outerUrl);
+            if(!inner||!outer)return original;
+            const combined:InlineStyle={...outer,...inner};
+            const wrap=(value:string,style:InlineStyle)=>value?`[${value}](${inlineStyleUrl(style)})`:'';
+            return `${wrap(prefix,outer)}${wrap(middle,combined)}${wrap(suffix,outer)}`;
+        });
+        if(next===result)break;
+        result=next;
+    }
+    return result;
+}
+
+export function updateInlineStyle(source:string,selection:InlineSourceSelection,change:InlineStyleChange):string|null {
+    const {start,end,text}=selection;
+    if(start<0||end>source.length||start>=end||source.slice(start,end)!==text)return null;
+    const styleStart=selection.styleStart,styleEnd=selection.styleEnd;
+    if(change.kind==='bold'||change.kind==='italic'){
+        const marker=change.kind==='bold'?'**':'*';
+        const left=source.slice(0,start).match(/\*+$/)?.[0].length||0;
+        const right=source.slice(end).match(/^\*+/)?.[0].length||0;
+        const wrapped=change.kind==='bold'?left>=2&&right>=2:Math.min(left,right)%2===1;
+        return wrapped
+            ?`${source.slice(0,start-marker.length)}${text}${source.slice(end+marker.length)}`
+            :`${source.slice(0,start)}${marker}${text}${marker}${source.slice(end)}`;
+    }
+    let style:InlineStyle={};
+    let labelStart=start,labelEnd=end;
+    if(styleStart!==undefined&&styleEnd!==undefined){
+        const raw=source.slice(styleStart,styleEnd);
+        const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
+        if(!match)return null;
+        const parsed=parseInlineStyleUrl(match[2]);
+        if(!parsed)return null;
+        style=parsed;
+        labelStart=styleStart+1;
+        labelEnd=labelStart+match[1].length;
+        if(start<labelStart||end>labelEnd)return null;
+    }
+    const nextStyle={...style};
+    if(change.kind==='underline')nextStyle.underline=!style.underline;
+    else {
+        const value=change.value;
+        if(!value)return null;
+        nextStyle[change.kind]=style[change.kind]===value?undefined:value;
+    }
+    const wrap=(value:string,applied:InlineStyle)=>{
+        const url=inlineStyleUrl(applied);
+        return value&&url?`[${value}](${url})`:value;
+    };
+    if(styleStart!==undefined&&styleEnd!==undefined){
+        const before=source.slice(labelStart,start),after=source.slice(end,labelEnd);
+        const replacement=`${wrap(before,style)}${wrap(text,nextStyle)}${wrap(after,style)}`;
+        return `${source.slice(0,styleStart)}${replacement}${source.slice(styleEnd)}`;
+    }
+    return `${source.slice(0,start)}${wrap(text,nextStyle)}${source.slice(end)}`;
+}

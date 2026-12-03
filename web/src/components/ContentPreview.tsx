@@ -11,6 +11,7 @@ import ZoomableImage from './ZoomableImage';
 import { getMarkdownReaderLayout, getMarkdownSettings, getMarkdownThemeOptions, markdownFonts, MarkdownSettings, saveMarkdownReaderLayout } from '../lib/markdownSettings';
 import { downloadFileToDevice } from '../lib/deviceDownload';
 import {readShortcuts,shortcutAction,shortcutFromEvent} from '../lib/keyboardShortcuts';
+import {highlightColors,InlineSourceSelection,InlineStyleChange,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,textColors,updateInlineStyle} from '../lib/inlineTextStyles';
 
 const readerFonts=markdownFonts;
 
@@ -26,8 +27,12 @@ export default function ContentPreview() {
     const [draft, setDraft] = useState('');
     const [savedDraft, setSavedDraft] = useState('');
     const [saving, setSaving] = useState(false);
-    const [inlineSelection,setInlineSelection]=useState<{text:string;top:number;left:number}|null>(null);
+    const [inlineSelection,setInlineSelection]=useState<(InlineSourceSelection&{top:number;left:number})|null>(null);
+    const [inlineMenu,setInlineMenu]=useState<'format'|'color'>('format');
     const [inlineSaving,setInlineSaving]=useState(false);
+    const inlineContentRef=useRef('');
+    const inlineSaveJobs=useRef(new Map<number,{userId:number;latest:string|null;saving:boolean;timer:number|null;retries:number;promise:Promise<void>|null}>());
+    const inlineFlushRef=useRef<(fileId:number)=>Promise<void>>(()=>Promise.resolve());
     const inlineUndo=useRef<string[]>([]);
     const inlineRedo=useRef<string[]>([]);
     const uploadAttachment=useUploadFile();
@@ -80,7 +85,9 @@ export default function ContentPreview() {
     const showImageAt=(index:number)=>{const next=imageItems[index];if(next)setContentPreviewFile(next)};
 
     useEffect(() => { const settings=getMarkdownSettings();const layout=getMarkdownReaderLayout(settings);setImageFailed(false);setImageRetry(0);setImageScale(1);setImageQuality('optimized');setImageDescriptionExpanded(false);setReaderFullscreen(false);setReaderChromeHidden(layout.focus);setReaderHeaderVisible(layout.header);setReaderActionsVisible(layout.actions);setReaderToolsVisible(layout.display);setReaderActionVisibility(settings.readerActions);setEditing(false);setEditorPreview(true);setEditorSelection(null); }, [file?.id]);
-    useEffect(()=>{inlineUndo.current=[];inlineRedo.current=[];setInlineSelection(null)},[file?.id]);
+    useEffect(()=>{inlineUndo.current=[];inlineRedo.current=[];setInlineSelection(null);setInlineSaving(false)},[file?.id]);
+    useEffect(()=>{inlineContentRef.current=content},[content]);
+    useEffect(()=>{const retry=()=>{for(const [id,job] of inlineSaveJobs.current){if(job.latest!==null){job.retries=0;void inlineFlushRef.current(id)}}};window.addEventListener('online',retry);return()=>window.removeEventListener('online',retry)},[]);
     useEffect(()=>{const listener=(event:KeyboardEvent)=>shortcutHandler.current?.(event);document.addEventListener('keydown',listener,true);return()=>document.removeEventListener('keydown',listener,true)},[]);
     useEffect(()=>{const sync=()=>setReaderToneOptions(getMarkdownThemeOptions());window.addEventListener('komod-markdown-themes-changed',sync);return()=>window.removeEventListener('komod-markdown-themes-changed',sync)},[]);
     useEffect(()=>{const sync=()=>{const next=getMarkdownSettings();setReaderDirection(next.direction);setTextAttachmentPosition(next.textAttachmentPosition);setReaderActionVisibility(next.readerActions)};window.addEventListener('komod-markdown-settings-changed',sync);return()=>window.removeEventListener('komod-markdown-settings-changed',sync)},[]);
@@ -132,19 +139,20 @@ export default function ContentPreview() {
                 // Downloads already contain the complete text. Prefer that
                 // local copy even while online so opening a Markdown note is instant.
                 const cached = await getOfflineText(file.id);
-                if (cached) return cached.content;
+                if (cached) return repairLegacyInlineStyles(cached.content);
                 if (!navigator.onLine) throw new Error('این متن هنوز برای استفاده آفلاین ذخیره نشده است.');
                 const { data } = await api.get<{ content: string }>(`/files/${file.id}/text`);
-                await cacheTextFile(file, data.content);
-                return data.content;
+                const normalized=repairLegacyInlineStyles(data.content);
+                await cacheTextFile(file, normalized);
+                return normalized;
             } catch (err) {
                 const cached = await getOfflineText(file.id);
-                if (cached) return cached.content;
+                if (cached) return repairLegacyInlineStyles(cached.content);
                 throw err;
             }
         };
         loadText()
-            .then(text => { if (!cancelled && loadVersion === textLoadVersionRef.current) { const editableText=textFirst ? file.description?.trim()||'' : text;setContent(text);setDraft(editableText);setSavedDraft(editableText); } })
+            .then(text => { if (!cancelled && loadVersion === textLoadVersionRef.current) { const pending=!textFirst&&file.id>0?localStorage.getItem(`komod-inline-pending:${file.user_id}:${file.id}`):null;const visibleText=pending??text;const editableText=textFirst ? file.description?.trim()||'' : visibleText;setContent(visibleText);setDraft(editableText);setSavedDraft(editableText);if(pending!==null){let job=inlineSaveJobs.current.get(file.id);if(!job){job={userId:file.user_id,latest:null,saving:false,timer:null,retries:0,promise:null};inlineSaveJobs.current.set(file.id,job)}job.latest=pending;if(job.timer!==null)window.clearTimeout(job.timer);job.timer=window.setTimeout(()=>void inlineFlushRef.current(file.id),650);setInlineSaving(true)} } })
             .catch((err) => { if (!cancelled && loadVersion === textLoadVersionRef.current) setError(err instanceof Error ? err.message : 'متن بارگذاری نشد.'); })
             .finally(() => { if (!cancelled && loadVersion === textLoadVersionRef.current) setLoading(false); });
         return () => { cancelled = true; };
@@ -211,6 +219,12 @@ export default function ContentPreview() {
         if (saving || draft === savedDraft) return;
         setSaving(true);
         try {
+            const inlineJob=inlineSaveJobs.current.get(file.id);
+            if(inlineJob){
+                if(inlineJob.timer!==null)window.clearTimeout(inlineJob.timer);
+                if(inlineJob.latest!==null||inlineJob.saving)await flushInlineSave(file.id);
+                if(inlineJob.latest!==null)throw new Error('ابتدا همگام‌سازی تغییر قبلی را دوباره امتحان کن.');
+            }
             if (textFirst) {
                 const updated=await updateFile.mutateAsync({id:file.id,description:draft});
                 const description=updated.description?.trim()||'';
@@ -236,7 +250,7 @@ export default function ContentPreview() {
             const status=Number(reason?.response?.status||0);
             const detail=reason?.response?.data?.detail;
             const originUnavailable=[502,503,504,520,521,522,523,524].includes(status)||/origin web server|cloudflare|incomplete response/i.test(String(detail||''));
-            addToast(originUnavailable?'ارتباط با سرور ذخیره‌سازی موقتاً قطع شد. متن پاک نشده؛ کمی بعد دوباره ذخیره کن.':(typeof detail==='string'&&detail.length<240?detail:'ذخیره متن انجام نشد. دوباره تلاش کن.'), 'error');
+            addToast(originUnavailable?'ارتباط با سرور ذخیره‌سازی موقتاً قطع شد. متن پاک نشده؛ کمی بعد دوباره ذخیره کن.':(typeof detail==='string'&&detail.length<240?detail:reason?.message||'ذخیره متن انجام نشد. دوباره تلاش کن.'), 'error');
         } finally { setSaving(false); }
     };
     const toggleReaderFullscreen = async () => {
@@ -269,6 +283,16 @@ export default function ContentPreview() {
             const selectionStart = alreadyWrapped ? start-before.length : start + prefix.length + before.length;
             editor.setSelectionRange(selectionStart, selectionStart + selected.length);
         });
+    };
+    const applyEditorStyle=(change:InlineStyleChange)=>{
+        const editor=editorRef.current;
+        if(!editor||editor.selectionStart===editor.selectionEnd)return;
+        const start=editor.selectionStart,end=editor.selectionEnd;
+        const parent=sourceStyleAt(draft,start,end);
+        const next=updateInlineStyle(draft,{start,end,text:draft.slice(start,end),...(parent||{})},change);
+        if(next===null){addToast('این انتخاب قالب‌بندی پیچیده‌ای دارد.','info');return}
+        setDraft(next);setEditorSelection(null);
+        requestAnimationFrame(()=>editor.focus());
     };
     const insertTemplate = (template: string) => {
         const editor = editorRef.current;
@@ -306,42 +330,83 @@ export default function ContentPreview() {
     const clearEditorFormatting=()=>{
         const editor=editorRef.current;if(!editor||editor.selectionStart===editor.selectionEnd)return;
         const start=editor.selectionStart,end=editor.selectionEnd,selected=draft.slice(start,end);
-        const wrappers:[string,string][]=[['**','**'],['*','*'],['~~','~~'],['`','`'],['[','](komod-style://underline)'],...(['yellow','green','pink'] as const).map(color=>['[',`](komod-style://highlight/${color})`] as [string,string]),...(['purple','blue','red'] as const).map(color=>['[',`](komod-style://color/${color})`] as [string,string])];
+        const styled=sourceStyleAt(draft,start,end);
+        if(styled){
+            const raw=draft.slice(styled.styleStart,styled.styleEnd);
+            const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
+            if(match){const before=draft.slice(styled.styleStart+1,start),after=draft.slice(end,styled.styleStart+1+match[1].length);const wrap=(value:string)=>value?`[${value}](${match[2]})`:'';setDraft(`${draft.slice(0,styled.styleStart)}${wrap(before)}${selected}${wrap(after)}${draft.slice(styled.styleEnd)}`);setEditorSelection(null);return}
+        }
+        const wrappers:[string,string][]=[['**','**'],['*','*'],['~~','~~'],['`','`']];
         for(const [before,after] of wrappers){if(draft.slice(start-before.length,start)===before&&draft.slice(end,end+after.length)===after){setDraft(`${draft.slice(0,start-before.length)}${selected}${draft.slice(end+after.length)}`);setEditorSelection(null);return}}
     };
-    const persistInline=async(next:string)=>{
-        if(inlineSaving||next===content)return;
-        const previous=content;setInlineSaving(true);setInlineSelection(null);setContent(next);
-        try{
-            if(textFirst){await updateFile.mutateAsync({id:file.id,description:next.replace(/^!\[[^\]]*\]\(\/api\/stream\/\d+\)\s*/,'').trim()})}
-            else if(file.id<0)await updateOfflineTextDraft(file.id,next);
-            else{const response=await api.patch<{content:string}>(`/files/${file.id}/text`,{content:next});await cacheTextFile(file,response.data.content)}
-            textLoadVersionRef.current+=1;
-        }catch{setContent(previous);addToast('تغییر متن ذخیره نشد.','error')}
-        finally{setInlineSaving(false)}
+    const flushInlineSave=(fileId:number):Promise<void>=>{
+        const job=inlineSaveJobs.current.get(fileId);
+        if(!job)return Promise.resolve();
+        if(job.saving)return job.promise||Promise.resolve();
+        if(job.latest===null)return Promise.resolve();
+        job.timer=null;job.saving=true;
+        const operation=(async()=>{
+            let failed=false,retrying=false;
+            try{
+            while(job.latest!==null){
+                const next=job.latest;job.latest=null;
+                try{await api.patch(`/files/${fileId}/text`,{content:next});job.retries=0;if(job.latest===null)try{localStorage.removeItem(`komod-inline-pending:${job.userId}:${fileId}`)}catch{/* Server save is complete. */}}
+                catch{
+                    if(job.latest===null)job.latest=next;
+                    failed=true;
+                    job.retries++;
+                    if(navigator.onLine&&job.retries<=2){retrying=true;job.timer=window.setTimeout(()=>void flushInlineSave(fileId),1500*2**job.retries)}
+                    else addToast('تغییر روی دستگاه نگه داشته شد، اما همگام‌سازی با سرور انجام نشد. بعد از اتصال دوباره تغییر بده یا متن را ذخیره کن.','error');
+                    break;
+                }
+            }
+            }finally{
+                job.saving=false;
+                if(useAppStore.getState().contentPreviewFile?.id===fileId)setInlineSaving(retrying||(!failed&&job.latest!==null));
+            }
+        })();
+        job.promise=operation.finally(()=>{job.promise=null});
+        return job.promise;
     };
-    const applyInlineStyle=(before:string,after:string)=>{
-        if(!inlineSelection||inlineSaving)return;
-        const selected=inlineSelection.text;
-        const first=content.indexOf(selected);
-        if(first<0||content.indexOf(selected,first+selected.length)>=0){addToast('این عبارت چند بار در متن آمده؛ برای تغییر دقیق، از حالت ویرایش استفاده کن.','info');return}
-        const wrapped=content.slice(first-before.length,first)===before&&content.slice(first+selected.length,first+selected.length+after.length)===after;
-        const start=wrapped?first-before.length:first;
-        const end=wrapped?first+selected.length+after.length:first+selected.length;
-        const replacement=wrapped?selected:`${before}${selected}${after}`;
-        inlineUndo.current.push(content);inlineRedo.current=[];
-        void persistInline(`${content.slice(0,start)}${replacement}${content.slice(end)}`);
+    inlineFlushRef.current=flushInlineSave;
+    const persistInline=(next:string)=>{
+        if(next===inlineContentRef.current)return;
+        inlineContentRef.current=next;
+        textLoadVersionRef.current+=1;
+        setInlineSelection(null);setContent(next);setDraft(next);setSavedDraft(next);
+        if(file.id<0){void updateOfflineTextDraft(file.id,next).catch(()=>addToast('ذخیرهٔ تغییر آفلاین انجام نشد.','error'));return}
+        try{localStorage.setItem(`komod-inline-pending:${file.user_id}:${file.id}`,next)}catch{/* IndexedDB still keeps the local copy. */}
+        void cacheTextFile(file,next).catch(()=>undefined);
+        let job=inlineSaveJobs.current.get(file.id);
+        if(!job){job={userId:file.user_id,latest:null,saving:false,timer:null,retries:0,promise:null};inlineSaveJobs.current.set(file.id,job)}
+        job.latest=next;
+        job.retries=0;
+        if(job.timer!==null)window.clearTimeout(job.timer);
+        job.timer=window.setTimeout(()=>void flushInlineSave(file.id),650);
+        setInlineSaving(true);
     };
-    const undoInline=()=>{const previous=inlineUndo.current.pop();if(previous===undefined)return;inlineRedo.current.push(content);void persistInline(previous)};
-    const redoInline=()=>{const next=inlineRedo.current.pop();if(next===undefined)return;inlineUndo.current.push(content);void persistInline(next)};
+    const applyInlineStyle=(change:InlineStyleChange)=>{
+        if(!inlineSelection)return;
+        const current=inlineContentRef.current;
+        const next=updateInlineStyle(current,inlineSelection,change);
+        if(next===null){addToast('این بخش قالب‌بندی پیچیده‌ای دارد؛ برای تغییر دقیق‌تر از حالت ویرایش استفاده کن.','info');return}
+        inlineUndo.current.push(current);inlineRedo.current=[];
+        persistInline(next);
+    };
+    const undoInline=()=>{const previous=inlineUndo.current.pop();if(previous===undefined)return;inlineRedo.current.push(inlineContentRef.current);persistInline(previous)};
+    const redoInline=()=>{const next=inlineRedo.current.pop();if(next===undefined)return;inlineUndo.current.push(inlineContentRef.current);persistInline(next)};
     const captureInlineSelection=()=>{
         if(editing||!textReader||textFirst||loading)return;
-        const selection=window.getSelection();const text=selection?.toString().trim();
-        if(!selection?.rangeCount||!text||text.includes('\n')){setInlineSelection(null);return}
+        const selection=window.getSelection();
+        if(!selection?.rangeCount||selection.isCollapsed){setInlineSelection(null);return}
         const anchor=selection.anchorNode;
         if(!anchor||!previewRef.current?.contains(anchor))return;
-        const rect=selection.getRangeAt(0).getBoundingClientRect();
-        setInlineSelection({text,top:Math.max(12,rect.top-62),left:window.innerWidth<340?window.innerWidth/2:Math.min(window.innerWidth-165,Math.max(165,rect.left+rect.width/2))});
+        const range=selection.getRangeAt(0);
+        const source=resolveInlineSelection(inlineContentRef.current,range);
+        if(!source){setInlineSelection(null);return}
+        const rect=range.getBoundingClientRect();
+        setInlineMenu('format');
+        setInlineSelection({...source,top:Math.max(12,rect.top-62),left:window.innerWidth<340?window.innerWidth/2:Math.min(window.innerWidth-165,Math.max(165,rect.left+rect.width/2))});
     };
     shortcutHandler.current=(event:KeyboardEvent)=>{
             if(!show||!textReader||!previewRef.current)return;
@@ -351,9 +416,9 @@ export default function ContentPreview() {
             const action=shortcutAction(event,'text');if(!action)return;
             if(!editing&&(!inlineSelection||!['bold','italic','highlight'].includes(action)))return;
             event.preventDefault();event.stopPropagation();
-            if(action==='bold')editing?insertMarkdown('**','**'):applyInlineStyle('**','**');
-            if(action==='italic')editing?insertMarkdown('*','*'):applyInlineStyle('*','*');
-            if(action==='highlight')editing?insertMarkdown('[','](komod-style://highlight/yellow)'):applyInlineStyle('[','](komod-style://highlight/yellow)');
+            if(action==='bold')editing?insertMarkdown('**','**'):applyInlineStyle({kind:'bold'});
+            if(action==='italic')editing?insertMarkdown('*','*'):applyInlineStyle({kind:'italic'});
+            if(action==='highlight')editing?applyEditorStyle({kind:'highlight',value:'yellow'}):applyInlineStyle({kind:'highlight',value:'yellow'});
             if(action==='saveText'&&editing)void saveText();
             if(action==='previewText'&&editing)setEditorPreview(value=>!value);
     };
@@ -407,7 +472,7 @@ export default function ContentPreview() {
                                 <button className="flex h-8 w-8 items-center justify-center rounded-lg text-dark-300 hover:bg-white/[.06] hover:text-white disabled:opacity-30" disabled={readerFontSize >= 24} onClick={() => setReaderFontSize(size => Math.min(24, size + 1))} title="بزرگ‌تر کردن متن"><Plus className="h-4 w-4"/></button>
                             </div>
                             <span className="hidden shrink-0 text-xs text-dark-500 sm:block">{wordCount.toLocaleString('fa-IR')} واژه</span>
-                            {!editing&&textReader&&!textFirst&&<div className="flex shrink-0 items-center gap-1"><button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSaving||!inlineUndo.current.length} title="لغو آخرین تغییر متن" onClick={undoInline}><Undo2 className="h-4 w-4"/></button><button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSaving||!inlineRedo.current.length} title="بازانجام تغییر متن" onClick={redoInline}><Redo2 className="h-4 w-4"/></button></div>}
+                            {!editing&&textReader&&!textFirst&&<div className="flex shrink-0 items-center gap-1"><button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineUndo.current.length} title="لغو آخرین تغییر متن" onClick={undoInline}><Undo2 className="h-4 w-4"/></button><button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineRedo.current.length} title="بازانجام تغییر متن" onClick={redoInline}><Redo2 className="h-4 w-4"/></button></div>}
                             <div className="mr-auto flex shrink-0 items-center gap-1">
                                 <div className="flex shrink-0 items-center rounded-xl border border-white/[.07] bg-dark-800/70 p-1">
                                     {([['right', AlignRight], ['center', AlignCenter], ['left', AlignLeft], ['justify', AlignJustify]] as const).map(([value, Icon]) => <button key={value} onClick={() => setReaderAlign(value)} className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg p-0 leading-none ${readerAlign === value ? 'bg-primary-500/20 text-primary-200' : 'text-dark-400 hover:text-white'}`} title={value === 'right' ? 'راست‌چین' : value === 'left' ? 'چپ‌چین' : value === 'center' ? 'وسط‌چین' : 'تراز دوطرفه'}><Icon className="block h-4 w-4"/></button>)}
@@ -419,7 +484,7 @@ export default function ContentPreview() {
                                 <button onClick={() => setReaderTone(tone => tone === 'dark' ? 'white' : 'dark')} className="btn-icon h-10 w-10" title="جابجایی سریع حالت شب و روز">{readerTone === 'dark' ? <Sun className="h-4 w-4"/> : <Moon className="h-4 w-4"/>}</button>
                             </div>
                         </div>}
-                        {editing&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-dark-900 px-4 py-2"><button className="btn-icon h-9 w-9" disabled={uploadAttachment.isPending} title="افزودن تصویر یا فایل" aria-label="افزودن تصویر یا فایل" onClick={()=>attachmentInput.current?.click()}><ImageIcon className="h-4 w-4"/></button><button className="btn-secondary min-h-9 text-xs" onClick={()=>setEditorPreview(value=>!value)}>{editorPreview?'بستن پیش‌نمایش':'پیش‌نمایش خواندن'}</button><button className="btn-icon h-8 w-8" title="هایلایت زرد" onClick={()=>insertMarkdown('[','](komod-style://highlight/yellow)')}><span className="rounded bg-yellow-300/70 px-1 text-slate-950">A</span></button><button className="btn-icon h-8 w-8" title="رنگ متن بنفش" onClick={()=>insertMarkdown('[','](komod-style://color/purple)')}><span className="text-purple-300">A</span></button></div>}
+                        {editing&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-dark-900 px-4 py-2"><button className="btn-icon h-9 w-9" disabled={uploadAttachment.isPending} title="افزودن تصویر یا فایل" aria-label="افزودن تصویر یا فایل" onClick={()=>attachmentInput.current?.click()}><ImageIcon className="h-4 w-4"/></button><button className="btn-secondary min-h-9 text-xs" onClick={()=>setEditorPreview(value=>!value)}>{editorPreview?'بستن پیش‌نمایش':'پیش‌نمایش خواندن'}</button><button className="btn-icon h-8 w-8" title="هایلایت زرد" onClick={()=>applyEditorStyle({kind:'highlight',value:'yellow'})}><span className="rounded bg-yellow-300/70 px-1 text-slate-950">A</span></button><button className="btn-icon h-8 w-8" title="رنگ متن بنفش" onClick={()=>applyEditorStyle({kind:'color',value:'purple'})}><span className="text-purple-300">A</span></button></div>}
                         <div onMouseUp={captureInlineSelection} onKeyUp={captureInlineSelection} className={`markdown-reader-surface markdown-reader-surface--${readerTone} min-h-0 flex-1 overflow-auto p-4 transition-colors sm:p-8 ${readerChromeHidden?'pt-12 sm:pt-12':''} ${editing&&editorPreview?'sm:grid sm:grid-cols-2 sm:items-start sm:gap-4':''}`}>
                             {loading ? <p className="text-dark-400">در حال بارگذاری متن…</p> : error ? <p className="text-red-400">{error}</p> : editing ? <div className={`mx-auto ${readerWide?'max-w-none':'max-w-5xl'}`}><div className="markdown-editor-toolbar mb-2 grid grid-cols-6 gap-1 rounded-2xl border p-1.5 sm:flex sm:flex-wrap"><EditorTool title="سرتیتر" onClick={()=>insertMarkdown('# ','','عنوان',true)}><Heading1/></EditorTool><EditorTool title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold/></EditorTool><EditorTool title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic/></EditorTool><EditorTool title="زیرخط" onClick={()=>insertMarkdown('<u>','</u>')}><Underline/></EditorTool><EditorTool title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough/></EditorTool><EditorTool title="کد کوتاه" onClick={()=>insertMarkdown('`','`','code')}><Code2/></EditorTool><EditorTool title="کدبلاک" onClick={()=>insertMarkdown('```\n','\n```','code',true)}><Code2/></EditorTool><EditorTool title="فرمول ریاضی" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma/></EditorTool><EditorTool title="متغیر" onClick={()=>insertMarkdown('{{','}}','نام_متغیر')}><Braces/></EditorTool><EditorTool title="لینک وب" onClick={()=>insertMarkdown('[','](https://)','عنوان لینک')}><Link/></EditorTool><EditorTool title="لینک به فایل کمد" onClick={()=>setShowInternalLinkPicker(true)}><Link2/></EditorTool><EditorTool title="تصویر" onClick={()=>insertMarkdown('![','](https://)','توضیح تصویر')}><ImageIcon/></EditorTool><EditorTool title="نقل‌قول" onClick={()=>insertMarkdown('> ','','متن نقل‌قول',true)}><Quote/></EditorTool><EditorTool title="فهرست" onClick={()=>insertMarkdown('- ','','مورد',true)}><List/></EditorTool><EditorTool title="فهرست شماره‌ای" onClick={()=>insertMarkdown('1. ','','مورد',true)}><ListOrdered/></EditorTool><EditorTool title="چک‌لیست" onClick={()=>insertMarkdown('- [ ] ','','کار',true)}><ListChecks/></EditorTool><EditorTool title="خط جداکننده" onClick={()=>insertTemplate('---\n')}><Minus/></EditorTool><EditorTool title="جدول" onClick={()=>insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n')}><Table2/></EditorTool></div><div className="sm:hidden"><EmbeddedImageStrip content={draft}/></div><textarea ref={editorRef} dir="auto" value={draft} onChange={event => setDraft(event.target.value)} onPaste={pasteEditorImage} onMouseUp={event=>captureEditorSelection(event.clientX,event.clientY)} onKeyUp={()=>captureEditorSelection()} onSelect={()=>captureEditorSelection()} onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='b'){event.preventDefault();insertMarkdown('**','**')}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='i'){event.preventDefault();insertMarkdown('*','*')}}} className={`markdown-editor markdown-font--${readerFont} min-h-[65vh] w-full resize-y rounded-2xl border p-4 caret-primary-300 outline-none selection:bg-primary-500/30 focus:border-primary-400`} style={{ fontSize: readerFontSize, lineHeight: readerLineHeight }}/><div className="mt-3 flex justify-end gap-2"><button className="btn-secondary" onClick={() => { setDraft(savedDraft); setEditing(false); }}>لغو</button><button disabled={saving||draft===savedDraft} className={`flex items-center gap-2 ${draft===savedDraft?'btn-secondary cursor-default text-dark-500':'btn-primary'} disabled:opacity-60`} onClick={() => void saveText()}><Check className="h-4 w-4"/> {saving ? 'در حال ذخیره…' : draft===savedDraft ? 'بدون تغییر' : 'ذخیره متن'}</button></div></div> : <MarkdownContent content={content} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection} />}
                             {editing&&editorPreview&&<div className="mt-5 min-w-0 border-t border-white/10 pt-5 sm:sticky sm:top-0 sm:mt-0 sm:max-h-[75dvh] sm:overflow-y-auto sm:border-t-0 sm:pt-0"><p className="mb-3 text-xs text-dark-400">پیش‌نمایش با ظاهر مطالعه</p><MarkdownContent content={draft} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection}/></div>}
@@ -443,24 +508,27 @@ export default function ContentPreview() {
             </section>
             {showInternalLinkPicker&&<InternalFileLinkPicker onClose={()=>setShowInternalLinkPicker(false)} onSelect={linkedFile=>{insertMarkdown('[',`](komod://file/${linkedFile.id})`,linkedFile.file_name);setShowInternalLinkPicker(false)}}/>}
             <input ref={attachmentInput} type="file" className="hidden" onChange={event=>{const selected=event.target.files?.[0];event.target.value='';if(selected)void uploadIntoText(selected)}}/>
-            {inlineSelection&&!editing&&<div dir="rtl" role="toolbar" aria-label="ویرایش متن انتخاب‌شده" onMouseDown={event=>event.preventDefault()} onClick={event=>event.stopPropagation()} className="fixed z-[305] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border border-white/15 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl" style={{top:inlineSelection.top,left:inlineSelection.left}}>
-                <button className="btn-icon h-8 w-8" disabled={inlineSaving} title="بولد" onClick={()=>applyInlineStyle('**','**')}><Bold className="h-4 w-4"/></button>
-                <button className="btn-icon h-8 w-8" disabled={inlineSaving} title="ایتالیک" onClick={()=>applyInlineStyle('*','*')}><Italic className="h-4 w-4"/></button>
-                <button className="btn-icon h-8 w-8" disabled={inlineSaving} title="زیرخط" onClick={()=>applyInlineStyle('[','](komod-style://underline)')}><Underline className="h-4 w-4"/></button>
-                {(['yellow','green','pink'] as const).map(color=><button key={color} disabled={inlineSaving} className={`h-7 w-7 rounded-lg border border-white/20 ${color==='yellow'?'bg-yellow-300/70':color==='green'?'bg-green-300/70':'bg-pink-300/70'}`} title={`هایلایت ${color}`} onClick={()=>applyInlineStyle('[',`](komod-style://highlight/${color})`)}/>)}
-                {(['purple','blue','red'] as const).map(color=><button key={color} disabled={inlineSaving} className={`h-7 w-7 rounded-lg border border-white/20 ${color==='purple'?'text-purple-300':color==='blue'?'text-blue-300':'text-red-300'}`} title={`رنگ متن ${color}`} onClick={()=>applyInlineStyle('[',`](komod-style://color/${color})`)}>A</button>)}
-                <button className="btn-icon h-8 w-8" disabled={inlineSaving||!inlineUndo.current.length} title="لغو تغییر" onClick={undoInline}><Undo2 className="h-4 w-4"/></button>
-                <button className="btn-icon h-8 w-8" disabled={inlineSaving||!inlineRedo.current.length} title="بازانجام" onClick={redoInline}><Redo2 className="h-4 w-4"/></button>
-                <button className="btn-icon h-8 w-8" title="بستن ابزار" onClick={()=>setInlineSelection(null)}><X className="h-4 w-4"/></button>
+            {inlineSelection&&!editing&&<div dir="rtl" role="toolbar" aria-label="ویرایش متن انتخاب‌شده" onMouseDown={event=>event.preventDefault()} onClick={event=>event.stopPropagation()} className="fixed z-[305] w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-2xl border border-white/15 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl" style={{top:Math.max(8,Math.min(inlineSelection.top,window.innerHeight-(inlineMenu==='color'?250:52))),left:inlineSelection.left}}>
+                <div className="flex items-center justify-between gap-1">
+                    <button className="btn-icon h-8 w-8" title="بولد" onClick={()=>applyInlineStyle({kind:'bold'})}><Bold className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="ایتالیک" onClick={()=>applyInlineStyle({kind:'italic'})}><Italic className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="زیرخط" onClick={()=>applyInlineStyle({kind:'underline'})}><Underline className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="رنگ متن و هایلایت" onClick={()=>setInlineMenu(value=>value==='color'?'format':'color')}><span className="font-bold underline decoration-amber-300 decoration-2 underline-offset-4">A</span></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineUndo.current.length} title="لغو تغییر" onClick={undoInline}><Undo2 className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineRedo.current.length} title="بازانجام" onClick={redoInline}><Redo2 className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="بستن ابزار" onClick={()=>setInlineSelection(null)}><X className="h-4 w-4"/></button>
+                </div>
+                {inlineMenu==='color'&&<div className="border-t border-white/10 p-2 text-[11px]"><p className="mb-1.5 text-dark-400">رنگ متن</p><div className="grid grid-cols-9 gap-1">{textColors.map(color=><button key={color.id} className="h-6 rounded-md border border-white/10 bg-white/[.04] text-sm font-bold" style={{color:color.foreground}} title={`رنگ متن ${color.label}`} onClick={()=>applyInlineStyle({kind:'color',value:color.id})}>A</button>)}</div><p className="mb-1.5 mt-3 text-dark-400">هایلایت</p><div className="grid grid-cols-9 gap-1">{highlightColors.map(color=><button key={color.id} className="h-6 rounded-md border border-white/10" style={{backgroundColor:color.background}} title={`هایلایت ${color.label}`} onClick={()=>applyInlineStyle({kind:'highlight',value:color.id})}/>)}</div></div>}
+                {inlineSaving&&<span role="status" className="block px-2 py-1 text-[10px] text-dark-500">ذخیره در پس‌زمینه…</span>}
             </div>}
             {editing&&editorSelection&&<div dir="rtl" role="toolbar" aria-label="قالب‌بندی متن انتخاب‌شده" onMouseDown={event=>event.preventDefault()} onClick={event=>event.stopPropagation()} className="fixed z-[305] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-2xl border border-white/15 bg-dark-800 p-1.5 text-dark-100 shadow-2xl" style={{top:Math.max(8,Math.min(editorSelection.top,window.innerHeight-(editorMenu==='format'?120:310))),left:editorSelection.left}}>
                 <div className="flex items-center gap-0.5">
                     <button className="btn-icon h-8 px-2 text-xs" title="نوع متن" onClick={()=>setEditorMenu(value=>value==='block'?'format':'block')}>متن <ChevronLeft className="h-3 w-3"/></button>
                     <span className="mx-1 h-5 w-px bg-white/10"/>
                     <button className="btn-icon h-8 w-8" title="رنگ متن و هایلایت" onClick={()=>setEditorMenu(value=>value==='color'?'format':'color')}><span className="font-bold underline decoration-amber-400 decoration-2 underline-offset-4">A</span></button>
-                    <button className="btn-icon h-8 w-8" title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="زیرخط" onClick={()=>insertMarkdown('[','](komod-style://underline)')}><Underline className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="بولد" onClick={()=>applyEditorStyle({kind:'bold'})}><Bold className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="ایتالیک" onClick={()=>applyEditorStyle({kind:'italic'})}><Italic className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="زیرخط" onClick={()=>applyEditorStyle({kind:'underline'})}><Underline className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8" title="پاک‌کردن قالب" onClick={clearEditorFormatting}><span className="text-xs">T×</span></button>
                 </div>
                 <div className="mt-0.5 flex items-center justify-center gap-0.5 border-t border-white/10 pt-1">
@@ -470,7 +538,7 @@ export default function ContentPreview() {
                     <button className="btn-icon h-8 w-8" title="فرمول" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8" title="گزینه‌های بیشتر" onClick={()=>setEditorMenu('block')}><MoreHorizontal className="h-4 w-4"/></button>
                 </div>
-                {editorMenu==='color'&&<div className="max-h-64 overflow-y-auto border-t border-white/10 p-2 text-xs"><p className="mb-2 text-dark-400">رنگ متن</p><div className="flex gap-2">{(['purple','blue','red'] as const).map(color=><button key={color} title={`رنگ متن ${color}`} className={`h-8 w-8 rounded-lg border border-white/15 ${color==='purple'?'text-purple-300':color==='blue'?'text-blue-300':'text-red-300'}`} onClick={()=>insertMarkdown('[',`](komod-style://color/${color})`)}>A</button>)}</div><p className="mb-2 mt-3 text-dark-400">رنگ پس‌زمینه</p><div className="flex gap-2">{(['yellow','green','pink'] as const).map(color=><button key={color} title={`هایلایت ${color}`} className={`h-8 w-8 rounded-lg border border-white/15 ${color==='yellow'?'bg-yellow-300/70':color==='green'?'bg-green-300/70':'bg-pink-300/70'}`} onClick={()=>insertMarkdown('[',`](komod-style://highlight/${color})`)}/>)}</div></div>}
+                {editorMenu==='color'&&<div className="max-h-64 overflow-y-auto border-t border-white/10 p-2 text-xs"><p className="mb-2 text-dark-400">رنگ متن</p><div className="grid grid-cols-5 gap-2">{textColors.map(color=><button key={color.id} title={`رنگ متن ${color.label}`} className="h-8 w-8 rounded-lg border border-white/15 bg-white/[.04] font-bold" style={{color:color.foreground}} onClick={()=>applyEditorStyle({kind:'color',value:color.id})}>A</button>)}</div><p className="mb-2 mt-3 text-dark-400">رنگ پس‌زمینه</p><div className="grid grid-cols-5 gap-2">{highlightColors.map(color=><button key={color.id} title={`هایلایت ${color.label}`} className="h-8 w-8 rounded-lg border border-white/15" style={{backgroundColor:color.background}} onClick={()=>applyEditorStyle({kind:'highlight',value:color.id})}/>)}</div></div>}
                 {editorMenu==='block'&&<div className="max-h-56 min-w-48 overflow-y-auto border-t border-white/10 py-1 text-xs">{([['متن معمولی','',''],['عنوان ۱','# ',''],['عنوان ۲','## ',''],['عنوان ۳','### ',''],['نقل‌قول','> ',''],['فهرست','- ',''],['کدبلاک','```\n','\n```']] as const).map(([label,before,after])=><button key={label} className="flex w-full rounded-lg px-3 py-2 text-right hover:bg-white/10" onClick={()=>insertMarkdown(before,after,'متن',true)}>{label}</button>)}</div>}
             </div>}
             {imageDescriptionExpanded&&file.file_type==='image'&&file.description&&<div className="fixed inset-0 z-[305] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-5" onClick={()=>setImageDescriptionExpanded(false)}><section dir="auto" className="max-h-[70dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl sm:rounded-3xl" onClick={event=>event.stopPropagation()}><header className="mb-3 flex items-center justify-between" dir="rtl"><strong className="text-sm">توضیحات عکس</strong><button className="btn-icon" onClick={()=>setImageDescriptionExpanded(false)}><X className="h-5 w-5"/></button></header><div className="whitespace-pre-wrap break-words text-sm leading-8 text-dark-200"><MarkdownInline content={file.description}/></div></section></div>}

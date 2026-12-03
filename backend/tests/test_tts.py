@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import Base, async_session, engine
 from app.models import AppSetting, TTSUsage, User
 from app.routers.tts import AI_MODEL_CATALOG_KEY, _clean_model_ids, load_model_catalog
-from app.tts import DIRECTOR_NOTES_SYSTEM_INSTRUCTION, GeminiRequestError, GeminiTTSProvider, TTSJob, TTSQueue, build_interaction_content, consume_tts_quota, extract_interaction_audio, merge_wav, merge_wav_files, normalize_director_notes, normalize_tts_settings, route_ai_model, speech_parallelism, split_long_text
+from app.tts import DIRECTOR_NOTES_SYSTEM_INSTRUCTION, GeminiRequestError, GeminiTTSProvider, TTSJob, TTSQueue, build_interaction_content, consume_tts_quota, extract_interaction_audio, merge_wav, merge_wav_files, normalize_director_notes, normalize_tts_settings, route_ai_model, speech_chunk_size, speech_parallelism, split_long_text
 
 
 def wav_with_frames(frames: bytes, rate: int = 24000) -> bytes:
@@ -66,7 +66,17 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
     def test_parallelism_speeds_up_single_key_without_bursting(self):
         self.assertEqual(speech_parallelism(1, 6), 2)
         self.assertEqual(speech_parallelism(3, 6), 3)
+        self.assertEqual(speech_parallelism(8, 6), 4)
         self.assertEqual(speech_parallelism(8, 1), 1)
+
+    def test_short_requests_split_for_parallel_synthesis_without_changing_long_jobs(self):
+        text = "جمله ای برای آزمایش سرعت. " * 80
+        self.assertLessEqual(len(text), 3600)
+        chunks = split_long_text(text, speech_chunk_size(len(text)))
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk) <= 800 for chunk in chunks))
+        self.assertEqual(" ".join(chunks).split(), text.split())
+        self.assertEqual(speech_chunk_size(3601), 3600)
 
     def test_preferences_are_bounded_and_unknown_voice_is_replaced(self):
         preferences = normalize_tts_settings({"voice": "unknown", "speed": 9, "style": " آرام ", "folder_id": "42", "use_case": "podcast"})
@@ -133,6 +143,22 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.startswith(b"RIFF"))
         self.assertEqual(calls, ["first", "second"])
 
+    async def test_concurrent_requests_keep_round_robin_key_assignment(self):
+        provider = GeminiTTSProvider(["first", "second", "third"])
+        calls = []
+
+        async def fake_request(key, _text, _preferences):
+            calls.append(key)
+            await asyncio.sleep(.02 if key == "first" else .001)
+            return wav_with_frames(b"\x00\x00")
+
+        provider._request = fake_request
+        preferences = normalize_tts_settings({})
+        await asyncio.gather(*(provider.synthesize("سلام", preferences) for _ in range(3)))
+        self.assertEqual(calls, ["first", "second", "third"])
+        await provider.synthesize("سلام", preferences)
+        self.assertEqual(calls[-1], "first")
+
     async def test_bad_request_reports_the_request_problem_instead_of_all_keys_failed(self):
         provider = GeminiTTSProvider(["first", "second"])
 
@@ -188,6 +214,39 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         await queue._process(job)
         self.assertGreater(provider.max_active, 1)
         self.assertEqual(queue.statuses[job.id]["state"], "done")
+
+    async def test_everyday_request_uses_parallel_synthesis_and_keeps_audio_order(self):
+        class Provider:
+            api_keys = ["first", "second", "third", "fourth"]
+
+            def __init__(self):
+                self.active = 0
+                self.max_active = 0
+
+            async def synthesize(self, text, _preferences):
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+                await asyncio.sleep(.02 if text.startswith("اول") else .001)
+                self.active -= 1
+                return wav_with_frames(b"\x01\x00" if text.startswith("اول") else b"\x02\x00")
+
+        provider = Provider()
+        queue = TTSQueue(provider)
+        job = TTSJob(
+            user_id=1, telegram_id=2,
+            text="اول " + "کلمه " * 170 + ". " + "دوم " + "واژه " * 170,
+            title="روزمره", folder_id=None, preferences=normalize_tts_settings({}),
+            output_mode="preview", id="everyday-job",
+        )
+        queue.statuses[job.id] = {"id": job.id, "user_id": 1, "state": "queued", "created_at": "2026-01-01T00:00:00"}
+        queue.controls[job.id] = {"paused": False, "cancelled": False}
+        await queue._process(job)
+        self.assertGreater(provider.max_active, 1)
+        self.assertEqual(queue.statuses[job.id]["state"], "done")
+        with wave.open(io.BytesIO(queue.audio_outputs[job.id]), "rb") as output:
+            frames = output.readframes(output.getnframes())
+        self.assertTrue(frames.startswith(b"\x01\x00"))
+        self.assertTrue(frames.endswith(b"\x02\x00"))
 
     async def test_gemini_38_uses_interactions_and_keeps_transcript_verbatim(self):
         provider = GeminiTTSProvider(["key"])

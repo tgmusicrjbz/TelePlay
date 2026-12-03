@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 import wave
 
@@ -287,6 +288,11 @@ def split_long_text(text: str, max_chars: int = 3600) -> list[str]:
     return chunks
 
 
+def speech_chunk_size(text_length: int) -> int:
+    """Let everyday requests use parallel calls without multiplying long jobs."""
+    return 800 if text_length <= 3600 else 3600
+
+
 def _pcm_to_wav(data: bytes, sample_rate: int = 24000) -> bytes:
     if data.startswith(b"RIFF"):
         return data
@@ -399,7 +405,7 @@ def merge_wav_files(parts: list[Path], output: Path) -> Path:
 
 def speech_parallelism(key_count: int, item_count: int) -> int:
     """Bound parallel model calls to keep latency low without causing rate-limit bursts."""
-    request_budget = 2 if key_count <= 1 else 3
+    request_budget = min(4, max(2, key_count))
     return min(request_budget, max(1, item_count))
 
 
@@ -427,7 +433,6 @@ class GeminiTTSProvider:
         for key in ordered_keys:
             try:
                 audio = await self._request(key, text, preferences)
-                self.cursor = (self.api_keys.index(key) + 1) % len(self.api_keys)
                 return audio
             except GeminiRequestError as error:
                 last_error = error
@@ -686,7 +691,7 @@ class TTSQueue:
                 return 1 + sum(1 for item in self.statuses.values() if item.get("state") not in TERMINAL_STATES and item.get("created_at", "") < status.get("created_at", ""))
         position = 1 + sum(1 for status in self.statuses.values() if status.get("state") not in {"done", "error", "cancelled"})
         job.id = job.id or uuid.uuid4().hex
-        chunks = split_long_text(job.text)
+        chunks = split_long_text(job.text, speech_chunk_size(len(job.text)))
         self.statuses[job.id] = {
             "id": job.id, "user_id": job.user_id, "state": "queued", "message": "منتظر نوبت",
             "progress": 0, "chunks_total": len(chunks), "chunks_done": 0,
@@ -804,8 +809,9 @@ class TTSQueue:
                 self.queue.task_done()
 
     async def _process(self, job: TTSJob) -> None:
+        started = time.perf_counter()
         provider = GeminiTTSProvider(list(dict.fromkeys((job.api_keys or []) + self.provider.api_keys))) if job.api_keys else self.provider
-        chunks = split_long_text(job.text)
+        chunks = split_long_text(job.text, speech_chunk_size(len(job.text)))
         if not chunks:
             raise RuntimeError("متنی برای ساخت صدا وجود ندارد.")
         parallelism = speech_parallelism(len(provider.api_keys), len(chunks))
@@ -834,9 +840,11 @@ class TTSQueue:
                 await self._persist_status(job.id)
             if not await self._checkpoint(job):
                 return
+            synthesized = time.perf_counter()
             self.statuses[job.id].update(state="merging", message="آماده‌سازی نهایی", progress=85)
             await self._persist_status(job.id)
             merged_path = await asyncio.to_thread(merge_wav_files, part_paths, build_path / "merged.wav")
+            merged = time.perf_counter()
             if job.output_mode == "preview":
                 self.audio_outputs[job.id] = await asyncio.to_thread(merged_path.read_bytes)
                 self.statuses[job.id].update(
@@ -844,6 +852,7 @@ class TTSQueue:
                     stream_url=f"/api/tts/jobs/{job.id}/audio", finished_at=datetime.utcnow().isoformat(),
                 )
                 await self._persist_status(job.id)
+                logger.info("TTS job %s finished: chunks=%d parallelism=%d synth=%.2fs merge=%.2fs output=%.2fs", job.id, len(chunks), parallelism, synthesized - started, merged - synthesized, time.perf_counter() - merged)
                 return
             if job.output_mode == "telegram":
                 await self._send_only(job, merged_path)
@@ -852,6 +861,7 @@ class TTSQueue:
                     finished_at=datetime.utcnow().isoformat(),
                 )
                 await self._persist_status(job.id)
+                logger.info("TTS job %s finished: chunks=%d parallelism=%d synth=%.2fs merge=%.2fs output=%.2fs", job.id, len(chunks), parallelism, synthesized - started, merged - synthesized, time.perf_counter() - merged)
                 return
             stored = await self._store(job, merged_path)
             self.statuses[job.id].update(
@@ -859,6 +869,7 @@ class TTSQueue:
                 stream_url=f"/api/stream/{stored.id}?workspace={stored.user_id}", finished_at=datetime.utcnow().isoformat(),
             )
             await self._persist_status(job.id)
+            logger.info("TTS job %s finished: chunks=%d parallelism=%d synth=%.2fs merge=%.2fs output=%.2fs", job.id, len(chunks), parallelism, synthesized - started, merged - synthesized, time.perf_counter() - merged)
 
     async def _send_only(self, job: TTSJob, wav_source: Path) -> None:
         with tempfile.TemporaryDirectory(prefix="komod-tts-send-") as temporary_dir:

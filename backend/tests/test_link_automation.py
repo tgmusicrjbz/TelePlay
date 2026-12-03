@@ -22,10 +22,13 @@ from starlette.requests import Request
 from app.database import Base
 from app.models import LinkAutomationKey, User
 from app.routers.link_automation import AutomationLinkRequest, key_status, revoke_key, rotate_key, submit_link
+from app.routers.link_automation import settings as automation_settings
 
 
 class LinkAutomationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.admin_patch = patch.object(automation_settings, "admin_users_str", "101,202")
+        self.admin_patch.start()
         self.temp = tempfile.TemporaryDirectory()
         self.engine = create_async_engine(f"sqlite+aiosqlite:///{(Path(self.temp.name) / 'keys.sqlite').as_posix()}")
         async with self.engine.begin() as conn:
@@ -36,6 +39,7 @@ class LinkAutomationTests(unittest.IsolatedAsyncioTestCase):
             await db.commit()
 
     async def asyncTearDown(self):
+        self.admin_patch.stop()
         await self.engine.dispose()
         self.temp.cleanup()
 
@@ -68,3 +72,22 @@ class LinkAutomationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await key_status(first_request, db, first))["enabled"])
             await revoke_key(first_request, db, first)
             self.assertFalse((await key_status(first_request, db, first))["enabled"])
+
+    async def test_non_admin_cannot_manage_or_use_existing_key(self):
+        async with self.session() as db:
+            second = await db.get(User, 2)
+            request = Request({"type": "http", "method": "PUT", "path": "/api/automation/links/key", "headers": []})
+            request.state.signed_in_user = second
+            with patch.object(automation_settings, "admin_users_str", "101,202"):
+                key = (await rotate_key(request, db, second))["token"]
+            with patch.object(automation_settings, "admin_users_str", "101"):
+                for operation in (key_status, rotate_key, revoke_key):
+                    with self.assertRaises(HTTPException) as denied:
+                        await operation(request, db, second)
+                    self.assertEqual(denied.exception.status_code, 403)
+                post = Request({"type": "http", "method": "POST", "path": "/api/automation/links", "headers": [], "client": ("127.0.0.1", 1234)})
+                with patch("app.routers.link_automation.import_link", new_callable=AsyncMock) as importer:
+                    with self.assertRaises(HTTPException) as denied:
+                        await submit_link(post, AutomationLinkRequest(url="https://youtu.be/example"), f"Bearer {key}", db)
+                    self.assertEqual(denied.exception.status_code, 403)
+                    importer.assert_not_awaited()

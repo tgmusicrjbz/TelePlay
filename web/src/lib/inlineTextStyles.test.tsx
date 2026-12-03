@@ -1,0 +1,60 @@
+import {render} from '@testing-library/react';
+import {describe,expect,it} from 'vitest';
+import MarkdownContent from '../components/MarkdownContent';
+import {repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,updateInlineStyle} from './inlineTextStyles';
+
+describe('inline text formatting',()=>{
+    it('replaces an existing highlight instead of nesting Markdown links',()=>{
+        const source='پیش [سلام دنیا](komod-style://highlight/yellow) پس';
+        const start=source.indexOf('سلام'),end=start+'سلام دنیا'.length;
+        const parent=sourceStyleAt(source,start,end);
+        const next=updateInlineStyle(source,{start,end,text:'سلام دنیا',...(parent||{})},{kind:'highlight',value:'pink'});
+        expect(next).toBe('پیش [سلام دنیا](komod-style://highlight/pink) پس');
+        expect(updateInlineStyle(next!,{start,end,text:'سلام دنیا',...sourceStyleAt(next!,start,end)},{kind:'highlight',value:'pink'})).toBe('پیش سلام دنیا پس');
+    });
+
+    it('splits a partially recolored highlight and preserves the other words',()=>{
+        const source='[سلام دنیا](komod-style://highlight/yellow)';
+        const start=source.indexOf('دنیا'),end=start+'دنیا'.length;
+        const next=updateInlineStyle(source,{start,end,text:'دنیا',...sourceStyleAt(source,start,end)},{kind:'highlight',value:'blue'});
+        expect(next).toBe('[سلام ](komod-style://highlight/yellow)[دنیا](komod-style://highlight/blue)');
+    });
+
+    it('repairs previously nested highlight links when opening a note',()=>{
+        const broken='[سلام [دنیا](komod-style://highlight/pink) دوباره](komod-style://highlight/yellow)';
+        expect(repairLegacyInlineStyles(broken)).toBe('[سلام ](komod-style://highlight/yellow)[دنیا](komod-style://highlight/pink)[ دوباره](komod-style://highlight/yellow)');
+    });
+
+    it('targets the chosen repeated phrase and keeps the browser selection on rerender',()=>{
+        const source='سلام، سلام [دنیا](komod-style://highlight/yellow)';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const text=paragraph.firstChild!;
+        const start=text.textContent!.lastIndexOf('سلام');
+        const range=document.createRange();range.setStart(text,start);range.setEnd(text,start+'سلام'.length);
+        const selection=resolveInlineSelection(source,range);
+        expect(selection?.start).toBe(source.indexOf('سلام',1));
+        expect(updateInlineStyle(source,selection!,{kind:'italic'})).toBe('سلام، *سلام* [دنیا](komod-style://highlight/yellow)');
+        window.getSelection()!.removeAllRanges();window.getSelection()!.addRange(range);
+        rerender(<MarkdownContent content={source}/>);
+        expect(paragraph).toBe(container.querySelector('p'));
+        expect(window.getSelection()?.toString()).toBe('سلام');
+    });
+
+    it('resolves a selection inside a highlighted span from the rendered Markdown',()=>{
+        const source='[سلام دنیا](komod-style://highlight/yellow)';
+        const {container}=render(<MarkdownContent content={source}/>);
+        const styled=container.querySelector('[data-inline-style-start]')!;
+        const range=document.createRange();range.selectNodeContents(styled);
+        const selection=resolveInlineSelection(source,range);
+        expect(selection).toMatchObject({start:1,end:1+'سلام دنیا'.length,styleStart:0,styleEnd:source.length});
+    });
+
+    it('renders italic text inside a highlight',()=>{
+        const source='[سلام](komod-style://highlight/yellow)';
+        const start=source.indexOf('سلام'),end=start+'سلام'.length;
+        const updated=updateInlineStyle(source,{start,end,text:'سلام',...sourceStyleAt(source,start,end)},{kind:'italic'});
+        const {container}=render(<MarkdownContent content={updated!}/>);
+        expect(container.querySelector('[data-inline-style-start] em')).toHaveClass('italic');
+    });
+});
