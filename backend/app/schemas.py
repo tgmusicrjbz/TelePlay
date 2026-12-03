@@ -499,6 +499,7 @@ class PublicShareUnlock(BaseModel):
 class SessionResponse(BaseModel):
     id: str
     device_name: str
+    device_model: Optional[str] = None
     user_agent: Optional[str] = None
     ip_address: Optional[str] = None
     created_at: datetime

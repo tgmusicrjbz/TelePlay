@@ -55,7 +55,7 @@ export interface User {
     profile_photo_updated_at?: string | null;
 }
 
-export interface AuthSession { id: string; device_name: string; user_agent?: string | null; ip_address?: string | null; created_at: string; last_seen_at: string; current: boolean; }
+export interface AuthSession { id: string; device_name: string; device_model?: string | null; user_agent?: string | null; ip_address?: string | null; created_at: string; last_seen_at: string; current: boolean; }
 export interface PasswordRegistrationResponse { status:'pending_approval'; message:string; username:string; }
 export interface Workspace { user_id: number; telegram_id: number; name: string; username?: string | null; permission: 'owner' | 'read' | 'write'; folder_ids: number[]; file_ids: number[]; }
 export interface AdminUser extends User { total_size: number; file_count: number; session_count: number; tts_daily_limit:number; tts_max_chars:number; tts_used_today:number; tts_total_jobs:number; tts_total_chars:number; stt_daily_limit:number; stt_max_seconds:number; stt_used_today:number; stt_total_jobs:number; stt_total_seconds:number; link_hourly_limit:number; link_daily_limit:number; link_monthly_limit:number; }
@@ -299,6 +299,14 @@ export function getKomodDeviceId(): string {
     return generated;
 }
 
+let browserDeviceModel = localStorage.getItem('komod-device-model') || '';
+const userAgentData = (navigator as Navigator & {userAgentData?: {getHighEntropyValues?: (hints:string[])=>Promise<{model?:string}>}}).userAgentData;
+if (userAgentData?.getHighEntropyValues) {
+    void userAgentData.getHighEntropyValues(['model']).then(value=>{
+        if (value.model?.trim()) { browserDeviceModel=value.model.trim().slice(0,80);localStorage.setItem('komod-device-model',browserDeviceModel); }
+    }).catch(()=>undefined);
+}
+
 // API client
 export const api = axios.create({
     baseURL: `${getServerOrigin()}/api`,
@@ -327,6 +335,7 @@ const resolveResponseMediaUrls = (value: unknown): unknown => {
 // Add auth token to requests
 api.interceptors.request.use((config) => {
     config.headers['X-Komod-Device-ID'] = getKomodDeviceId();
+    if (browserDeviceModel && String(config.url||'').startsWith('/auth/')) config.headers['X-Komod-Device-Model'] = browserDeviceModel;
     const token = localStorage.getItem('access_token');
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;

@@ -126,11 +126,29 @@ def _telegram_webapp_user(init_data: str) -> dict:
     return user
 
 
-def _device_name(user_agent: str) -> str:
+def _device_model(user_agent: str, stored_name: str = "") -> str | None:
+    if " · " in stored_name:
+        return stored_name.rsplit(" · ", 1)[-1]
+    if "android" not in user_agent.lower():
+        return None
+    match = re.search(r"Android\s*[\d.]*\s*;\s*([^;)]+)", user_agent, re.IGNORECASE)
+    if not match:
+        return None
+    model = re.split(r"\s+Build/", match.group(1), maxsplit=1, flags=re.IGNORECASE)[0].strip()
+    if model.lower() in {"k", "wv", "mobile", "android", "linux"} or not re.search(r"[\w\d]", model):
+        return None
+    return model[:80]
+
+
+def _device_name(user_agent: str, model_hint: str = "") -> str:
     value = (user_agent or "").lower()
     platform = "آیفون/آیپد" if "iphone" in value or "ipad" in value else "اندروید" if "android" in value else "ویندوز" if "windows" in value else "مک" if "macintosh" in value else "دستگاه"
     browser = "تلگرام" if "telegram" in value else "کروم" if "chrome" in value else "سافاری" if "safari" in value else "مرورگر"
-    return f"{browser} روی {platform}"
+    name = f"{browser} روی {platform}"
+    hint = model_hint.strip()[:80]
+    if platform == "اندروید" and re.fullmatch(r"[\w\s.()\-/+]{2,80}", hint) and hint.lower() not in {"android", "mobile", "unknown"}:
+        return f"{name} · {hint}"
+    return name
 
 
 def _new_session(request: Request, user: User) -> AuthSession:
@@ -138,7 +156,7 @@ def _new_session(request: Request, user: User) -> AuthSession:
     return AuthSession(
         id=uuid.uuid4().hex,
         user_id=user.id,
-        device_name=_device_name(request.headers.get("user-agent", "")),
+        device_name=_device_name(request.headers.get("user-agent", ""), request.headers.get("x-komod-device-model", "")),
         user_agent=request.headers.get("user-agent"),
         ip_address=forwarded or (request.client.host if request.client else None),
     )
@@ -203,14 +221,15 @@ async def _session_for_device(db: AsyncSession, request: Request, user: User) ->
         session = AuthSession(
             id=session_id,
             user_id=user.id,
-            device_name=_device_name(user_agent or ""),
+            device_name=_device_name(user_agent or "", request.headers.get("x-komod-device-model", "")),
             user_agent=user_agent,
             ip_address=ip_address,
             created_at=now,
             last_seen_at=now,
         )
     else:
-        session.device_name = _device_name(user_agent or "")
+        model_hint = request.headers.get("x-komod-device-model", "") or _device_model(user_agent or "", session.device_name) or ""
+        session.device_name = _device_name(user_agent or "", model_hint)
         session.user_agent = user_agent
         session.ip_address = ip_address
         session.last_seen_at = now
@@ -590,7 +609,16 @@ async def list_sessions(request: Request, current_user: User = Depends(get_curre
     sessions = (await db.execute(select(AuthSession).where(
         AuthSession.user_id == current_user.id, AuthSession.revoked_at.is_(None)
     ).order_by(AuthSession.last_seen_at.desc()))).scalars().all()
-    return [SessionResponse(id=item.id, device_name=item.device_name, user_agent=item.user_agent, ip_address=item.ip_address, created_at=item.created_at, last_seen_at=item.last_seen_at, current=item.id == current_id) for item in sessions]
+    model_hint = request.headers.get("x-komod-device-model", "")
+    if model_hint:
+        for item in sessions:
+            if item.id == current_id:
+                updated_name = _device_name(item.user_agent or "", model_hint)
+                if updated_name != item.device_name:
+                    item.device_name = updated_name
+                    await db.commit()
+                break
+    return [SessionResponse(id=item.id, device_name=item.device_name.split(" · ", 1)[0], device_model=_device_model(item.user_agent or "", item.device_name), user_agent=item.user_agent, ip_address=item.ip_address, created_at=item.created_at, last_seen_at=item.last_seen_at, current=item.id == current_id) for item in sessions]
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
