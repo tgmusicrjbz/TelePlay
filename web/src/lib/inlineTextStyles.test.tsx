@@ -1,7 +1,7 @@
 import {render} from '@testing-library/react';
 import {describe,expect,it} from 'vitest';
 import MarkdownContent from '../components/MarkdownContent';
-import {repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,updateInlineStyle} from './inlineTextStyles';
+import {applyInlineStyleChange,rangeForInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,updateInlineStyle} from './inlineTextStyles';
 
 describe('inline text formatting',()=>{
     it('replaces an existing highlight instead of nesting Markdown links',()=>{
@@ -80,5 +80,32 @@ describe('inline text formatting',()=>{
         expect(updateInlineStyle(source,selected,{kind:'color'})).toBe('[سلام](komod-style://highlight/yellow)');
         expect(updateInlineStyle(source,selected,{kind:'highlight'})).toBe('[سلام](komod-style://color/blue)');
         expect(updateInlineStyle('سلام',{start:0,end:4,text:'سلام'},{kind:'highlight'})).toBe('سلام');
+    });
+
+    it('keeps the same repeated phrase selected while applying multiple styles',()=>{
+        const source='سلام سلام';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const text=container.querySelector('p')!.firstChild!;
+        const range=document.createRange();range.setStart(text,5);range.setEnd(text,9);
+        const selected=resolveInlineSelection(source,range)!;
+        const first=applyInlineStyleChange(source,selected,{kind:'highlight',value:'yellow'})!;
+        rerender(<MarkdownContent content={first.content}/>);
+        const restored=rangeForInlineSelection(container,first.content,first.selection,'سلام');
+        expect(restored?.toString()).toBe('سلام');
+        expect(resolveInlineSelection(first.content,restored!)?.start).toBe(first.selection.start);
+        const second=applyInlineStyleChange(first.content,first.selection,{kind:'color',value:'blue'})!;
+        expect(second.content).toBe('سلام [سلام](komod-style://highlight/yellow,color/blue)');
+        rerender(<MarkdownContent content={second.content}/>);
+        expect(rangeForInlineSelection(container,second.content,second.selection,'سلام')?.toString()).toBe('سلام');
+    });
+
+    it('restores a plain text selection after adding italic Markdown',()=>{
+        const source='سلام دنیا';
+        const selected={start:5,end:9,text:'دنیا'};
+        const changed=applyInlineStyleChange(source,selected,{kind:'italic'})!;
+        const {container}=render(<MarkdownContent content={changed.content}/>);
+        const restored=rangeForInlineSelection(container,changed.content,changed.selection,'دنیا');
+        expect(restored?.toString()).toBe('دنیا');
+        expect(resolveInlineSelection(changed.content,restored!)?.start).toBe(changed.selection.start);
     });
 });

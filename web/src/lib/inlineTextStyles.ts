@@ -25,6 +25,7 @@ export const textColors = [
 export type InlineStyle = {highlight?:string;color?:string;underline?:boolean};
 export type InlineSourceSelection = {start:number;end:number;text:string;styleStart?:number;styleEnd?:number};
 export type InlineStyleChange = {kind:'highlight'|'color'|'underline'|'bold'|'italic';value?:string};
+export type InlineStyleResult = {content:string;selection:InlineSourceSelection};
 
 export function sourceStyleAt(source:string,start:number,end:number):{styleStart:number;styleEnd:number}|null {
     const pattern=/\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)/g;
@@ -85,6 +86,58 @@ export function resolveInlineSelection(source:string,range:Range):InlineSourceSe
     return source.slice(start,end)===text?{start,end,text}:null;
 }
 
+function rangeWithinText(root:Element,start:number,end:number):Range|null {
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    const range=document.createRange();
+    let node:Node|null,offset=0,started=false,ended=false;
+    while((node=walker.nextNode())){
+        const length=node.textContent?.length||0;
+        if(!started&&start>=offset&&start<=offset+length){range.setStart(node,start-offset);started=true}
+        if(started&&end>=offset&&end<=offset+length){range.setEnd(node,end-offset);ended=true;break}
+        offset+=length;
+    }
+    return started&&ended?range:null;
+}
+
+export function rangeForInlineSelection(root:Element,source:string,selection:InlineSourceSelection,visibleText:string):Range|null {
+    if(!visibleText)return null;
+    if(selection.styleStart!==undefined){
+        const styled=root.querySelector(`[data-inline-style-start="${selection.styleStart}"]`);
+        if(styled){
+            const raw=source.slice(selection.styleStart,selection.styleEnd);
+            const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
+            if(match){
+                const labelStart=selection.styleStart+1;
+                if(match[1]===styled.textContent){
+                    const relativeStart=selection.start-labelStart;
+                    const range=rangeWithinText(styled,relativeStart,relativeStart+visibleText.length);
+                    if(range?.toString()===visibleText)return range;
+                }
+                if(selection.start===labelStart&&selection.end===labelStart+match[1].length&&styled.textContent===visibleText){
+                    const range=document.createRange();range.selectNodeContents(styled);return range;
+                }
+            }
+        }
+    }
+    const blocks=Array.from(root.querySelectorAll('[data-md-block]')).filter(block=>{
+        const start=Number(block.getAttribute('data-md-start')),end=Number(block.getAttribute('data-md-end'));
+        return start<=selection.start&&end>=selection.end;
+    });
+    const block=blocks.at(-1);
+    if(!block)return null;
+    const blockStart=Number(block.getAttribute('data-md-start'));
+    const ordinal=source.slice(blockStart,selection.start).split(visibleText).length-1;
+    const rendered=block.textContent||'';
+    let cursor=0,match=-1;
+    for(let index=0;index<=ordinal;index++){
+        match=rendered.indexOf(visibleText,cursor);
+        if(match<0)return null;
+        cursor=match+visibleText.length;
+    }
+    const range=rangeWithinText(block,match,match+visibleText.length);
+    return range?.toString()===visibleText?range:null;
+}
+
 export function parseInlineStyleUrl(url:string):InlineStyle|null {
     if(!url.startsWith('komod-style://'))return null;
     const style:InlineStyle={};
@@ -120,18 +173,22 @@ export function repairLegacyInlineStyles(source:string):string {
     return result;
 }
 
-export function updateInlineStyle(source:string,selection:InlineSourceSelection,change:InlineStyleChange):string|null {
+export function applyInlineStyleChange(source:string,selection:InlineSourceSelection,change:InlineStyleChange):InlineStyleResult|null {
     const {start,end,text}=selection;
     if(start<0||end>source.length||start>=end||source.slice(start,end)!==text)return null;
     const styleStart=selection.styleStart,styleEnd=selection.styleEnd;
+    const result=(content:string,nextStart:number):InlineStyleResult=>{
+        const nextEnd=nextStart+text.length;
+        return {content,selection:{start:nextStart,end:nextEnd,text,...(sourceStyleAt(content,nextStart,nextEnd)||{})}};
+    };
     if(change.kind==='bold'||change.kind==='italic'){
         const marker=change.kind==='bold'?'**':'*';
         const left=source.slice(0,start).match(/\*+$/)?.[0].length||0;
         const right=source.slice(end).match(/^\*+/)?.[0].length||0;
         const wrapped=change.kind==='bold'?left>=2&&right>=2:Math.min(left,right)%2===1;
         return wrapped
-            ?`${source.slice(0,start-marker.length)}${text}${source.slice(end+marker.length)}`
-            :`${source.slice(0,start)}${marker}${text}${marker}${source.slice(end)}`;
+            ?result(`${source.slice(0,start-marker.length)}${text}${source.slice(end+marker.length)}`,start-marker.length)
+            :result(`${source.slice(0,start)}${marker}${text}${marker}${source.slice(end)}`,start+marker.length);
     }
     let style:InlineStyle={};
     let labelStart=start,labelEnd=end;
@@ -150,6 +207,7 @@ export function updateInlineStyle(source:string,selection:InlineSourceSelection,
     if(change.kind==='underline')nextStyle.underline=!style.underline;
     else {
         const value=change.value;
+        if(!value&&!style[change.kind])return {content:source,selection};
         nextStyle[change.kind]=!value||style[change.kind]===value?undefined:value;
     }
     const wrap=(value:string,applied:InlineStyle)=>{
@@ -158,8 +216,13 @@ export function updateInlineStyle(source:string,selection:InlineSourceSelection,
     };
     if(styleStart!==undefined&&styleEnd!==undefined){
         const before=source.slice(labelStart,start),after=source.slice(end,labelEnd);
-        const replacement=`${wrap(before,style)}${wrap(text,nextStyle)}${wrap(after,style)}`;
-        return `${source.slice(0,styleStart)}${replacement}${source.slice(styleEnd)}`;
+        const prefix=wrap(before,style),selected=wrap(text,nextStyle);
+        const replacement=`${prefix}${selected}${wrap(after,style)}`;
+        return result(`${source.slice(0,styleStart)}${replacement}${source.slice(styleEnd)}`,styleStart+prefix.length+(inlineStyleUrl(nextStyle)?1:0));
     }
-    return `${source.slice(0,start)}${wrap(text,nextStyle)}${source.slice(end)}`;
+    return result(`${source.slice(0,start)}${wrap(text,nextStyle)}${source.slice(end)}`,start+(inlineStyleUrl(nextStyle)?1:0));
+}
+
+export function updateInlineStyle(source:string,selection:InlineSourceSelection,change:InlineStyleChange):string|null {
+    return applyInlineStyleChange(source,selection,change)?.content??null;
 }
