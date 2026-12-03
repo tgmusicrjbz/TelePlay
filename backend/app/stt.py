@@ -158,6 +158,20 @@ def extract_interaction_text(payload: dict) -> str:
     return "\n".join(texts).strip()
 
 
+def extract_candidate_text(payload: dict) -> str:
+    """Reject visibly truncated Gemini output instead of saving a partial transcript."""
+    candidates = payload.get("candidates") or []
+    candidate = candidates[0] if candidates else {}
+    finish_reason = str(candidate.get("finishReason") or candidate.get("finish_reason") or "").upper()
+    if finish_reason and finish_reason != "STOP":
+        raise RuntimeError(f"پاسخ رونویسی Gemini کامل نشد ({finish_reason}) و ممکن است ناقص باشد.")
+    parts = candidate.get("content", {}).get("parts", [])
+    text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text")).strip()
+    if not text:
+        raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.")
+    return text
+
+
 async def consume_stt_quota(db, user_id: int, duration: int, cost: int = 1) -> TTSUsage:
     """Validate and account for an accepted transcription request."""
     today = datetime.utcnow().date()
@@ -323,10 +337,7 @@ class GeminiSTTProvider:
             ]}],"generationConfig":{"temperature":0.1}}
             endpoint=f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?{urlencode({'key':key})}"
             result,_=self._json_request(Request(endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"},method="POST"),300)
-            parts=result.get("candidates",[{}])[0].get("content",{}).get("parts",[])
-            text="\n".join(str(part.get("text","")) for part in parts if part.get("text")).strip()
-            if not text: raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.")
-            return text
+            return extract_candidate_text(result)
         start = Request(
             f"https://generativelanguage.googleapis.com/upload/v1beta/files?{urlencode({'key': key})}",
             data=json.dumps({"file": {"display_name": path.name}}).encode(),
@@ -402,11 +413,7 @@ class GeminiSTTProvider:
             fallback_model = "gemini-3.8-flash" if selected_model == "gemini-3.5-transcribe" else selected_model
             endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{fallback_model}:generateContent?{urlencode({'key': key})}"
             result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"), 600)
-            parts = result.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-            text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text")).strip()
-            if not text:
-                raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.")
-            return text
+            return extract_candidate_text(result)
         finally:
             if 'file_name' in locals() and file_name:
                 try:
@@ -434,11 +441,7 @@ class GeminiSTTProvider:
             endpoint, data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST",
         ), 240)
-        parts = result.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-        text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text")).strip()
-        if not text:
-            raise RuntimeError("Gemini متن ویرایش‌شده‌ای برنگرداند.")
-        return text
+        return extract_candidate_text(result)
 
 
 @dataclass
@@ -729,6 +732,8 @@ class STTQueue:
                             async with self.request_semaphore:
                                 content = await provider.transcribe(segments[index], "audio/mpeg", segment_prompt)
                             content = normalize_transcript(content, keep_timestamps=prompt_requests_timestamps(job.prompt))
+                            if not content:
+                                raise RuntimeError(f"متن قطعهٔ {index + 1} از فایل خالی برگشت.")
                             return index, content
 
                         results = await asyncio.gather(*(transcribe_segment(index) for index in range(batch_start, batch_end)))

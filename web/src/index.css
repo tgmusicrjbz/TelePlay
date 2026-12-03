@@ -11,6 +11,7 @@
 .markdown-reader-surface--plum { background: #1d1124; }
 .markdown-reader-surface--sepia { background: #302219; }
 .markdown-article { border-color: rgb(51 65 85 / .45); background: #111620; color: #f1f5f9; }
+.markdown-article em { font-style: italic; font-synthesis: style; }
 .markdown-article--gray { border-color: #4a5260; background: #2c323d; color: #f1f5f9; }
 .markdown-article--cream { border-color: #cabd9f; background: #fff7e4; color: #342f28; box-shadow: 0 12px 35px rgb(70 52 30 / .15); }
 .markdown-article--white { border-color: #d8dee8; background: #fff; color: #182033; box-shadow: 0 12px 35px rgb(15 23 42 / .08); }
@@ -32,6 +33,7 @@
 .markdown-article--custom :is(h3,h4,h5,h6) { color: var(--md-h3) !important; }
 .markdown-article--custom strong { color: var(--md-bold) !important; }
 .markdown-article--custom em { color: var(--md-italic) !important; }
+.markdown-article--custom [data-inline-style-start] :is(em,strong) { color: inherit !important; }
 .markdown-article--custom a, .markdown-article--custom button[class*="underline"] { color: var(--md-link) !important; }
 .markdown-article--custom blockquote { color: var(--md-quote) !important; border-color: var(--md-quote) !important; }
 .markdown-article--custom .katex { color: var(--md-formula) !important; }

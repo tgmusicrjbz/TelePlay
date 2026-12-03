@@ -305,6 +305,29 @@ def _pcm_to_wav(data: bytes, sample_rate: int = 24000) -> bytes:
     return target.getvalue()
 
 
+def extract_candidate_audio(result: dict) -> bytes:
+    """Keep every audio part in a completed generateContent response."""
+    candidates = result.get("candidates") or []
+    candidate = candidates[0] if candidates else {}
+    finish_reason = str(candidate.get("finishReason") or candidate.get("finish_reason") or "").upper()
+    if finish_reason and finish_reason != "STOP":
+        raise RuntimeError(f"Gemini تولید صدا را کامل نکرد ({finish_reason}).")
+    audio_parts: list[bytes] = []
+    for part in candidate.get("content", {}).get("parts", []):
+        inline = part.get("inlineData") or part.get("inline_data")
+        if not isinstance(inline, dict) or not inline.get("data"):
+            continue
+        try:
+            raw = base64.b64decode(inline["data"], validate=True)
+            rate_match = re.search(r"rate=(\d+)", inline.get("mimeType") or inline.get("mime_type") or "")
+            audio_parts.append(_pcm_to_wav(raw, int(rate_match.group(1)) if rate_match else 24000))
+        except (ValueError, TypeError) as error:
+            raise RuntimeError("داده صوتی Gemini قابل خواندن نبود.") from error
+    if not audio_parts:
+        raise RuntimeError("پاسخ صوتی معتبری از Gemini دریافت نشد.")
+    return merge_wav(audio_parts) if len(audio_parts) > 1 else audio_parts[0]
+
+
 def extract_interaction_audio(result: dict) -> tuple[bytes, str]:
     """Extract audio from raw Interactions REST responses.
 
@@ -506,13 +529,7 @@ class GeminiTTSProvider:
             logger.info("Gemini TTS model rejected systemInstruction; retrying without it")
             fallback_payload = {name: value for name, value in payload.items() if name != "systemInstruction"}
             result = await asyncio.to_thread(self._request_sync, endpoint, fallback_payload)
-        try:
-            inline = result["candidates"][0]["content"]["parts"][0]["inlineData"]
-            raw = base64.b64decode(inline["data"])
-            rate_match = re.search(r"rate=(\d+)", inline.get("mimeType", ""))
-            return _pcm_to_wav(raw, int(rate_match.group(1)) if rate_match else 24000)
-        except (KeyError, IndexError, TypeError, ValueError) as error:
-            raise RuntimeError("پاسخ صوتی معتبری از Gemini دریافت نشد.") from error
+        return extract_candidate_audio(result)
 
     @staticmethod
     def _request_sync(endpoint: str, payload: dict) -> dict:

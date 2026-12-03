@@ -56,5 +56,21 @@ describe('inline text formatting',()=>{
         const updated=updateInlineStyle(source,{start,end,text:'سلام',...sourceStyleAt(source,start,end)},{kind:'italic'});
         const {container}=render(<MarkdownContent content={updated!}/>);
         expect(container.querySelector('[data-inline-style-start] em')).toHaveClass('italic');
+        const styled=container.querySelector('[data-inline-style-start]')!;
+        const range=document.createRange();range.selectNodeContents(styled);
+        const selection=resolveInlineSelection(updated!,range);
+        expect(selection?.text).toBe('*سلام*');
+        expect(updateInlineStyle(updated!,selection!,{kind:'highlight',value:'pink'})).toBe('[*سلام*](komod-style://highlight/pink)');
+    });
+
+    it('keeps highlight while adding a text color to the same selection',()=>{
+        const source='[سلام](komod-style://highlight/yellow)';
+        const start=source.indexOf('سلام'),end=start+'سلام'.length;
+        const next=updateInlineStyle(source,{start,end,text:'سلام',...sourceStyleAt(source,start,end)},{kind:'color',value:'blue'});
+        expect(next).toBe('[سلام](komod-style://highlight/yellow,color/blue)');
+        const {container}=render(<MarkdownContent content={next!}/>);
+        const styled=container.querySelector('[data-inline-style-start]') as HTMLElement;
+        expect(styled.style.backgroundColor).toBe('rgb(253, 230, 138)');
+        expect(styled.style.color).toBe('rgb(96, 165, 250)');
     });
 });

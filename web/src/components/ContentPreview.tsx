@@ -135,6 +135,8 @@ export default function ContentPreview() {
                 const description=file.description?.trim()||'';
                 return textAttachmentPosition==='start' ? `${attachment.trim()}\n\n${description}` : `${description}${attachment}`;
             }
+            const pending=file.id>0?localStorage.getItem(`komod-inline-pending:${file.user_id}:${file.id}`):null;
+            if(pending!==null)return repairLegacyInlineStyles(pending);
             try {
                 // Downloads already contain the complete text. Prefer that
                 // local copy even while online so opening a Markdown note is instant.
@@ -152,7 +154,7 @@ export default function ContentPreview() {
             }
         };
         loadText()
-            .then(text => { if (!cancelled && loadVersion === textLoadVersionRef.current) { const pending=!textFirst&&file.id>0?localStorage.getItem(`komod-inline-pending:${file.user_id}:${file.id}`):null;const visibleText=pending??text;const editableText=textFirst ? file.description?.trim()||'' : visibleText;setContent(visibleText);setDraft(editableText);setSavedDraft(editableText);if(pending!==null){let job=inlineSaveJobs.current.get(file.id);if(!job){job={userId:file.user_id,latest:null,saving:false,timer:null,retries:0,promise:null};inlineSaveJobs.current.set(file.id,job)}job.latest=pending;if(job.timer!==null)window.clearTimeout(job.timer);job.timer=window.setTimeout(()=>void inlineFlushRef.current(file.id),650);setInlineSaving(true)} } })
+            .then(text => { if (!cancelled && loadVersion === textLoadVersionRef.current) { const pending=!textFirst&&file.id>0?localStorage.getItem(`komod-inline-pending:${file.user_id}:${file.id}`):null;const visibleText=repairLegacyInlineStyles(pending??text);const editableText=textFirst ? file.description?.trim()||'' : visibleText;setContent(visibleText);setDraft(editableText);setSavedDraft(editableText);if(pending!==null){let job=inlineSaveJobs.current.get(file.id);if(!job){job={userId:file.user_id,latest:null,saving:false,timer:null,retries:0,promise:null};inlineSaveJobs.current.set(file.id,job)}job.latest=visibleText;if(job.timer!==null)window.clearTimeout(job.timer);job.timer=window.setTimeout(()=>void inlineFlushRef.current(file.id),650);setInlineSaving(true)} } })
             .catch((err) => { if (!cancelled && loadVersion === textLoadVersionRef.current) setError(err instanceof Error ? err.message : 'متن بارگذاری نشد.'); })
             .finally(() => { if (!cancelled && loadVersion === textLoadVersionRef.current) setLoading(false); });
         return () => { cancelled = true; };
@@ -356,7 +358,7 @@ export default function ContentPreview() {
                     failed=true;
                     job.retries++;
                     if(navigator.onLine&&job.retries<=2){retrying=true;job.timer=window.setTimeout(()=>void flushInlineSave(fileId),1500*2**job.retries)}
-                    else addToast('تغییر روی دستگاه نگه داشته شد، اما همگام‌سازی با سرور انجام نشد. بعد از اتصال دوباره تغییر بده یا متن را ذخیره کن.','error');
+                    else addToast('تغییر روی دستگاه محفوظ است. با برگشت اتصال، ذخیره روی سرور دوباره امتحان می‌شود.','error');
                     break;
                 }
             }

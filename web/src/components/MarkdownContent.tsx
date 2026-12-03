@@ -198,8 +198,8 @@ function MarkdownContent({ content, fontSize = 15, lineHeight = 2, theme = 'dark
                     table:({children})=><div className="my-5 max-w-full overflow-x-auto rounded-2xl border border-white/[.08] shadow-lg"><table className="w-full min-w-max border-collapse text-sm">{children}</table></div>,
                     thead:({children})=><thead className="bg-primary-500/12 text-primary-100">{children}</thead>,
                     tr:({children})=><tr className="border-t border-white/[.06] odd:bg-white/[.018]">{children}</tr>,
-                    th:({children})=><th className="min-w-32 border-l border-white/[.07] px-4 py-3 text-right font-bold last:border-l-0">{children}</th>,
-                    td:({children})=><td className="max-w-sm break-words border-l border-white/[.05] px-4 py-3 align-top last:border-l-0">{children}</td>,
+                    th:({node,children})=><th data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="min-w-32 border-l border-white/[.07] px-4 py-3 text-right font-bold last:border-l-0">{children}</th>,
+                    td:({node,children})=><td data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="max-w-sm break-words border-l border-white/[.05] px-4 py-3 align-top last:border-l-0">{children}</td>,
                     hr:()=> <div className="my-7 h-px bg-gradient-to-r from-transparent via-primary-400/45 to-transparent"/>,
                 }}
             >{normalizedContent}</ReactMarkdown>

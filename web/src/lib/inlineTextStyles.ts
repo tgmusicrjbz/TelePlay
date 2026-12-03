@@ -54,8 +54,13 @@ export function resolveInlineSelection(source:string,range:Range):InlineSourceSe
         const styleEnd=Number(startStyle.getAttribute('data-inline-style-end'));
         const raw=source.slice(styleStart,styleEnd);
         const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
-        if(!match||!parseInlineStyleUrl(match[2])||startStyle.textContent!==match[1])return null;
-        const start=styleStart+1+textBefore(startStyle,range.startContainer,range.startOffset).length;
+        if(!match||!parseInlineStyleUrl(match[2]))return null;
+        const before=textBefore(startStyle,range.startContainer,range.startOffset).length;
+        if(startStyle.textContent!==match[1]){
+            if(before!==0||text!==startStyle.textContent)return null;
+            return {start:styleStart+1,end:styleStart+1+match[1].length,text:match[1],styleStart,styleEnd};
+        }
+        const start=styleStart+1+before;
         const end=start+text.length;
         return source.slice(start,end)===text?{start,end,text,styleStart,styleEnd}:null;
     }

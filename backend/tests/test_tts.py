@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import Base, async_session, engine
 from app.models import AppSetting, TTSUsage, User
 from app.routers.tts import AI_MODEL_CATALOG_KEY, _clean_model_ids, load_model_catalog
-from app.tts import DIRECTOR_NOTES_SYSTEM_INSTRUCTION, GeminiRequestError, GeminiTTSProvider, TTSJob, TTSQueue, build_interaction_content, consume_tts_quota, extract_interaction_audio, merge_wav, merge_wav_files, normalize_director_notes, normalize_tts_settings, route_ai_model, speech_chunk_size, speech_parallelism, split_long_text
+from app.tts import DIRECTOR_NOTES_SYSTEM_INSTRUCTION, GeminiRequestError, GeminiTTSProvider, TTSJob, TTSQueue, build_interaction_content, consume_tts_quota, extract_candidate_audio, extract_interaction_audio, merge_wav, merge_wav_files, normalize_director_notes, normalize_tts_settings, route_ai_model, speech_chunk_size, speech_parallelism, split_long_text
 
 
 def wav_with_frames(frames: bytes, rate: int = 24000) -> bytes:
@@ -51,6 +51,18 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         with wave.open(io.BytesIO(merged), "rb") as result:
             self.assertEqual(result.getframerate(), 24000)
             self.assertEqual(result.readframes(result.getnframes()), first + second)
+
+    def test_all_gemini_audio_parts_are_kept_and_truncation_is_rejected(self):
+        parts = [b"\x01\x00" * 4, b"\x02\x00" * 3]
+        response = {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+            {"inlineData": {"data": base64.b64encode(part).decode("ascii"), "mimeType": "audio/L16;rate=24000"}}
+            for part in parts
+        ]}}]}
+        with wave.open(io.BytesIO(extract_candidate_audio(response)), "rb") as output:
+            self.assertEqual(output.readframes(output.getnframes()), b"".join(parts))
+        response["candidates"][0]["finishReason"] = "MAX_TOKENS"
+        with self.assertRaisesRegex(RuntimeError, "کامل نکرد"):
+            extract_candidate_audio(response)
 
     def test_wav_files_are_streamed_to_disk_in_order(self):
         first = b"\x01\x00" * 10
