@@ -1,17 +1,26 @@
 import React from 'react';
 import { recoverApplication } from '../lib/appRecovery';
 
-type State = { failed: boolean; errorId: string };
+type State = { failed: boolean; errorId: string; recovering: 'retry'|'reset'|null };
 
 export default class AppErrorBoundary extends React.Component<React.PropsWithChildren, State> {
-    state: State = { failed: false, errorId: '' };
+    state: State = { failed: false, errorId: '', recovering: null };
 
     static getDerivedStateFromError(): State {
-        return { failed: true, errorId: `UI-${Date.now().toString(36).toUpperCase()}` };
+        return { failed: true, errorId: `UI-${Date.now().toString(36).toUpperCase()}`, recovering: null };
     }
 
     componentDidCatch(error: unknown, info: React.ErrorInfo) {
         console.error('[Komod] UI recovery boundary', error);
+        // If a fresh-shell recovery has already landed on the same render
+        // crash, the remaining cause is usually incompatible UI state from an
+        // older release. Perform one bounded deep recovery automatically. The
+        // marker in the URL prevents a reload loop if the actual build is bad.
+        const params=new URLSearchParams(window.location.search);
+        if(params.has('recover')&&!params.has('recover_reset')){
+            this.setState({recovering:'reset'});
+            window.setTimeout(()=>void recoverApplication('/',{resetUiState:true}),80);
+        }
         const token=localStorage.getItem('access_token');
         if(!token)return;
         const value=error instanceof Error?error:new Error(String(error));
@@ -23,8 +32,10 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
         }).then(async response=>{if(!response.ok)return;const data=await response.json();if(data.error_id&&data.error_id!==this.state.errorId)this.setState({errorId:data.error_id})}).catch(()=>undefined);
     }
 
-    private recover(path?: string) {
-        void recoverApplication(path);
+    private recover(path?: string, resetUiState = false) {
+        if (this.state.recovering) return;
+        this.setState({ recovering: resetUiState ? 'reset' : 'retry' });
+        void recoverApplication(path, { resetUiState }).catch(() => this.setState({ recovering: null }));
     }
 
     render() {
@@ -37,10 +48,11 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
                     <h1 className="text-lg font-bold">{offline ? 'این بخش آفلاین آماده نشد' : 'این بخش درست باز نشد'}</h1>
                     <p className="mt-2 text-sm leading-7 text-dark-300">{offline ? 'اطلاعات ذخیره‌شده روی دستگاه سالمه. یک‌بار برنامه رو دوباره باز کن.' : 'برنامه رو دوباره باز کن؛ اطلاعاتت حذف نمی‌شه.'}</p>
                     <code dir="ltr" className="mt-3 inline-block rounded-lg bg-black/20 px-2 py-1 text-[11px] text-dark-400">{this.state.errorId}</code>
-                    <div className="mt-5 grid grid-cols-2 gap-2">
-                        <button className="rounded-2xl bg-primary-500 px-4 py-3 text-sm font-semibold text-white" onClick={() => this.recover()}>تلاش دوباره</button>
-                        <button className="rounded-2xl bg-white/[.07] px-4 py-3 text-sm font-semibold" onClick={() => this.recover('/')}>بازگردانی کمد</button>
+                    <div className="mt-5 grid grid-cols-2 gap-2" aria-busy={Boolean(this.state.recovering)}>
+                        <button disabled={Boolean(this.state.recovering)} className="rounded-2xl bg-primary-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => this.recover()}>{this.state.recovering==='retry' ? 'در حال تلاش…' : 'تلاش دوباره'}</button>
+                        <button disabled={Boolean(this.state.recovering)} className="rounded-2xl bg-white/[.07] px-4 py-3 text-sm font-semibold disabled:opacity-60" onClick={() => this.recover('/', true)}>{this.state.recovering==='reset' ? 'در حال بازگردانی…' : 'بازگردانی کمد'}</button>
                     </div>
+                    <p className="mt-3 text-[11px] leading-5 text-dark-500">بازگردانی، ورود و فایل‌های آفلاین را نگه می‌دارد و فقط وضعیت ناسازگار رابط را نوسازی می‌کند.</p>
                 </section>
             </main>
         );

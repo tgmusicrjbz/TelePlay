@@ -42,7 +42,13 @@ function playerStorageKey() {
 function restorableMedia(file: unknown): file is TelegramFile {
     if (!file || typeof file !== 'object') return false;
     const item = file as TelegramFile;
-    return Number.isFinite(item.id) && ['audio', 'video'].includes(item.file_type) && !String(item.stream_url || '').startsWith('blob:');
+    return Number.isFinite(item.id)
+        && ['audio', 'video'].includes(item.file_type)
+        && typeof item.file_name === 'string'
+        && item.file_name.trim().length > 0
+        && typeof item.stream_url === 'string'
+        && item.stream_url.length > 0
+        && !item.stream_url.startsWith('blob:');
 }
 
 function loadPlayerState(): SavedPlayerState {

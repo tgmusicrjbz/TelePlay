@@ -4,12 +4,16 @@ const palette = ['#a855f7','#0ea5e9','#14b8a6','#22c55e','#eab308','#f97316','#e
 type CachedTagSettings = { tags:Array<{name:string;color:string;category?:string}>; show_file_tags:boolean; display_limit:number };
 
 function readSettings(): CachedTagSettings {
-    try { return JSON.parse(localStorage.getItem('komod-tag-settings') || '{"tags":[],"show_file_tags":false,"display_limit":2}'); }
+    try {
+        const value=JSON.parse(localStorage.getItem('komod-tag-settings') || '{}') as Partial<CachedTagSettings>;
+        const tags=Array.isArray(value?.tags)?value.tags.filter(item=>item&&typeof item.name==='string'&&typeof item.color==='string'):[];
+        return {tags,show_file_tags:value?.show_file_tags===true,display_limit:Number.isFinite(Number(value?.display_limit))?Math.max(1,Number(value.display_limit)):2};
+    }
     catch { return {tags:[],show_file_tags:false,display_limit:2}; }
 }
 
 function readStoredColors(): Record<string,string> {
-    try { return JSON.parse(localStorage.getItem('komod-tag-colors') || '{}'); } catch { return {}; }
+    try { const value=JSON.parse(localStorage.getItem('komod-tag-colors') || '{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}; } catch { return {}; }
 }
 
 let cachedSettings=readSettings();
