@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 .markdown-reader-surface { background: #05070b; }
+@media (pointer: coarse), (max-width: 640px) {
+  .komod-custom-selection, .komod-custom-selection textarea {
+    -webkit-touch-callout: none;
+  }
+}
 .markdown-reader-surface--gray { background: #242933; }
 .markdown-reader-surface--cream { background: #efe4ca; }
 .markdown-reader-surface--white { background: #fff; }

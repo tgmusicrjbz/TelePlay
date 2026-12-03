@@ -24,7 +24,7 @@ export const textColors = [
 
 export type InlineStyle = {highlight?:string;color?:string;underline?:boolean};
 export type InlineSourceSelection = {start:number;end:number;text:string;styleStart?:number;styleEnd?:number};
-export type InlineStyleChange = {kind:'highlight'|'color'|'underline'|'bold'|'italic';value?:string};
+export type InlineStyleChange = {kind:'highlight'|'color'|'underline'|'bold'|'italic'|'strike'|'code'|'equation';value?:string};
 export type InlineStyleResult = {content:string;selection:InlineSourceSelection};
 
 export function sourceStyleAt(source:string,start:number,end:number):{styleStart:number;styleEnd:number}|null {
@@ -181,11 +181,12 @@ export function applyInlineStyleChange(source:string,selection:InlineSourceSelec
         const nextEnd=nextStart+text.length;
         return {content,selection:{start:nextStart,end:nextEnd,text,...(sourceStyleAt(content,nextStart,nextEnd)||{})}};
     };
-    if(change.kind==='bold'||change.kind==='italic'){
-        const marker=change.kind==='bold'?'**':'*';
+    if(['bold','italic','strike','code','equation'].includes(change.kind)){
+        const marker=change.kind==='bold'?'**':change.kind==='italic'?'*':change.kind==='strike'?'~~':change.kind==='code'?'`':'$';
+        if((change.kind==='code'&&text.includes('`'))||(change.kind==='equation'&&text.includes('$')))return null;
         const left=source.slice(0,start).match(/\*+$/)?.[0].length||0;
         const right=source.slice(end).match(/^\*+/)?.[0].length||0;
-        const wrapped=change.kind==='bold'?left>=2&&right>=2:Math.min(left,right)%2===1;
+        const wrapped=change.kind==='bold'?left>=2&&right>=2:change.kind==='italic'?Math.min(left,right)%2===1:source.slice(start-marker.length,start)===marker&&source.slice(end,end+marker.length)===marker;
         return wrapped
             ?result(`${source.slice(0,start-marker.length)}${text}${source.slice(end+marker.length)}`,start-marker.length)
             :result(`${source.slice(0,start)}${marker}${text}${marker}${source.slice(end)}`,start+marker.length);
@@ -205,11 +206,11 @@ export function applyInlineStyleChange(source:string,selection:InlineSourceSelec
     }
     const nextStyle={...style};
     if(change.kind==='underline')nextStyle.underline=!style.underline;
-    else {
+    else if(change.kind==='highlight'||change.kind==='color'){
         const value=change.value;
         if(!value&&!style[change.kind])return {content:source,selection};
         nextStyle[change.kind]=!value||style[change.kind]===value?undefined:value;
-    }
+    }else return null;
     const wrap=(value:string,applied:InlineStyle)=>{
         const url=inlineStyleUrl(applied);
         return value&&url?`[${value}](${url})`:value;
@@ -221,6 +222,26 @@ export function applyInlineStyleChange(source:string,selection:InlineSourceSelec
         return result(`${source.slice(0,styleStart)}${replacement}${source.slice(styleEnd)}`,styleStart+prefix.length+(inlineStyleUrl(nextStyle)?1:0));
     }
     return result(`${source.slice(0,start)}${wrap(text,nextStyle)}${source.slice(end)}`,start+(inlineStyleUrl(nextStyle)?1:0));
+}
+
+export function removeInlineSelection(source:string,selection:InlineSourceSelection):string|null {
+    const {start,end,text,styleStart,styleEnd}=selection;
+    if(start<0||end>source.length||start>=end||source.slice(start,end)!==text)return null;
+    if(styleStart!==undefined&&styleEnd!==undefined){
+        const raw=source.slice(styleStart,styleEnd);
+        const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
+        if(!match||!parseInlineStyleUrl(match[2]))return null;
+        const labelStart=styleStart+1;
+        if(start<labelStart||end>labelStart+match[1].length)return null;
+        const remaining=match[1].slice(0,start-labelStart)+match[1].slice(end-labelStart);
+        return source.slice(0,styleStart)+(remaining?`[${remaining}](${match[2]})`:'')+source.slice(styleEnd);
+    }
+    for(const marker of ['**','~~','*','`','$']){
+        if(source.slice(start-marker.length,start)===marker&&source.slice(end,end+marker.length)===marker){
+            return source.slice(0,start-marker.length)+source.slice(end+marker.length);
+        }
+    }
+    return source.slice(0,start)+source.slice(end);
 }
 
 export function updateInlineStyle(source:string,selection:InlineSourceSelection,change:InlineStyleChange):string|null {

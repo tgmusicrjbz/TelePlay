@@ -1,7 +1,7 @@
 import {render} from '@testing-library/react';
 import {describe,expect,it} from 'vitest';
 import MarkdownContent from '../components/MarkdownContent';
-import {applyInlineStyleChange,rangeForInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,updateInlineStyle} from './inlineTextStyles';
+import {applyInlineStyleChange,rangeForInlineSelection,removeInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,updateInlineStyle} from './inlineTextStyles';
 
 describe('inline text formatting',()=>{
     it('replaces an existing highlight instead of nesting Markdown links',()=>{
@@ -107,5 +107,40 @@ describe('inline text formatting',()=>{
         const restored=rangeForInlineSelection(container,changed.content,changed.selection,'دنیا');
         expect(restored?.toString()).toBe('دنیا');
         expect(resolveInlineSelection(changed.content,restored!)?.start).toBe(changed.selection.start);
+    });
+
+    it('toggles strike, code and equation markup around the same selection',()=>{
+        const selected={start:0,end:3,text:'x+y'};
+        for(const [kind,expected,selector] of [
+            ['strike','~~x+y~~','del'],
+            ['code','`x+y`','code'],
+            ['equation','$x+y$','.katex'],
+        ] as const){
+            const changed=applyInlineStyleChange('x+y',selected,{kind})!;
+            expect(changed.content).toBe(expected);
+            expect(applyInlineStyleChange(changed.content,changed.selection,{kind})?.content).toBe('x+y');
+            const {container,unmount}=render(<MarkdownContent content={changed.content}/>);
+            expect(container.querySelector(selector)).not.toBeNull();
+            unmount();
+        }
+    });
+
+    it('cuts text from a highlighted span without leaving broken Markdown',()=>{
+        const source='[سلام دنیا](komod-style://highlight/yellow)';
+        const start=source.indexOf('دنیا');
+        const selected={start,end:start+4,text:'دنیا',...sourceStyleAt(source,start,start+4)};
+        expect(removeInlineSelection(source,selected)).toBe('[سلام ](komod-style://highlight/yellow)');
+        expect(removeInlineSelection('`code`',{start:1,end:5,text:'code'})).toBe('');
+    });
+
+    it('can mark previously highlighted text as code or an equation',()=>{
+        const source='[x+y](komod-style://highlight/yellow)';
+        const selected={start:1,end:4,text:'x+y',...sourceStyleAt(source,1,4)};
+        for(const [kind,selector] of [['code','code'],['equation','.katex']] as const){
+            const changed=applyInlineStyleChange(source,selected,{kind})!;
+            const {container,unmount}=render(<MarkdownContent content={changed.content}/>);
+            expect(container.querySelector(`[data-inline-style-start] ${selector}`)).not.toBeNull();
+            unmount();
+        }
     });
 });

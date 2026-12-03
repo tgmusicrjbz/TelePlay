@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, BookOpen, Braces, Check, ChevronLeft, ChevronRight, Code2, Copy, Download, Eraser, ExternalLink, Eye, EyeOff, FileBox, FileText, Heading1, Image as ImageIcon, Italic, Link, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, Minus, Moon, MoreHorizontal, MoveHorizontal, PanelBottomClose, Pencil, Plus, Quote, Redo2, RemoveFormatting, Settings2, Smartphone, Sigma, Sparkles, Strikethrough, Sun, Table2, Underline, Undo2, Wand2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, BookOpen, Braces, Check, ChevronLeft, ChevronRight, Code2, Copy, Download, Eraser, ExternalLink, Eye, EyeOff, FileBox, FileText, Heading1, Image as ImageIcon, Italic, Link, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, Minus, Moon, MoreHorizontal, MoveHorizontal, PanelBottomClose, Pencil, Plus, Quote, Redo2, RemoveFormatting, ScanText, Scissors, Settings2, Smartphone, Sigma, Sparkles, Strikethrough, Sun, Table2, Underline, Undo2, Wand2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { api, canPreviewText, useFiles, useRefineSTTText, useUpdateFile, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { cacheTextFile, getOfflineText, updateOfflineTextDraft } from '../lib/offline';
@@ -11,7 +11,7 @@ import ZoomableImage from './ZoomableImage';
 import { getMarkdownReaderLayout, getMarkdownSettings, getMarkdownThemeOptions, markdownFonts, MarkdownSettings, saveMarkdownReaderLayout } from '../lib/markdownSettings';
 import { downloadFileToDevice } from '../lib/deviceDownload';
 import {readShortcuts,shortcutAction,shortcutFromEvent} from '../lib/keyboardShortcuts';
-import {applyInlineStyleChange,highlightColors,InlineSourceSelection,InlineStyleChange,rangeForInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,textColors,updateInlineStyle} from '../lib/inlineTextStyles';
+import {applyInlineStyleChange,highlightColors,InlineSourceSelection,InlineStyleChange,rangeForInlineSelection,removeInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,textColors,updateInlineStyle} from '../lib/inlineTextStyles';
 
 const readerFonts=markdownFonts;
 
@@ -27,10 +27,11 @@ export default function ContentPreview() {
     const [draft, setDraft] = useState('');
     const [savedDraft, setSavedDraft] = useState('');
     const [saving, setSaving] = useState(false);
-    const [inlineSelection,setInlineSelection]=useState<(InlineSourceSelection&{top:number;left:number;visibleText:string})|null>(null);
+    const [inlineSelection,setInlineSelection]=useState<(InlineSourceSelection&{top:number;left:number;visibleText:string;all?:boolean})|null>(null);
     const [inlineMenu,setInlineMenu]=useState<'format'|'color'>('format');
     const [inlineSaving,setInlineSaving]=useState(false);
     const inlineContentRef=useRef('');
+    const backdropPointerStartedRef=useRef(false);
     const inlineRestoreRef=useRef<{content:string;selection:InlineSourceSelection;visibleText:string}|null>(null);
     const captureInlineSelectionRef=useRef<()=>void>(()=>undefined);
     const inlineSaveJobs=useRef(new Map<number,{userId:number;latest:string|null;saving:boolean;timer:number|null;retries:number;promise:Promise<void>|null}>());
@@ -81,6 +82,7 @@ export default function ContentPreview() {
     const textFirst = Boolean(file?.prefer_text_view);
     const textReader = Boolean(file && (canPreviewText(file) || textFirst));
     const show = !!file && (textFirst || (file.file_type !== 'audio' && file.file_type !== 'video'));
+    const isTouchSelection=window.matchMedia('(pointer: coarse)').matches||window.innerWidth<640;
     const {data:imageLibrary}=useFiles(undefined,'image','',1,'created:desc');
     const imageItems=imageLibrary?.files||[];
     const imageIndex=file?.file_type==='image'?imageItems.findIndex(item=>item.id===file.id):-1;
@@ -344,6 +346,34 @@ export default function ContentPreview() {
         const top=Math.max(12,Math.min(window.innerHeight-110,(clientY??rect.top+55)-72));
         setEditorSelection({left,top});setEditorMenu('format');
     };
+    const writeSelectedText=async(value:string)=>{
+        try{
+            if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
+            else throw new Error('Clipboard API unavailable');
+            addToast('متن کپی شد.');return true;
+        }catch{
+            const helper=document.createElement('textarea');
+            helper.value=value;helper.style.cssText='position:fixed;opacity:0;pointer-events:none;top:0;left:0';
+            document.body.appendChild(helper);helper.select();
+            let copied=false;try{copied=document.execCommand('copy')}catch{/* Clipboard access can be blocked by the WebView. */}helper.remove();
+            if(editing){const editor=editorRef.current;editor?.focus({preventScroll:true})}
+            else if(inlineSelection&&previewRef.current){
+                const range=rangeForInlineSelection(previewRef.current,inlineContentRef.current,inlineSelection,inlineSelection.visibleText);
+                const selection=window.getSelection();if(range&&selection){selection.removeAllRanges();selection.addRange(range)}
+            }
+            if(copied){addToast('متن کپی شد.');return true}
+            addToast('دسترسی به کلیپ‌بورد فراهم نیست.','error');return false;
+        }
+    };
+    const copyEditorSelection=()=>{const editor=editorRef.current;if(editor&&editor.selectionStart<editor.selectionEnd)void writeSelectedText(draft.slice(editor.selectionStart,editor.selectionEnd))};
+    const cutEditorSelection=async()=>{
+        const editor=editorRef.current;if(!editor||editor.selectionStart>=editor.selectionEnd)return;
+        const start=editor.selectionStart,end=editor.selectionEnd;
+        if(!await writeSelectedText(draft.slice(start,end)))return;
+        setDraft(current=>current===draft?current.slice(0,start)+current.slice(end):current);setEditorSelection(null);
+        requestAnimationFrame(()=>{editor.focus();editor.setSelectionRange(start,start)});
+    };
+    const selectAllEditor=()=>{const editor=editorRef.current;if(!editor)return;editor.focus();editor.select();captureEditorSelection()};
     const pasteEditorImage=(event:React.ClipboardEvent<HTMLTextAreaElement>)=>{
         const image=Array.from(event.clipboardData.files).find(item=>item.type.startsWith('image/'))
             ??Array.from(event.clipboardData.items).find(item=>item.type.startsWith('image/'))?.getAsFile();
@@ -358,7 +388,7 @@ export default function ContentPreview() {
             const match=/^\[([^\]\n]*)\]\((komod-style:\/\/[^)]+)\)$/.exec(raw);
             if(match){const before=draft.slice(styled.styleStart+1,start),after=draft.slice(end,styled.styleStart+1+match[1].length);const wrap=(value:string)=>value?`[${value}](${match[2]})`:'';setDraft(`${draft.slice(0,styled.styleStart)}${wrap(before)}${selected}${wrap(after)}${draft.slice(styled.styleEnd)}`);setEditorSelection(null);return}
         }
-        const wrappers:[string,string][]=[['**','**'],['*','*'],['~~','~~'],['`','`']];
+        const wrappers:[string,string][]=[['**','**'],['*','*'],['~~','~~'],['`','`'],['$','$']];
         for(const [before,after] of wrappers){if(draft.slice(start-before.length,start)===before&&draft.slice(end,end+after.length)===after){setDraft(`${draft.slice(0,start-before.length)}${selected}${draft.slice(end+after.length)}`);setEditorSelection(null);return}}
     };
     const flushInlineSave=(fileId:number):Promise<void>=>{
@@ -409,6 +439,7 @@ export default function ContentPreview() {
     };
     const applyInlineStyle=(change:InlineStyleChange)=>{
         if(!inlineSelection)return;
+        if(inlineSelection.all){addToast('برای قالب‌بندی کل یادداشت از حالت ویرایش استفاده کن.','info');return}
         const current=inlineContentRef.current;
         const result=applyInlineStyleChange(current,inlineSelection,change);
         if(result===null){addToast('این بخش قالب‌بندی پیچیده‌ای دارد؛ برای تغییر دقیق‌تر از حالت ویرایش استفاده کن.','info');return}
@@ -421,6 +452,25 @@ export default function ContentPreview() {
     };
     const undoInline=()=>{const previous=inlineUndo.current.pop();if(previous===undefined)return;inlineRedo.current.push(inlineContentRef.current);setInlineSelection(null);persistInline(previous)};
     const redoInline=()=>{const next=inlineRedo.current.pop();if(next===undefined)return;inlineUndo.current.push(inlineContentRef.current);setInlineSelection(null);persistInline(next)};
+    const copyInlineSelection=()=>{if(inlineSelection)void writeSelectedText(inlineSelection.visibleText)};
+    const cutInlineSelection=async()=>{
+        if(!inlineSelection||!await writeSelectedText(inlineSelection.visibleText))return;
+        const current=inlineContentRef.current;
+        const next=inlineSelection.all?'\n':removeInlineSelection(current,inlineSelection);
+        if(next===null){addToast('برای برش این انتخاب از حالت ویرایش استفاده کن.','info');return}
+        if(next===current)return;
+        inlineUndo.current.push(current);inlineRedo.current=[];
+        window.getSelection()?.removeAllRanges();setInlineSelection(null);persistInline(next);
+    };
+    const selectAllInline=()=>{
+        const article=previewRef.current?.querySelector('.markdown-article');
+        if(!article||!inlineContentRef.current)return;
+        const range=document.createRange();range.selectNodeContents(article);
+        const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);
+        const rect=article.getBoundingClientRect();
+        setInlineMenu('format');
+        setInlineSelection({start:0,end:inlineContentRef.current.length,text:inlineContentRef.current,visibleText:range.toString(),all:true,top:Math.max(12,rect.top+8),left:window.innerWidth<340?window.innerWidth/2:Math.min(window.innerWidth-165,Math.max(165,rect.left+rect.width/2))});
+    };
     const captureInlineSelection=()=>{
         if(editing||!textReader||textFirst||loading)return;
         const selection=window.getSelection();
@@ -434,7 +484,7 @@ export default function ContentPreview() {
         if(inlineSelection&&source.start===inlineSelection.start&&source.end===inlineSelection.end&&source.text===inlineSelection.text)return;
         const rect=range.getBoundingClientRect();
         setInlineMenu('format');
-        setInlineSelection({...source,visibleText:selection.toString(),top:Math.max(12,rect.top-62),left:window.innerWidth<340?window.innerWidth/2:Math.min(window.innerWidth-165,Math.max(165,rect.left+rect.width/2))});
+        setInlineSelection({...source,visibleText:selection.toString(),top:Math.max(12,rect.top-112),left:window.innerWidth<340?window.innerWidth/2:Math.min(window.innerWidth-165,Math.max(165,rect.left+rect.width/2))});
     };
     captureInlineSelectionRef.current=captureInlineSelection;
     shortcutHandler.current=(event:KeyboardEvent)=>{
@@ -462,7 +512,7 @@ export default function ContentPreview() {
     if(isContentPreviewMinimized)return <div data-minimized-reader-badge dir="rtl" className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 z-[235] flex h-14 w-[8.5rem] items-center rounded-full border border-white/10 bg-dark-900/95 p-1 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3"><button onClick={restoreMinimizedReader} className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-full text-right transition hover:bg-white/[.05]" title="بازکردن متن"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-blue-500/15 text-blue-300"><FileText className="h-5 w-5"/></span><strong dir="auto" className="min-w-0 flex-1 truncate text-start text-[11px]">{file.file_name}</strong><Maximize2 className="ml-1 h-4 w-4 shrink-0 text-dark-300"/></button><button className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg transition hover:text-red-300" title="بستن متن" aria-label="بستن متن" onClick={()=>setContentPreviewFile(null)}><X className="h-3 w-3"/></button></div>;
 
     return (
-        <div className={`fixed inset-0 z-[220] flex items-center justify-center bg-black/85 backdrop-blur-md ${readerFullscreen ? 'p-0' : 'p-3 sm:p-8'}`} onClick={() => setContentPreviewFile(null)}>
+        <div className={`fixed inset-0 z-[220] flex items-center justify-center bg-black/85 backdrop-blur-md ${readerFullscreen ? 'p-0' : 'p-3 sm:p-8'}`} onPointerDown={event=>{backdropPointerStartedRef.current=event.target===event.currentTarget}} onClick={event=>{const startedOnBackdrop=backdropPointerStartedRef.current;backdropPointerStartedRef.current=false;if(startedOnBackdrop&&event.target===event.currentTarget&&!window.getSelection()?.toString().trim())setContentPreviewFile(null)}}>
             <section ref={previewRef} className={`relative flex w-full flex-col overflow-hidden border border-white/10 bg-dark-900 shadow-2xl ${readerFullscreen ? 'h-dvh max-h-none max-w-none rounded-none border-0' : 'max-h-full max-w-5xl rounded-2xl'}`} onClick={(event) => event.stopPropagation()}>
                 {!readerChromeHidden&&(textReader?(readerHeaderVisible||readerActionsVisible?<header dir="rtl" className="relative shrink-0 border-b border-white/10 px-2 py-2 sm:px-4">
                     {readerHeaderVisible&&<div className="flex min-h-10 items-center gap-2">
@@ -514,8 +564,8 @@ export default function ContentPreview() {
                             </div>
                         </div>}
                         {editing&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-dark-900 px-4 py-2"><button className="btn-icon h-9 w-9" disabled={uploadAttachment.isPending} title="افزودن تصویر یا فایل" aria-label="افزودن تصویر یا فایل" onClick={()=>attachmentInput.current?.click()}><ImageIcon className="h-4 w-4"/></button><button className="btn-secondary min-h-9 text-xs" onClick={()=>setEditorPreview(value=>!value)}>{editorPreview?'بستن پیش‌نمایش':'پیش‌نمایش خواندن'}</button><button className="btn-icon h-8 w-8" title="هایلایت زرد" onClick={()=>applyEditorStyle({kind:'highlight',value:'yellow'})}><span className="rounded bg-yellow-300/70 px-1 text-slate-950">A</span></button><button className="btn-icon h-8 w-8" title="رنگ متن بنفش" onClick={()=>applyEditorStyle({kind:'color',value:'purple'})}><span className="text-purple-300">A</span></button></div>}
-                        <div onPointerUp={()=>window.setTimeout(()=>captureInlineSelectionRef.current(),0)} onKeyUp={captureInlineSelection} className={`markdown-reader-surface markdown-reader-surface--${readerTone} min-h-0 flex-1 overflow-auto p-4 transition-colors sm:p-8 ${readerChromeHidden?'pt-12 sm:pt-12':''} ${editing&&editorPreview?'sm:grid sm:grid-cols-2 sm:items-start sm:gap-4':''}`}>
-                            {loading ? <p className="text-dark-400">در حال بارگذاری متن…</p> : error ? <p className="text-red-400">{error}</p> : editing ? <div className={`mx-auto ${readerWide?'max-w-none':'max-w-5xl'}`}><div className="markdown-editor-toolbar mb-2 grid grid-cols-6 gap-1 rounded-2xl border p-1.5 sm:flex sm:flex-wrap"><EditorTool title="سرتیتر" onClick={()=>insertMarkdown('# ','','عنوان',true)}><Heading1/></EditorTool><EditorTool title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold/></EditorTool><EditorTool title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic/></EditorTool><EditorTool title="زیرخط" onClick={()=>insertMarkdown('<u>','</u>')}><Underline/></EditorTool><EditorTool title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough/></EditorTool><EditorTool title="کد کوتاه" onClick={()=>insertMarkdown('`','`','code')}><Code2/></EditorTool><EditorTool title="کدبلاک" onClick={()=>insertMarkdown('```\n','\n```','code',true)}><Code2/></EditorTool><EditorTool title="فرمول ریاضی" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma/></EditorTool><EditorTool title="متغیر" onClick={()=>insertMarkdown('{{','}}','نام_متغیر')}><Braces/></EditorTool><EditorTool title="لینک وب" onClick={()=>insertMarkdown('[','](https://)','عنوان لینک')}><Link/></EditorTool><EditorTool title="لینک به فایل کمد" onClick={()=>setShowInternalLinkPicker(true)}><Link2/></EditorTool><EditorTool title="تصویر" onClick={()=>insertMarkdown('![','](https://)','توضیح تصویر')}><ImageIcon/></EditorTool><EditorTool title="نقل‌قول" onClick={()=>insertMarkdown('> ','','متن نقل‌قول',true)}><Quote/></EditorTool><EditorTool title="فهرست" onClick={()=>insertMarkdown('- ','','مورد',true)}><List/></EditorTool><EditorTool title="فهرست شماره‌ای" onClick={()=>insertMarkdown('1. ','','مورد',true)}><ListOrdered/></EditorTool><EditorTool title="چک‌لیست" onClick={()=>insertMarkdown('- [ ] ','','کار',true)}><ListChecks/></EditorTool><EditorTool title="خط جداکننده" onClick={()=>insertTemplate('---\n')}><Minus/></EditorTool><EditorTool title="جدول" onClick={()=>insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n')}><Table2/></EditorTool></div><div className="sm:hidden"><EmbeddedImageStrip content={draft}/></div><textarea ref={editorRef} dir="auto" value={draft} onChange={event => setDraft(event.target.value)} onPaste={pasteEditorImage} onMouseUp={event=>captureEditorSelection(event.clientX,event.clientY)} onKeyUp={()=>captureEditorSelection()} onSelect={()=>captureEditorSelection()} onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='b'){event.preventDefault();insertMarkdown('**','**')}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='i'){event.preventDefault();insertMarkdown('*','*')}}} className={`markdown-editor markdown-font--${readerFont} min-h-[65vh] w-full resize-y rounded-2xl border p-4 caret-primary-300 outline-none selection:bg-primary-500/30 focus:border-primary-400`} style={{ fontSize: readerFontSize, lineHeight: readerLineHeight }}/><div className="mt-3 flex justify-end gap-2"><button className="btn-secondary" onClick={() => { setDraft(savedDraft); setEditing(false); }}>لغو</button><button disabled={saving||draft===savedDraft} className={`flex items-center gap-2 ${draft===savedDraft?'btn-secondary cursor-default text-dark-500':'btn-primary'} disabled:opacity-60`} onClick={() => void saveText()}><Check className="h-4 w-4"/> {saving ? 'در حال ذخیره…' : draft===savedDraft ? 'بدون تغییر' : 'ذخیره متن'}</button></div></div> : <MarkdownContent content={content} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection} />}
+                        <div onPointerUp={()=>window.setTimeout(()=>captureInlineSelectionRef.current(),0)} onKeyUp={captureInlineSelection} onContextMenu={event=>{if(isTouchSelection)event.preventDefault()}} className={`markdown-reader-surface markdown-reader-surface--${readerTone} komod-custom-selection min-h-0 flex-1 overflow-auto p-4 transition-colors sm:p-8 ${readerChromeHidden?'pt-12 sm:pt-12':''} ${editing&&editorPreview?'sm:grid sm:grid-cols-2 sm:items-start sm:gap-4':''}`}>
+                            {loading ? <p className="text-dark-400">در حال بارگذاری متن…</p> : error ? <p className="text-red-400">{error}</p> : editing ? <div className={`mx-auto ${readerWide?'max-w-none':'max-w-5xl'}`}><div className="markdown-editor-toolbar mb-2 grid grid-cols-6 gap-1 rounded-2xl border p-1.5 sm:flex sm:flex-wrap"><EditorTool title="سرتیتر" onClick={()=>insertMarkdown('# ','','عنوان',true)}><Heading1/></EditorTool><EditorTool title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold/></EditorTool><EditorTool title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic/></EditorTool><EditorTool title="زیرخط" onClick={()=>insertMarkdown('<u>','</u>')}><Underline/></EditorTool><EditorTool title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough/></EditorTool><EditorTool title="کد کوتاه" onClick={()=>insertMarkdown('`','`','code')}><Code2/></EditorTool><EditorTool title="کدبلاک" onClick={()=>insertMarkdown('```\n','\n```','code',true)}><Code2/></EditorTool><EditorTool title="فرمول ریاضی" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma/></EditorTool><EditorTool title="متغیر" onClick={()=>insertMarkdown('{{','}}','نام_متغیر')}><Braces/></EditorTool><EditorTool title="لینک وب" onClick={()=>insertMarkdown('[','](https://)','عنوان لینک')}><Link/></EditorTool><EditorTool title="لینک به فایل کمد" onClick={()=>setShowInternalLinkPicker(true)}><Link2/></EditorTool><EditorTool title="تصویر" onClick={()=>insertMarkdown('![','](https://)','توضیح تصویر')}><ImageIcon/></EditorTool><EditorTool title="نقل‌قول" onClick={()=>insertMarkdown('> ','','متن نقل‌قول',true)}><Quote/></EditorTool><EditorTool title="فهرست" onClick={()=>insertMarkdown('- ','','مورد',true)}><List/></EditorTool><EditorTool title="فهرست شماره‌ای" onClick={()=>insertMarkdown('1. ','','مورد',true)}><ListOrdered/></EditorTool><EditorTool title="چک‌لیست" onClick={()=>insertMarkdown('- [ ] ','','کار',true)}><ListChecks/></EditorTool><EditorTool title="خط جداکننده" onClick={()=>insertTemplate('---\n')}><Minus/></EditorTool><EditorTool title="جدول" onClick={()=>insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n')}><Table2/></EditorTool></div><div className="sm:hidden"><EmbeddedImageStrip content={draft}/></div><textarea ref={editorRef} dir="auto" value={draft} onChange={event => setDraft(event.target.value)} onPaste={pasteEditorImage} onContextMenu={event=>{if(isTouchSelection)event.preventDefault()}} onMouseUp={event=>captureEditorSelection(event.clientX,event.clientY)} onKeyUp={()=>captureEditorSelection()} onSelect={()=>captureEditorSelection()} onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='b'){event.preventDefault();insertMarkdown('**','**')}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='i'){event.preventDefault();insertMarkdown('*','*')}}} className={`markdown-editor markdown-font--${readerFont} min-h-[65vh] w-full resize-y rounded-2xl border p-4 caret-primary-300 outline-none selection:bg-primary-500/30 focus:border-primary-400`} style={{ fontSize: readerFontSize, lineHeight: readerLineHeight }}/><div className="mt-3 flex justify-end gap-2"><button className="btn-secondary" onClick={() => { setDraft(savedDraft); setEditing(false); }}>لغو</button><button disabled={saving||draft===savedDraft} className={`flex items-center gap-2 ${draft===savedDraft?'btn-secondary cursor-default text-dark-500':'btn-primary'} disabled:opacity-60`} onClick={() => void saveText()}><Check className="h-4 w-4"/> {saving ? 'در حال ذخیره…' : draft===savedDraft ? 'بدون تغییر' : 'ذخیره متن'}</button></div></div> : <MarkdownContent content={content} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection} />}
                             {editing&&editorPreview&&<div className="mt-5 min-w-0 border-t border-white/10 pt-5 sm:sticky sm:top-0 sm:mt-0 sm:max-h-[75dvh] sm:overflow-y-auto sm:border-t-0 sm:pt-0"><p className="mb-3 text-xs text-dark-400">پیش‌نمایش با ظاهر مطالعه</p><MarkdownContent content={draft} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection}/></div>}
                         </div>
                     </>
@@ -537,12 +587,20 @@ export default function ContentPreview() {
             </section>
             {showInternalLinkPicker&&<InternalFileLinkPicker onClose={()=>setShowInternalLinkPicker(false)} onSelect={linkedFile=>{insertMarkdown('[',`](komod://file/${linkedFile.id})`,linkedFile.file_name);setShowInternalLinkPicker(false)}}/>}
             <input ref={attachmentInput} type="file" className="hidden" onChange={event=>{const selected=event.target.files?.[0];event.target.value='';if(selected)void uploadIntoText(selected)}}/>
-            {inlineSelection&&!editing&&<div dir="rtl" role="toolbar" aria-label="ویرایش متن انتخاب‌شده" onMouseDown={event=>event.preventDefault()} onClick={event=>event.stopPropagation()} className="fixed z-[305] w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-2xl border border-white/15 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl" style={{top:Math.max(8,Math.min(inlineSelection.top,window.innerHeight-(inlineMenu==='color'?300:52))),left:inlineSelection.left}}>
+            {inlineSelection&&!editing&&<div dir="rtl" role="toolbar" aria-label="ویرایش متن انتخاب‌شده" onMouseDown={event=>event.preventDefault()} onClick={event=>event.stopPropagation()} className="fixed z-[305] w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-2xl border border-white/15 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl" style={{top:Math.max(8,Math.min(inlineSelection.top,window.innerHeight-(inlineMenu==='color'?340:94))),left:inlineSelection.left}}>
                 <div className="flex items-center justify-between gap-1">
-                    <button className="btn-icon h-8 w-8" title="بولد" onClick={()=>applyInlineStyle({kind:'bold'})}><Bold className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="ایتالیک" onClick={()=>applyInlineStyle({kind:'italic'})}><Italic className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="زیرخط" onClick={()=>applyInlineStyle({kind:'underline'})}><Underline className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="رنگ متن و هایلایت" onClick={()=>setInlineMenu(value=>value==='color'?'format':'color')}><span className="font-bold underline decoration-amber-300 decoration-2 underline-offset-4">A</span></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="بولد" onClick={()=>applyInlineStyle({kind:'bold'})}><Bold className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="ایتالیک" onClick={()=>applyInlineStyle({kind:'italic'})}><Italic className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="زیرخط" onClick={()=>applyInlineStyle({kind:'underline'})}><Underline className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="خط‌خورده" onClick={()=>applyInlineStyle({kind:'strike'})}><Strikethrough className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="علامت‌گذاری به‌صورت کد" onClick={()=>applyInlineStyle({kind:'code'})}><Code2 className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="علامت‌گذاری به‌صورت فرمول" onClick={()=>applyInlineStyle({kind:'equation'})}><Sigma className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="رنگ متن و هایلایت" onClick={()=>setInlineMenu(value=>value==='color'?'format':'color')}><span className="font-bold underline decoration-amber-300 decoration-2 underline-offset-4">A</span></button>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-1 border-t border-white/10 pt-1">
+                    <button className="btn-icon h-8 w-8" title="کپی" aria-label="کپی" onClick={copyInlineSelection}><Copy className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="برش" aria-label="برش" onClick={()=>void cutInlineSelection()}><Scissors className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="انتخاب همه" aria-label="انتخاب همه" onClick={selectAllInline}><ScanText className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineUndo.current.length} title="لغو تغییر" onClick={undoInline}><Undo2 className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineRedo.current.length} title="بازانجام" onClick={redoInline}><Redo2 className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8" title="بستن ابزار" onClick={()=>setInlineSelection(null)}><X className="h-4 w-4"/></button>
@@ -562,11 +620,12 @@ export default function ContentPreview() {
                 </div>
                 <div className="mt-0.5 flex items-center justify-center gap-0.5 border-t border-white/10 pt-1">
                     <button className="btn-icon h-8 w-8" title="پیوند" onClick={()=>insertMarkdown('[','](https://)','عنوان پیوند')}><Link className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="کد" onClick={()=>insertMarkdown('`','`','code')}><Code2 className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="فرمول" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="خط‌خورده" onClick={()=>applyEditorStyle({kind:'strike'})}><Strikethrough className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="کد" onClick={()=>applyEditorStyle({kind:'code'})}><Code2 className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8" title="فرمول" onClick={()=>applyEditorStyle({kind:'equation'})}><Sigma className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8" title="گزینه‌های بیشتر" onClick={()=>setEditorMenu('block')}><MoreHorizontal className="h-4 w-4"/></button>
                 </div>
+                {isTouchSelection&&<div className="mt-1 flex items-center justify-center gap-2 border-t border-white/10 pt-1"><button className="btn-icon h-8 w-8" title="کپی" aria-label="کپی" onClick={copyEditorSelection}><Copy className="h-4 w-4"/></button><button className="btn-icon h-8 w-8" title="برش" aria-label="برش" onClick={()=>void cutEditorSelection()}><Scissors className="h-4 w-4"/></button><button className="btn-icon h-8 w-8" title="انتخاب همه" aria-label="انتخاب همه" onClick={selectAllEditor}><ScanText className="h-4 w-4"/></button></div>}
                 {editorMenu==='color'&&<div className="max-h-64 overflow-y-auto border-t border-white/10 p-2 text-xs"><p className="mb-2 text-dark-400">رنگ متن</p><div className="grid grid-cols-5 gap-2"><button title="رنگ اصلی متن" aria-label="رنگ اصلی متن" className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[.04]" onClick={()=>applyEditorStyle({kind:'color'})}><RemoveFormatting className="h-4 w-4"/></button>{textColors.map(color=><button key={color.id} title={`رنگ متن ${color.label}`} className="h-8 w-8 rounded-lg border border-white/15 bg-white/[.04] font-bold" style={{color:color.foreground}} onClick={()=>applyEditorStyle({kind:'color',value:color.id})}>A</button>)}</div><p className="mb-2 mt-3 text-dark-400">رنگ پس‌زمینه</p><div className="grid grid-cols-5 gap-2"><button title="بدون هایلایت" aria-label="بدون هایلایت" className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[.04]" onClick={()=>applyEditorStyle({kind:'highlight'})}><Eraser className="h-4 w-4"/></button>{highlightColors.map(color=><button key={color.id} title={`هایلایت ${color.label}`} className="h-8 w-8 rounded-lg border border-white/15" style={{backgroundColor:color.background}} onClick={()=>applyEditorStyle({kind:'highlight',value:color.id})}/>)}</div></div>}
                 {editorMenu==='block'&&<div className="max-h-56 min-w-48 overflow-y-auto border-t border-white/10 py-1 text-xs">{([['متن معمولی','',''],['عنوان ۱','# ',''],['عنوان ۲','## ',''],['عنوان ۳','### ',''],['نقل‌قول','> ',''],['فهرست','- ',''],['کدبلاک','```\n','\n```']] as const).map(([label,before,after])=><button key={label} className="flex w-full rounded-lg px-3 py-2 text-right hover:bg-white/10" onClick={()=>insertMarkdown(before,after,'متن',true)}>{label}</button>)}</div>}
             </div>}
