@@ -1110,6 +1110,7 @@ async def upload_file(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     request: Request = None,
+    embedded: bool = Form(False),
 ):
     """Upload a browser file into the Telegram storage channel."""
     filename = sanitize_filename(upload.filename or "file")
@@ -1150,7 +1151,7 @@ async def upload_file(
                 channel_message_id=duplicate.channel_message_id,
                 storage_channel_id=duplicate.storage_channel_id,
                 file_name=filename, description=(description or "").strip()[:20_000] or None,
-                search_text=duplicate.search_text, content_hash=content_hash, is_shortcut=True,
+                search_text=duplicate.search_text, content_hash=content_hash, is_shortcut=True, is_embedded=embedded,
                 file_size=duplicate.file_size, mime_type=duplicate.mime_type,
                 file_type=duplicate.file_type, duration=duplicate.duration,
                 width=duplicate.width, height=duplicate.height,
@@ -1213,6 +1214,7 @@ async def upload_file(
             description=(description or "").strip()[:20_000] or None,
             search_text=search_text,
             content_hash=content_hash,
+            is_embedded=embedded,
             file_size=media.file_size or file_size,
             mime_type=getattr(media, "mime_type", None) or upload.content_type,
             file_type=file_type,
@@ -1491,7 +1493,7 @@ async def list_files(
     all_levels: bool = Query(False, description="List files from every folder level"),
 ):
     """List user's files with optional filtering."""
-    query = select(File).where(File.user_id == current_user.id).options(selectinload(File.watch_progress))
+    query = select(File).where(File.user_id == current_user.id, File.is_embedded.is_(False)).options(selectinload(File.watch_progress))
     scope = workspace_scope(request)
     if scope and (scope["folder_ids"] or scope["file_ids"]):
         allowed_folders = getattr(request.state, "workspace_allowed_folder_ids", set())

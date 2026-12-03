@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20261128_0022"
+HEAD_REVISION = "20261203_0024"
 
 
 def migration_env(database_path: Path) -> dict[str, str]:
@@ -66,6 +66,7 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("room_message_reactions", tables)
             for columns in blurred_columns.values():
                 self.assertIn("is_blurred", columns)
+            self.assertIn("is_embedded", blurred_columns["files"])
             self.assertIn("profile_photo", user_columns)
             self.assertIn("profile_photo_mime", user_columns)
             self.assertIn("profile_photo_updated_at", user_columns)

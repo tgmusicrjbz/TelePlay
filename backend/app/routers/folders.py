@@ -103,7 +103,7 @@ async def get_all_folder_counts(db: AsyncSession, user_id: int, include_hidden: 
         SELECT h.ancestor_id, COUNT(fi.id)
         FROM hierarchy h
         LEFT JOIN files fi ON fi.folder_id = h.descendant_id AND fi.user_id = :user_id
-            AND (:include_hidden OR NOT fi.is_hidden)
+            AND (:include_hidden OR NOT fi.is_hidden) AND NOT fi.is_embedded
         GROUP BY h.ancestor_id
     """), {"user_id": user_id, "include_hidden": include_hidden})
     return {int(folder_id): int(count) for folder_id, count in result.all()}
@@ -162,7 +162,7 @@ async def get_folder_file_count(db: AsyncSession, folder_id: int) -> int:
             INNER JOIN subfolders sf ON f.parent_id = sf.id
         )
         SELECT COUNT(*) FROM files
-        WHERE folder_id IN (SELECT id FROM subfolders)
+        WHERE folder_id IN (SELECT id FROM subfolders) AND NOT is_embedded
     """)
     result = await db.execute(query, {"root_id": folder_id})
     return result.scalar() or 0

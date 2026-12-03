@@ -7,6 +7,7 @@ import CustomSelect from './CustomSelect';
 import LinkAutomationSettings from './LinkAutomationSettings';
 import { useAppStore } from '../lib/store';
 import { folderTreeLabel } from '../lib/folderTreeLabel';
+import { supportsDesktopShortcuts, useDesktopShortcuts } from '../lib/desktopShortcuts';
 
 const TagSettingsPanel=lazy(()=>import('./TagSettingsPanel'));
 const TagDisplaySettingsPanel=lazy(()=>import('./TagSettingsPanel').then(module=>({default:module.TagDisplaySettingsPanel})));
@@ -68,6 +69,7 @@ async function prepareProfilePhoto(file: File): Promise<File> {
 }
 
 export default function SettingsPage() {
+    const desktopShortcuts = useDesktopShortcuts();
     const setActiveSection = useAppStore(state => state.setActiveSection);
     const addToast = useAppStore(state => state.addToast);
     const profilePhotoInputRef = useRef<HTMLInputElement>(null);
@@ -77,8 +79,9 @@ export default function SettingsPage() {
         if (target === 'tts') return 'tts';
         if (window.location.pathname.startsWith('/studio')) return 'studio';
         const requested = new URLSearchParams(window.location.search).get('settings') as SettingsView | null;
-        return requested && settingsViews.includes(requested) ? requested : 'home';
+        return requested && settingsViews.includes(requested) && (requested !== 'shortcuts' || supportsDesktopShortcuts()) ? requested : 'home';
     });
+    useEffect(() => { if (!desktopShortcuts) setView(current => current === 'shortcuts' ? 'home' : current); }, [desktopShortcuts]);
     const { data: storage } = useStorageStats();
     const { data: user } = useCurrentUser();
     const { data: sessions = [] } = useSessions(view==='sessions');
@@ -206,7 +209,7 @@ export default function SettingsPage() {
         const syncFromHistory=()=>{
             const params=new URLSearchParams(window.location.search);
             const requested=params.get('settings') as SettingsView|null;
-            setView(requested&&settingsViews.includes(requested)?requested:'home');
+            setView(requested&&settingsViews.includes(requested)&&(requested!=='shortcuts'||supportsDesktopShortcuts())?requested:'home');
             setActiveSubsection(params.get('section'));
         };
         window.addEventListener('popstate',syncFromHistory);
@@ -363,8 +366,8 @@ export default function SettingsPage() {
     const settingsSearchResults=useMemo(()=>{
         const query=settingsQuery.trim().toLocaleLowerCase('fa');
         if(!query)return [];
-        return settingsSearchIndex.filter(item=>(!item.admin||user?.is_admin)&&`${item.title} ${item.text}`.toLocaleLowerCase('fa').includes(query));
-    },[settingsQuery,user?.is_admin]);
+        return settingsSearchIndex.filter(item=>(!item.admin||user?.is_admin)&&(desktopShortcuts||item.view!=='shortcuts')&&`${item.title} ${item.text}`.toLocaleLowerCase('fa').includes(query));
+    },[settingsQuery,user?.is_admin,desktopShortcuts]);
     const visibleAdminUsers = useMemo(() => filteredAdminUsers.filter(item => {
         if (selectedSubsection === 'admin-users-pending') return item.telegram_id < 0 && !item.is_active;
         if (selectedSubsection === 'admin-users-disabled') return !item.is_active && item.telegram_id >= 0;
@@ -444,7 +447,7 @@ export default function SettingsPage() {
             <SettingsGroup title="ظاهر و مطالعه" text="شخصی‌سازی شکل برنامه و متن‌ها" icon={<Palette/>} layout={homeLayout}>
                 <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="رنگ کمد و حالت روشن یا تاریک" onClick={() => setView('appearance')} />
                 <SettingsButton layout={homeLayout} icon={<FileText/>} title="مطالعه و Markdown" text="فونت، اندازه، ابزار مطالعه و تم متن" onClick={() => setView('markdown')} />
-                <SettingsButton layout={homeLayout} icon={<Keyboard/>} title="میان‌برهای صفحه‌کلید" text="تعریف و تغییر کلیدهای کمد و ویرایش متن" onClick={() => setView('shortcuts')} />
+                {desktopShortcuts&&<SettingsButton layout={homeLayout} icon={<Keyboard/>} title="میان‌برهای صفحه‌کلید" text="تعریف و تغییر کلیدهای کمد و ویرایش متن" onClick={() => setView('shortcuts')} />}
             </SettingsGroup>
 
             <SettingsGroup title="ابزارها" text="کارهای هوشمند و قابلیت‌های دستگاه" icon={<AudioLines/>} layout={homeLayout}>
@@ -514,7 +517,7 @@ export default function SettingsPage() {
         {view === 'tts' && <SettingsLazy><TTSSettingsPanel/></SettingsLazy>}
         {view === 'admin-captions' && user?.is_admin && <SettingsLazy><DeliverySettingsPanel section="captions"/></SettingsLazy>}
         {view === 'markdown' && <SettingsLazy><MarkdownSettingsPanel/></SettingsLazy>}
-        {view === 'shortcuts' && <SettingsLazy><KeyboardShortcutsPanel/></SettingsLazy>}
+        {view === 'shortcuts' && desktopShortcuts && <SettingsLazy><KeyboardShortcutsPanel/></SettingsLazy>}
 
         {view === 'appearance' && <div className="space-y-4">
             <Card id="appearance-surface" icon={<Moon/>} title="پوسته برنامه" subtitle="زمینه و سطح کارت‌ها را انتخاب کن؛ رنگ اصلی جداگانه قابل تغییر است.">

@@ -169,7 +169,7 @@ async def fetch_recent_files(db: AsyncSession, user_id: int, limit: int) -> List
     query = (
         select(File)
         .where(
-            File.user_id == user_id, File.is_hidden.is_(False),
+            File.user_id == user_id, File.is_hidden.is_(False), File.is_embedded.is_(False),
             ~exists().where(Playlist.cover_file_id == File.id, Playlist.user_id == user_id),
             ~exists().where(Folder.cover_file_id == File.id, Folder.user_id == user_id),
         )
@@ -187,7 +187,7 @@ async def fetch_continue_watching_files(db: AsyncSession, user_id: int, limit: i
         .join(WatchProgress, File.id == WatchProgress.file_id)
         .where(
             File.user_id == user_id,
-            File.is_hidden.is_(False),
+            File.is_hidden.is_(False), File.is_embedded.is_(False),
             WatchProgress.user_id == user_id,
             WatchProgress.position > 0,
             WatchProgress.completed == False

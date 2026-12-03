@@ -8,6 +8,7 @@ import { api, useFiles, useFolders, useFolderTree, useUpdateFile, useUpdateFolde
 import { useAppStore } from '../lib/store';
 import { cacheAllTextNotes, queueOfflineText, saveFileOffline, savePackOffline } from '../lib/offline';
 import FileCard from './FileCard';
+import EmbeddedImageStrip from './EmbeddedImageStrip';
 import FolderCard from './FolderCard';
 import NewFolderModal from './NewFolderModal';
 import MoveFileModal from './MoveFileModal';
@@ -369,6 +370,7 @@ export default function FileBrowser() {
     const [textFolder, setTextFolder] = useState<number | null>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').folder??null}catch{return null}});
     const [textEditorPreview, setTextEditorPreview] = useState(false);
     const noteAttachmentInput=useRef<HTMLInputElement>(null);
+    const noteEditorRef=useRef<HTMLTextAreaElement>(null);
     useEffect(()=>{try{if(textContent||textFileName!=='یادداشت تازه')localStorage.setItem('komod-new-note-draft',JSON.stringify({name:textFileName,content:textContent,folder:textFolder}));else localStorage.removeItem('komod-new-note-draft')}catch{/* Storage may be full. */}},[textContent,textFileName,textFolder]);
     const [contentScope, setContentScope] = useState<'all' | 'files' | 'folders'>('all');
     const {data:savedFilters=[]} = useSavedFilters();
@@ -1139,12 +1141,21 @@ export default function FileBrowser() {
         }
     };
     const addNoteAttachment=async(input:File)=>{
+        const editor=noteEditorRef.current;
+        const start=editor?.selectionStart??textContent.length;
+        const end=editor?.selectionEnd??start;
         try{
-            const uploaded=await uploadFileMutation.mutateAsync({file:input,folderId:textFolder});
+            const uploaded=await uploadFileMutation.mutateAsync({file:input,folderId:textFolder,embedded:true});
             const label=input.name.replace(/[^\p{L}\p{N} ._-]/gu,'').trim()||'پیوست';
-            setTextContent(current=>`${current}${current.endsWith('\n')?'':'\n'}\n${input.type.startsWith('image/')?`![${label}](/api/stream/${uploaded.id})`:`[${label}](komod://file/${uploaded.id})`}\n`);
+            const markdown=input.type.startsWith('image/')?`![${label}](/api/stream/${uploaded.id})`:`[${label}](komod://file/${uploaded.id})`;
+            setTextContent(current=>`${current.slice(0,start)}${current.slice(0,start).endsWith('\n')?'':'\n'}${markdown}\n${current.slice(end)}`);
             addToast('فایل در متن درج شد.');
         }catch{addToast('افزودن پیوست انجام نشد.','error')}
+    };
+    const pasteNoteImage=(event:React.ClipboardEvent<HTMLTextAreaElement>)=>{
+        const image=Array.from(event.clipboardData.files).find(item=>item.type.startsWith('image/'))
+            ??Array.from(event.clipboardData.items).find(item=>item.type.startsWith('image/'))?.getAsFile();
+        if(image){event.preventDefault();void addNoteAttachment(image)}
     };
 
     useEffect(()=>{
@@ -2067,9 +2078,8 @@ export default function FileBrowser() {
                         <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><StickyNote className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">یادداشت تازه</h2><p className="text-xs text-dark-400">متن بلند یا مارک‌داون را مستقیم در کمد ذخیره کن.</p></div><button type="button" className="btn-icon" onClick={() => setShowTextComposer(false)}><X className="h-5 w-5"/></button></div>
                         {(!navigator.onLine||forceOffline)&&<p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-500/[.08] px-3 py-2 text-xs leading-6 text-amber-200">این یادداشت روی همین دستگاه ذخیره می‌شود و بعد از اتصال، خودکار به کمد اضافه خواهد شد.</p>}
                         <div className="mt-4 grid shrink-0 gap-2 sm:grid-cols-[minmax(0,1fr)_18rem]"><input className="input w-full" value={textFileName} onChange={event => setTextFileName(event.target.value)} placeholder="نام یادداشت" maxLength={240}/><CustomSelect placement="bottom" label="کشوی مقصد" value={String(textFolder ?? 'root')} onChange={value=>setTextFolder(value==='root'?null:Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...importFolderOptions]}/></div>
-                        <div className="mt-3 flex shrink-0 items-center justify-between rounded-xl border border-white/[.07] bg-dark-950/40 p-1"><span className="px-2 text-xs text-dark-400">ویرایشگر مارک‌داون</span><div className="grid grid-cols-2 gap-1"><button type="button" onClick={()=>setTextEditorPreview(false)} className={`rounded-lg px-3 py-1.5 text-xs ${!textEditorPreview?'bg-primary-500/15 text-primary-100':'text-dark-400'}`}>نوشتن</button><button type="button" onClick={()=>setTextEditorPreview(true)} className={`rounded-lg px-3 py-1.5 text-xs ${textEditorPreview?'bg-primary-500/15 text-primary-100':'text-dark-400'}`}>پیش‌نمایش</button></div></div>
-                        <div className="mt-2 flex shrink-0 items-center gap-2"><input ref={noteAttachmentInput} type="file" className="hidden" onChange={event=>{const selected=event.target.files?.[0];event.target.value='';if(selected)void addNoteAttachment(selected)}}/><button type="button" className="btn-secondary min-h-9 text-xs" disabled={uploadFileMutation.isPending} onClick={()=>noteAttachmentInput.current?.click()}>{uploadFileMutation.isPending?'در حال افزودن…':'افزودن عکس یا فایل واقعی'}</button></div>
-                        <div className="mt-3 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-950/30">{textEditorPreview?<div className="h-full overflow-y-auto p-4 sm:p-6"><MarkdownContent content={textContent||'*پیش‌نمایش یادداشت اینجا نمایش داده می‌شود.*'}/></div>:<textarea autoFocus dir="rtl" className="h-full min-h-[50dvh] w-full resize-none bg-transparent p-4 text-right leading-8 outline-none sm:min-h-0" value={textContent} onChange={event => setTextContent(event.target.value)} placeholder={'# عنوان یادداشت\n\nمتنت را با مارک‌داون بنویس…'}/>}</div>
+                        <div className="mt-3 flex shrink-0 items-center justify-between rounded-xl border border-white/[.07] bg-dark-950/40 p-1"><span className="px-2 text-xs text-dark-400">ویرایشگر مارک‌داون</span><div className="flex items-center gap-1"><input ref={noteAttachmentInput} type="file" className="hidden" onChange={event=>{const selected=event.target.files?.[0];event.target.value='';if(selected)void addNoteAttachment(selected)}}/><button type="button" className="btn-icon h-8 w-8" disabled={uploadFileMutation.isPending} title="افزودن تصویر یا فایل؛ تصویر را می‌توانی مستقیم جای‌گذاری کنی" aria-label="افزودن تصویر یا فایل" onClick={()=>noteAttachmentInput.current?.click()}><ImageIcon className="h-4 w-4"/></button><div className="grid grid-cols-2 gap-1"><button type="button" onClick={()=>setTextEditorPreview(false)} className={`rounded-lg px-3 py-1.5 text-xs ${!textEditorPreview?'bg-primary-500/15 text-primary-100':'text-dark-400'}`}>نوشتن</button><button type="button" onClick={()=>setTextEditorPreview(true)} className={`rounded-lg px-3 py-1.5 text-xs ${textEditorPreview?'bg-primary-500/15 text-primary-100':'text-dark-400'}`}>پیش‌نمایش</button></div></div></div>
+                        {!textEditorPreview&&<EmbeddedImageStrip content={textContent}/>}<div className="mt-3 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-950/30">{textEditorPreview?<div className="h-full overflow-y-auto p-4 sm:p-6"><MarkdownContent content={textContent||'*پیش‌نمایش یادداشت اینجا نمایش داده می‌شود.*'}/></div>:<textarea ref={noteEditorRef} autoFocus dir="rtl" onPaste={pasteNoteImage} className="h-full min-h-[50dvh] w-full resize-none bg-transparent p-4 text-right leading-8 outline-none sm:min-h-0" value={textContent} onChange={event => setTextContent(event.target.value)} placeholder={'# عنوان یادداشت\n\nمتنت را با مارک‌داون بنویس…'}/>}</div>
                         <div className="mt-4 flex shrink-0 gap-2"><button type="button" className="btn-secondary flex-1 sm:flex-none sm:px-8" onClick={() => setShowTextComposer(false)}>لغو</button><button disabled={!textContent.trim() || uploadFileMutation.isPending} className="btn-primary flex-1 sm:flex-none sm:px-10 disabled:opacity-50">{uploadFileMutation.isPending ? 'در حال ذخیره…' : (!navigator.onLine||forceOffline) ? 'ذخیره روی دستگاه' : 'ذخیره یادداشت'}</button></div>
                     </form>
                 </div>

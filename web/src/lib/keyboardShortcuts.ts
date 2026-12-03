@@ -1,3 +1,5 @@
+import { supportsDesktopShortcuts } from './desktopShortcuts';
+
 export const shortcutActions = [
   {id:'upload',label:'آپلود فایل',defaultKey:'Ctrl+Alt+1'},
   {id:'note',label:'یادداشت تازه',defaultKey:'Ctrl+Alt+2'},
@@ -29,7 +31,7 @@ export function shortcutFromEvent(event:KeyboardEvent|React.KeyboardEvent):strin
   return `${event.ctrlKey||event.metaKey?'Ctrl+':''}${event.altKey?'Alt+':''}${event.shiftKey?'Shift+':''}${key}`;
 }
 export function shortcutAction(event:KeyboardEvent,context:'cabinet'|'text'):ShortcutId|undefined{
-  if(event.repeat||window.innerWidth<768)return;
+  if(event.repeat||!supportsDesktopShortcuts())return;
   const target=event.target as HTMLElement|null;
   if(context==='cabinet'&&target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName)))return;
   const key=shortcutFromEvent(event);

@@ -1277,7 +1277,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.routers.files.telegram.tg_client", fake_client):
             async with async_session() as db:
                 user = await db.get(User, self.user_id)
-                result = await upload_file(upload, None, "توضیح", db, user)
+                result = await upload_file(upload, None, "توضیح", db, user, embedded=False)
 
                 self.assertEqual(result.file_name, "my_video.mp4")
                 self.assertEqual(result.file_type, "video")
@@ -1303,10 +1303,14 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 send_video=AsyncMock(), send_audio=AsyncMock(), send_document=AsyncMock(),
             )
             with patch("app.routers.files.telegram.tg_client", fake_client):
-                result = await upload_file(upload, None, None, db, user)
+                result = await upload_file(upload, None, None, db, user, embedded=True)
             self.assertTrue(result.is_shortcut)
             self.assertEqual(result.file_name, "duplicate.txt")
             self.assertEqual(result.file_id, original.file_id)
+            embedded_file=await db.get(File,result.id)
+            self.assertTrue(embedded_file.is_embedded)
+            listing=await list_files(folder_id=None,file_type=None,search=None,page=1,per_page=20,db=db,current_user=user)
+            self.assertNotIn(result.id,{item.id for item in listing.files})
             fake_client.send_document.assert_not_awaited()
 
     async def test_player_state_round_trip_preserves_queue_order(self):
