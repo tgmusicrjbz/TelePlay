@@ -49,7 +49,7 @@
 .markdown-font--georgia { font-family: Georgia, "Times New Roman", serif !important; }
 .markdown-font--merriweather { font-family: Merriweather, Georgia, serif !important; }
 .markdown-font--mono { font-family: "JetBrains Mono", Consolas, monospace !important; }
-.markdown-editor-toolbar { border-color: rgb(255 255 255 / .08); background: #121722; }
+.markdown-editor-toolbar { position: sticky; top: 0; z-index: 30; border-color: rgb(255 255 255 / .08); background: #121722; box-shadow: 0 8px 25px rgb(0 0 0 / .2); }
 .markdown-editor { border-color: rgb(255 255 255 / .1); background: #0f131c; color: #f1f5f9; }
 .syntax-highlight .syntax-comment { color: #6a9955; font-style: italic; }
 .syntax-highlight .syntax-keyword { color: #c586c0; font-weight: 600; }

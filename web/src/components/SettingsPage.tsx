@@ -1,5 +1,5 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertTriangle, ArrowRight, AtSign, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Check, CheckCircle2, Copy, Database, Download, ExternalLink, FileStack, FileText, FoldVertical, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UnfoldVertical, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, AtSign, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Check, CheckCircle2, Copy, Database, Download, ExternalLink, FileStack, FileText, FoldVertical, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UnfoldVertical, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { AdminUser, Folder, PublicShareItem, TelegramFile, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFiles, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useUpdateProfilePhoto, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
@@ -13,6 +13,7 @@ const TagDisplaySettingsPanel=lazy(()=>import('./TagSettingsPanel').then(module=
 const TransferCenter=lazy(()=>import('./TransferCenter'));
 const TTSSettingsPanel=lazy(()=>import('./TTSSettingsPanel'));
 const MarkdownSettingsPanel=lazy(()=>import('./MarkdownSettingsPanel'));
+const KeyboardShortcutsPanel=lazy(()=>import('./KeyboardShortcutsPanel'));
 const LinkCaptionSettings=lazy(()=>import('./LinkCaptionSettings'));
 const CardDisplaySettings=lazy(()=>import('./CardDisplaySettings'));
 const DeliverySettingsPanel=lazy(()=>import('./DeliverySettingsPanel'));
@@ -23,12 +24,12 @@ const InstagramInboxSettings=lazy(()=>import('./InstagramInboxSettings'));
 const HelpCenter=lazy(()=>import('./HelpCenter'));
 const MediaStudioPage=lazy(()=>import('./MediaStudioPage'));
 
-type SettingsView = 'home' | 'accounts' | 'security' | 'sessions' | 'access' | 'storage' | 'files' | 'links' | 'appearance' | 'markdown' | 'admin' | 'admin-users' | 'admin-groups' | 'admin-messages' | 'admin-captions' | 'admin-ai-models' | 'admin-instagram' | 'tags' | 'transfers' | 'tts' | 'studio' | 'help';
+type SettingsView = 'home' | 'accounts' | 'security' | 'sessions' | 'access' | 'storage' | 'files' | 'links' | 'appearance' | 'markdown' | 'shortcuts' | 'admin' | 'admin-users' | 'admin-groups' | 'admin-messages' | 'admin-captions' | 'admin-ai-models' | 'admin-instagram' | 'tags' | 'transfers' | 'tts' | 'studio' | 'help';
 type SettingsHomeLayout = 'cards' | 'list' | 'compact';
 type Permission = 'read' | 'write';
 type SavedColor = { color: string; name: string };
 const SettingsSectionContext = createContext<string | null>(null);
-const settingsViews: SettingsView[] = ['home','accounts','security','sessions','access','storage','files','links','appearance','markdown','admin','admin-users','admin-groups','admin-messages','admin-captions','admin-ai-models','admin-instagram','tags','transfers','tts','studio','help'];
+const settingsViews: SettingsView[] = ['home','accounts','security','sessions','access','storage','files','links','appearance','markdown','shortcuts','admin','admin-users','admin-groups','admin-messages','admin-captions','admin-ai-models','admin-instagram','tags','transfers','tts','studio','help'];
 const settingsSearchIndex: Array<{view:SettingsView;title:string;text:string;admin?:boolean}> = [
     {view:'accounts',title:'حساب‌ها',text:'افزودن حساب، جابه‌جایی و پشتیبان'},
     {view:'security',title:'ورود و امنیت',text:'رمز عبور، بازیابی، گاوصندوق و تأیید دومرحله‌ای'},
@@ -41,6 +42,7 @@ const settingsSearchIndex: Array<{view:SettingsView;title:string;text:string;adm
     {view:'links',title:'لینک‌ها و پایش',text:'توضیحات لینک و بررسی خودکار منابع'},
     {view:'appearance',title:'ظاهر برنامه',text:'تم، رنگ، حالت روشن و موارد قابل نمایش'},
     {view:'markdown',title:'مطالعه و Markdown',text:'فونت، اندازه، تم متن و ابزار مطالعه'},
+    {view:'shortcuts',title:'میان‌برهای صفحه‌کلید',text:'تعریف و تغییر میان‌برهای کمد و متن'},
     {view:'tts',title:'متن و صدا',text:'تبدیل متن به صدا و استخراج متن از صوت'},
     {view:'studio',title:'استودیوی رسانه',text:'فشرده‌سازی، تبدیل، برش و ادغام فایل‌های رسانه‌ای'},
     {view:'help',title:'راهنمای کمد',text:'توضیح امکانات و روش استفاده'},
@@ -442,6 +444,7 @@ export default function SettingsPage() {
             <SettingsGroup title="ظاهر و مطالعه" text="شخصی‌سازی شکل برنامه و متن‌ها" icon={<Palette/>} layout={homeLayout}>
                 <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="رنگ کمد و حالت روشن یا تاریک" onClick={() => setView('appearance')} />
                 <SettingsButton layout={homeLayout} icon={<FileText/>} title="مطالعه و Markdown" text="فونت، اندازه، ابزار مطالعه و تم متن" onClick={() => setView('markdown')} />
+                <SettingsButton layout={homeLayout} icon={<Keyboard/>} title="میان‌برهای صفحه‌کلید" text="تعریف و تغییر کلیدهای کمد و ویرایش متن" onClick={() => setView('shortcuts')} />
             </SettingsGroup>
 
             <SettingsGroup title="ابزارها" text="کارهای هوشمند و قابلیت‌های دستگاه" icon={<AudioLines/>} layout={homeLayout}>
@@ -511,6 +514,7 @@ export default function SettingsPage() {
         {view === 'tts' && <SettingsLazy><TTSSettingsPanel/></SettingsLazy>}
         {view === 'admin-captions' && user?.is_admin && <SettingsLazy><DeliverySettingsPanel section="captions"/></SettingsLazy>}
         {view === 'markdown' && <SettingsLazy><MarkdownSettingsPanel/></SettingsLazy>}
+        {view === 'shortcuts' && <SettingsLazy><KeyboardShortcutsPanel/></SettingsLazy>}
 
         {view === 'appearance' && <div className="space-y-4">
             <Card id="appearance-surface" icon={<Moon/>} title="پوسته برنامه" subtitle="زمینه و سطح کارت‌ها را انتخاب کن؛ رنگ اصلی جداگانه قابل تغییر است.">
@@ -576,8 +580,8 @@ function SettingsLazy({children}:{children:React.ReactNode}) {
     return <Suspense fallback={<div className="space-y-3" aria-label="در حال بارگذاری بخش تنظیمات"><div className="h-28 animate-pulse rounded-2xl border border-white/[.06] bg-dark-900/55"/><div className="h-20 animate-pulse rounded-2xl border border-white/[.06] bg-dark-900/40"/></div>}>{children}</Suspense>;
 }
 
-function viewTitle(view: SettingsView) { return ({ home:'تنظیمات', accounts:'حساب‌ها', security:'ورود و امنیت', sessions:'مدیریت نشست‌ها', access:'دسترسی و اشتراک‌گذاری', storage:'فضای ذخیره‌سازی', files:'فایل‌ها و مقصدها', links:'لینک‌ها و پایش', appearance:'ظاهر برنامه', markdown:'مطالعه و Markdown', admin:'گزارش و سلامت', 'admin-users':'مدیریت کاربران', 'admin-groups':'مدیریت گروه‌ها', 'admin-messages':'پیام‌های ربات', 'admin-captions':'متن خروجی فایل‌ها', 'admin-ai-models':'مدل‌های هوش مصنوعی', 'admin-instagram':'دریافت از اینستاگرام', tags:'مدیریت تگ‌ها', transfers:'مرکز انتقال‌ها', tts:'متن و صدا', studio:'استودیوی رسانه', help:'راهنمای کمد' })[view]; }
-function viewSubtitle(view: SettingsView) { return ({ home:'', accounts:'', security:'', sessions:'', access:'مشخص کن چه کسی کمدت را ببیند یا داخلش فایل ذخیره کند.', storage:'', files:'مقصد فایل‌های تازه و لینک‌ها را انتخاب کن.', links:'', appearance:'', markdown:'', admin:'', 'admin-users':'', 'admin-groups':'', 'admin-messages':'', 'admin-captions':'متن زیر فایل‌های خروجی را برای همه کاربران تنظیم کن.', 'admin-ai-models':'', 'admin-instagram':'', tags:'', transfers:'همه انتقال‌های فعال و اخیر را یکجا مدیریت کن.', tts:'', studio:'', help:'' })[view]; }
+function viewTitle(view: SettingsView) { return ({ home:'تنظیمات', accounts:'حساب‌ها', security:'ورود و امنیت', sessions:'مدیریت نشست‌ها', access:'دسترسی و اشتراک‌گذاری', storage:'فضای ذخیره‌سازی', files:'فایل‌ها و مقصدها', links:'لینک‌ها و پایش', appearance:'ظاهر برنامه', markdown:'مطالعه و Markdown', shortcuts:'میان‌برهای صفحه‌کلید', admin:'گزارش و سلامت', 'admin-users':'مدیریت کاربران', 'admin-groups':'مدیریت گروه‌ها', 'admin-messages':'پیام‌های ربات', 'admin-captions':'متن خروجی فایل‌ها', 'admin-ai-models':'مدل‌های هوش مصنوعی', 'admin-instagram':'دریافت از اینستاگرام', tags:'مدیریت تگ‌ها', transfers:'مرکز انتقال‌ها', tts:'متن و صدا', studio:'استودیوی رسانه', help:'راهنمای کمد' })[view]; }
+function viewSubtitle(view: SettingsView) { return ({ home:'', accounts:'', security:'', sessions:'', access:'مشخص کن چه کسی کمدت را ببیند یا داخلش فایل ذخیره کند.', storage:'', files:'مقصد فایل‌های تازه و لینک‌ها را انتخاب کن.', links:'', appearance:'', markdown:'', shortcuts:'', admin:'', 'admin-users':'', 'admin-groups':'', 'admin-messages':'', 'admin-captions':'متن زیر فایل‌های خروجی را برای همه کاربران تنظیم کن.', 'admin-ai-models':'', 'admin-instagram':'', tags:'', transfers:'همه انتقال‌های فعال و اخیر را یکجا مدیریت کن.', tts:'', studio:'', help:'' })[view]; }
 function securityEventLabel(type: string) { return ({ login_success:'ورود موفق به حساب', login_failed:'تلاش ناموفق برای ورود', credentials_updated:'تغییر اطلاعات ورود', two_factor_enabled:'فعال‌سازی تأیید دومرحله‌ای', two_factor_disabled:'غیرفعال‌سازی تأیید دومرحله‌ای', sessions_revoked_all:'خروج از همه نشست‌ها', sessions_revoked_others:'خروج از نشست‌های دیگر', session_revoked:'لغو یک نشست', public_link_created:'ساخت پیوند عمومی', public_link_revoked:'لغو پیوند عمومی', public_links_revoked:'لغو گروهی پیوندهای عمومی', public_link_unlocked:'باز شدن پیوند رمزدار', public_link_password_failed:'رمز اشتباه برای پیوند عمومی', public_view:'مشاهده پیوند عمومی', account_backup_restored:'بازیابی نسخه پشتیبان حساب', workspace_grant_updated:'تغییر دسترسی اشتراک‌گذاری', workspace_grant_revoked:'لغو دسترسی اشتراک‌گذاری', vault_password_updated:'تغییر رمز گاوصندوق', vault_unlocked:'باز شدن گاوصندوق', vault_unlock_failed:'رمز اشتباه گاوصندوق' } as Record<string,string>)[type] || 'رویداد امنیتی'; }
 function permissionLabel(permission: 'owner' | Permission) { return permission === 'owner' ? 'کمد خودم' : permission === 'write' ? 'مشاهده و ذخیره' : 'فقط مشاهده'; }
 function PermissionSelect({ value, onChange }:{ value:Permission; onChange:(value:Permission)=>void }) { return <CustomSelect value={value} onChange={onChange} options={[{value:'read',label:'👁️ فقط مشاهده'},{value:'write',label:'📥 مشاهده و ذخیره'}]}/>; }

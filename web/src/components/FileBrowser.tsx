@@ -29,6 +29,7 @@ import ImportQueuePanel, { type ImportPanelMode } from './ImportQueuePanel';
 import UploadProgressPanel, { type UploadPanelMode, type UploadProgress } from './UploadProgressPanel';
 import YouTubeQualityPicker from './YouTubeQualityPicker';
 import AddToolsMenu from './AddToolsMenu';
+import {shortcutAction} from '../lib/keyboardShortcuts';
 import { downloadFileToDevice } from '../lib/deviceDownload';
 
 // Heavy sections are downloaded only when the user opens them. Vite still
@@ -181,7 +182,8 @@ export default function FileBrowser() {
     const [pullDistance, setPullDistance] = useState(0);
     const pullStartY = useRef<number | null>(null);
     const [favoriteOnly, setFavoriteOnly] = useState(false);
-    const [showTextComposer, setShowTextComposer] = useState(false);
+    const [showTextComposer, setShowTextComposer] = useState(()=>sessionStorage.getItem('komod-note-composer-open')==='1');
+    useEffect(()=>{if(showTextComposer)sessionStorage.setItem('komod-note-composer-open','1');else sessionStorage.removeItem('komod-note-composer-open')},[showTextComposer]);
     const [showAddMenu, setShowAddMenu] = useState(false);
     const [showImportLink, setShowImportLink] = useState(false);
     const [showImportDrive, setShowImportDrive] = useState(false);
@@ -362,10 +364,12 @@ export default function FileBrowser() {
         window.dispatchEvent(new Event('komod-connectivity-mode'));
         addToast(next ? 'حالت آفلاین فعال شد.' : navigator.onLine ? 'حالت آنلاین فعال شد.' : 'اینترنت دستگاه هنوز قطع است.', navigator.onLine || next ? 'success' : 'error');
     };
-    const [textFileName, setTextFileName] = useState('یادداشت تازه');
-    const [textContent, setTextContent] = useState('');
-    const [textFolder, setTextFolder] = useState<number | null>(null);
+    const [textFileName, setTextFileName] = useState<string>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').name||'یادداشت تازه'}catch{return 'یادداشت تازه'}});
+    const [textContent, setTextContent] = useState<string>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').content||''}catch{return ''}});
+    const [textFolder, setTextFolder] = useState<number | null>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').folder??null}catch{return null}});
     const [textEditorPreview, setTextEditorPreview] = useState(false);
+    const noteAttachmentInput=useRef<HTMLInputElement>(null);
+    useEffect(()=>{try{if(textContent||textFileName!=='یادداشت تازه')localStorage.setItem('komod-new-note-draft',JSON.stringify({name:textFileName,content:textContent,folder:textFolder}));else localStorage.removeItem('komod-new-note-draft')}catch{/* Storage may be full. */}},[textContent,textFileName,textFolder]);
     const [contentScope, setContentScope] = useState<'all' | 'files' | 'folders'>('all');
     const {data:savedFilters=[]} = useSavedFilters();
     const updateSavedFilters = useUpdateSavedFilters();
@@ -1117,7 +1121,7 @@ export default function FileBrowser() {
         const fileName = /\.(md|txt)$/i.test(rawName) ? rawName : `${rawName}.md`;
         const saveToOutbox = async () => {
             await queueOfflineText(fileName, textContent, textFolder);
-            setShowTextComposer(false); setTextFileName('یادداشت تازه'); setTextContent('');
+            setShowTextComposer(false); setTextFileName('یادداشت تازه'); setTextContent('');localStorage.removeItem('komod-new-note-draft');
             addToast('یادداشت روی دستگاه ذخیره شد؛ وقتی آنلاین بشی خودکار به کمد اضافه می‌شه 📝');
         };
         if (!navigator.onLine || localStorage.getItem('komod-force-offline') === '1') { await saveToOutbox(); return; }
@@ -1126,6 +1130,7 @@ export default function FileBrowser() {
             setShowTextComposer(false);
             setTextFileName('یادداشت تازه');
             setTextContent('');
+            localStorage.removeItem('komod-new-note-draft');
             addToast('یادداشت به کمد اضافه شد 📝');
             handleRefresh();
         } catch (error: any) {
@@ -1133,27 +1138,42 @@ export default function FileBrowser() {
             else addToast('ذخیره یادداشت انجام نشد.', 'error');
         }
     };
+    const addNoteAttachment=async(input:File)=>{
+        try{
+            const uploaded=await uploadFileMutation.mutateAsync({file:input,folderId:textFolder});
+            const label=input.name.replace(/[^\p{L}\p{N} ._-]/gu,'').trim()||'پیوست';
+            setTextContent(current=>`${current}${current.endsWith('\n')?'':'\n'}\n${input.type.startsWith('image/')?`![${label}](/api/stream/${uploaded.id})`:`[${label}](komod://file/${uploaded.id})`}\n`);
+            addToast('فایل در متن درج شد.');
+        }catch{addToast('افزودن پیوست انجام نشد.','error')}
+    };
 
+    useEffect(()=>{
+        const handleConfiguredShortcut=(event:KeyboardEvent)=>{
+            if(activeSection!=='files'||showTextComposer||showAddMenu||showImportLink||showImportDrive||showNewFolder||previewFile)return;
+            const action=shortcutAction(event,'cabinet');if(!action)return;
+            event.preventDefault();
+            switch(action){
+                case 'upload':uploadInputRef.current?.click();break;
+                case 'note':setTextFolder(incomingFolderForType('text'));setTextEditorPreview(false);setShowTextComposer(true);break;
+                case 'folder':setShowNewFolder(true);break;
+                case 'link':openImportLink();break;
+                case 'drive':openImportDrive();break;
+                case 'tts':openSpeechTools('tts');break;
+                case 'stt':openSpeechTools('stt');break;
+                case 'watch':openWatchTogether();break;
+                case 'search':document.querySelector<HTMLInputElement>('input[placeholder="جست‌وجو در کمد…"]')?.focus();break;
+                case 'refresh':handleRefresh();break;
+            }
+        };
+        document.addEventListener('keydown',handleConfiguredShortcut);
+        return()=>document.removeEventListener('keydown',handleConfiguredShortcut);
+    });
     // Keyboard shortcuts
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             // Never intercept typing or editing shortcuts.
             const target = e.target as HTMLElement | null;
             if (target && (['INPUT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)) return;
-
-            // Ctrl+Shift+N - New Folder
-            if (e.ctrlKey && e.shiftKey && (e.key === 'N' || e.key === 'n')) {
-                e.preventDefault();
-                setShowNewFolder(true);
-                return;
-            }
-
-            // F5 or Ctrl+R - Refresh
-            if (e.key === 'F5' || (e.ctrlKey && e.key === 'r')) {
-                e.preventDefault();
-                handleRefresh();
-                return;
-            }
 
             // Escape - close modals or clear selection
             if (e.key === 'Escape') {
@@ -2042,13 +2062,14 @@ export default function FileBrowser() {
                     <div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={()=>setShowImportDrive(false)}>لغو</button><button disabled={(!extractImportUrls(driveUrl).length&&!driveSelected.size)||driveSubmitting} className="btn-primary flex-1 disabled:opacity-50">{driveSubmitting?'در حال ثبت…':`افزودن ${driveSelected.size?driveSelected.size.toLocaleString('fa-IR'):''}`}</button></div>
                 </form>
             </div>}            {showTextComposer && (
-                <div className="fixed inset-0 z-[170] flex justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" onClick={() => setShowTextComposer(false)}>
+                <div className="fixed inset-0 z-[170] flex justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4">
                     <form className="flex h-full w-full max-w-6xl flex-col overflow-hidden bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-white/10 sm:p-5" onClick={event => event.stopPropagation()} onSubmit={handleCreateText}>
                         <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><StickyNote className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">یادداشت تازه</h2><p className="text-xs text-dark-400">متن بلند یا مارک‌داون را مستقیم در کمد ذخیره کن.</p></div><button type="button" className="btn-icon" onClick={() => setShowTextComposer(false)}><X className="h-5 w-5"/></button></div>
                         {(!navigator.onLine||forceOffline)&&<p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-500/[.08] px-3 py-2 text-xs leading-6 text-amber-200">این یادداشت روی همین دستگاه ذخیره می‌شود و بعد از اتصال، خودکار به کمد اضافه خواهد شد.</p>}
                         <div className="mt-4 grid shrink-0 gap-2 sm:grid-cols-[minmax(0,1fr)_18rem]"><input className="input w-full" value={textFileName} onChange={event => setTextFileName(event.target.value)} placeholder="نام یادداشت" maxLength={240}/><CustomSelect placement="bottom" label="کشوی مقصد" value={String(textFolder ?? 'root')} onChange={value=>setTextFolder(value==='root'?null:Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...importFolderOptions]}/></div>
                         <div className="mt-3 flex shrink-0 items-center justify-between rounded-xl border border-white/[.07] bg-dark-950/40 p-1"><span className="px-2 text-xs text-dark-400">ویرایشگر مارک‌داون</span><div className="grid grid-cols-2 gap-1"><button type="button" onClick={()=>setTextEditorPreview(false)} className={`rounded-lg px-3 py-1.5 text-xs ${!textEditorPreview?'bg-primary-500/15 text-primary-100':'text-dark-400'}`}>نوشتن</button><button type="button" onClick={()=>setTextEditorPreview(true)} className={`rounded-lg px-3 py-1.5 text-xs ${textEditorPreview?'bg-primary-500/15 text-primary-100':'text-dark-400'}`}>پیش‌نمایش</button></div></div>
-                        <div className="mt-3 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-950/30">{textEditorPreview?<div className="h-full overflow-y-auto p-4 sm:p-6"><MarkdownContent content={textContent||'*پیش‌نمایش یادداشت اینجا نمایش داده می‌شود.*'}/></div>:<textarea autoFocus dir="auto" className="h-full min-h-[50dvh] w-full resize-none bg-transparent p-4 font-mono leading-8 outline-none sm:min-h-0" value={textContent} onChange={event => setTextContent(event.target.value)} placeholder="# عنوان یادداشت&#10;&#10;متنت را با مارک‌داون بنویس…"/>}</div>
+                        <div className="mt-2 flex shrink-0 items-center gap-2"><input ref={noteAttachmentInput} type="file" className="hidden" onChange={event=>{const selected=event.target.files?.[0];event.target.value='';if(selected)void addNoteAttachment(selected)}}/><button type="button" className="btn-secondary min-h-9 text-xs" disabled={uploadFileMutation.isPending} onClick={()=>noteAttachmentInput.current?.click()}>{uploadFileMutation.isPending?'در حال افزودن…':'افزودن عکس یا فایل واقعی'}</button></div>
+                        <div className="mt-3 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-950/30">{textEditorPreview?<div className="h-full overflow-y-auto p-4 sm:p-6"><MarkdownContent content={textContent||'*پیش‌نمایش یادداشت اینجا نمایش داده می‌شود.*'}/></div>:<textarea autoFocus dir="rtl" className="h-full min-h-[50dvh] w-full resize-none bg-transparent p-4 text-right leading-8 outline-none sm:min-h-0" value={textContent} onChange={event => setTextContent(event.target.value)} placeholder={'# عنوان یادداشت\n\nمتنت را با مارک‌داون بنویس…'}/>}</div>
                         <div className="mt-4 flex shrink-0 gap-2"><button type="button" className="btn-secondary flex-1 sm:flex-none sm:px-8" onClick={() => setShowTextComposer(false)}>لغو</button><button disabled={!textContent.trim() || uploadFileMutation.isPending} className="btn-primary flex-1 sm:flex-none sm:px-10 disabled:opacity-50">{uploadFileMutation.isPending ? 'در حال ذخیره…' : (!navigator.onLine||forceOffline) ? 'ذخیره روی دستگاه' : 'ذخیره یادداشت'}</button></div>
                     </form>
                 </div>
