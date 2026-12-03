@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, ArrowRight, AtSign, BookOpen, BrainCircuit, Ca
 import { AdminUser, Folder, PublicShareItem, TelegramFile, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFiles, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useUpdateProfilePhoto, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
+import QuickAccessSettings from './QuickAccessSettings';
 import CustomSelect from './CustomSelect';
 import LinkAutomationSettings from './LinkAutomationSettings';
 import { useAppStore } from '../lib/store';
@@ -90,7 +91,7 @@ export default function SettingsPage() {
     const updateProfilePhoto = useUpdateProfilePhoto();
     const deleteProfilePhoto = useDeleteProfilePhoto();
     const { data: workspaces = [] } = useWorkspaces(view==='access');
-    const { data: folderTree = [] } = useFolderTree(false,view==='access'||view==='files');
+    const { data: folderTree = [] } = useFolderTree(false,view==='access'||view==='files'||view==='appearance');
     const { data: grants = [] } = useWorkspaceGrants(view==='access');
     const { data: adminUsers = [], isLoading: adminUsersLoading, isError: adminUsersError, refetch: refetchAdminUsers } = useAdminUsers(Boolean(user?.is_admin&&view==='admin-users'));
     const { data: adminStats, isLoading: adminStatsLoading, refetch: refetchAdminStats } = useAdminStats(Boolean(user?.is_admin&&view==='admin'));
@@ -406,10 +407,10 @@ export default function SettingsPage() {
     }, [view, setActiveSection]);
 
     return <SettingsSectionContext.Provider value={selectedSubsection}><div className="mx-auto w-full max-w-5xl px-3 py-3 pb-28 sm:p-6 md:pb-8 lg:p-8">
-        <header className="mb-6 flex items-start gap-3">
+        <header className="mb-4 flex flex-wrap items-start gap-3 sm:mb-6">
             {view !== 'home' && <button className="btn-icon mt-1 shrink-0 text-primary-300" onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
-            {view!=='home'&&<div className="min-w-0 flex-1"><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
-            <div className={`flex shrink-0 items-center gap-2 ${view==='home'?'w-full rounded-2xl border border-white/[.07] bg-dark-900/65 p-1.5':''}`}>
+            <div className={`min-w-0 flex-1 ${view==='home'?'w-full':''}`}><p className="mb-1 text-[10px] font-bold tracking-widest text-primary-300">کمد من / تنظیمات</p><h1 className="text-2xl font-black sm:text-3xl">{view==='home'?'تنظیمات':viewTitle(view)}</h1><p className="mt-1 text-xs leading-5 text-dark-400 sm:text-sm">{view==='home'?'بخش موردنظر را پیدا کن و همان‌جا تغییر بده.':viewSubtitle(view)}</p></div>
+            <div className={`flex shrink-0 items-center gap-2 ${view==='home'?'w-full rounded-2xl border border-white/[.07] bg-dark-900/65 p-1.5 sm:w-auto':''}`}>
                 {view==='home'&&<><button type="button" onClick={()=>setAllSettingsGroups(true)} className="btn-icon hidden h-10 w-10 shrink-0 sm:flex" title="بازکردن همه منوها" aria-label="بازکردن همه منوها"><UnfoldVertical className="h-4.5 w-4.5"/></button><button type="button" onClick={()=>setAllSettingsGroups(false)} className="btn-icon hidden h-10 w-10 shrink-0 sm:flex" title="بستن همه منوها" aria-label="بستن همه منوها"><FoldVertical className="h-4.5 w-4.5"/></button><SettingsLayoutPicker value={homeLayout} onChange={next=>{setHomeLayout(next);localStorage.setItem('komod-settings-home-layout',next)}}/><span className="min-w-0 flex-1"/><button type="button" onClick={()=>changeConnectionMode(!forceOffline)} className={`btn-icon h-10 w-10 shrink-0 ${forceOffline?'border-primary-400/30 bg-primary-500/15 text-primary-200':'text-dark-300'}`} title={forceOffline?'رفتن به حالت آنلاین':'رفتن به حالت آفلاین'} aria-label={forceOffline?'حالت آفلاین؛ رفتن به حالت آنلاین':'حالت آنلاین؛ رفتن به حالت آفلاین'}>{forceOffline?<WifiOff className="h-4.5 w-4.5"/>:<Wifi className="h-4.5 w-4.5"/>}</button></>}
                 <button type="button" className="btn-icon h-10 w-10 text-primary-200" title={isLightAppearance(appearanceMode)?'بازگشت به پوسته تاریک':'حالت روشن'} aria-label={isLightAppearance(appearanceMode)?'بازگشت به پوسته تاریک':'فعال‌کردن حالت روشن'} onClick={()=>chooseAppearanceMode(isLightAppearance(appearanceMode)?(localStorage.getItem('komod-last-dark-appearance') as AppearanceMode||'dark'):'light')}>{isLightAppearance(appearanceMode)?<Moon className="h-4.5 w-4.5"/>:<Sun className="h-4.5 w-4.5"/>}</button>
             </div>
@@ -417,17 +418,18 @@ export default function SettingsPage() {
 
         {sectionLinks.length>1&&<SectionJumpNav items={sectionLinks} active={selectedSubsection} onChange={setActiveSubsection} mobileGrid={view.startsWith('admin')}/>}
 
-        {view === 'home' && <div className="flex flex-col gap-3 sm:gap-5">
-            <section className="rounded-2xl border border-white/[.07] bg-dark-900/65 p-2">
+        {view === 'home' && <div className="grid grid-cols-1 items-start gap-3 sm:gap-4 lg:grid-cols-2">
+            <section className="order-0 rounded-2xl border border-white/[.07] bg-dark-900/65 p-2 lg:col-span-2">
                 <label className="relative block"><Search className="pointer-events-none absolute right-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-dark-400"/><input value={settingsQuery} onChange={event=>setSettingsQuery(event.target.value)} className="input w-full !pr-10 !pl-10 text-right" placeholder="جست‌وجو در تنظیمات" aria-label="جست‌وجو در تنظیمات"/>{settingsQuery&&<button type="button" onClick={()=>setSettingsQuery('')} className="btn-icon absolute left-1.5 top-1/2 h-8 w-8 -translate-y-1/2" aria-label="پاک‌کردن جست‌وجو"><XCircle className="h-4 w-4"/></button>}</label>
                 {settingsQuery.trim()&&<div className="mt-2 grid gap-1 sm:grid-cols-2">{settingsSearchResults.length?settingsSearchResults.map(item=><button type="button" key={item.view} onClick={()=>{setSettingsQuery('');setActiveSubsection(null);setView(item.view)}} className="flex min-h-14 items-center gap-3 rounded-xl px-3 text-right transition hover:bg-white/[.055] focus-visible:bg-white/[.055]"><Search className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{item.title}</strong><small className="block truncate text-dark-400">{item.text}</small></span><ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/></button>):<p className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}</div>}
             </section>
-            <section className="overflow-hidden rounded-3xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85 p-4 sm:p-5">
+            <section className="order-1 overflow-hidden rounded-3xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85 p-3 sm:p-5 lg:col-span-2">
                 <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                     <ProfileSummaryCard user={user} title={displayName}/>
                     <SummaryCard icon={<HardDrive/>} title={storage ? formatFileSize(storage.total_size) : '…'} text="فضای استفاده‌شده" />
                 </div>
             </section>
+            <section aria-label="دسترسی‌های پرکاربرد تنظیمات" className="order-2 grid grid-cols-3 gap-2 lg:col-span-2">{([{title:'ظاهر و رنگ',icon:<Palette/>,target:'appearance'},{title:'فایل‌ها',icon:<FolderPlus/>,target:'files'},{title:'متن و صدا',icon:<AudioLines/>,target:'tts'}] as const).map(item=><button type="button" key={item.target} onClick={()=>setView(item.target)} className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border border-primary-400/15 bg-primary-500/[.06] px-1 text-[11px] font-semibold text-primary-100 transition hover:bg-primary-500/[.12] sm:min-h-20 sm:flex-row sm:gap-3 sm:text-sm"><span className="[&>svg]:h-5 [&>svg]:w-5">{item.icon}</span>{item.title}</button>)}</section>
 
             <SettingsGroup title="حساب و امنیت" text="ورود، دستگاه‌ها و دسترسی دیگران" icon={<Shield/>} layout={homeLayout}>
                 <SettingsButton layout={homeLayout} icon={<Users/>} title="حساب‌ها" text="افزودن حساب، جابه‌جایی و پشتیبان" onClick={() => setView('accounts')} />
@@ -532,6 +534,7 @@ export default function SettingsPage() {
             </Card>
             <Card id="appearance-color" icon={<Palette/>} title="رنگ کمد" subtitle="یکی از رنگ‌های آماده را انتخاب کن یا رنگ خودت را با نام دلخواه بساز."><div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{(Object.entries(colorThemes) as [ColorTheme, typeof colorThemes[ColorTheme]][]).map(([key,item]) => <button key={key} onClick={() => chooseTheme(key)} className={`flex min-h-12 items-center justify-between gap-2 rounded-2xl border px-3 transition ${theme===key?'border-primary-300/50 bg-primary-500/15 text-white shadow-lg shadow-primary-950/20':'border-white/[.07] bg-dark-800/60 text-dark-200 hover:border-white/15'}`}><span className="flex items-center gap-2"><span className="h-6 w-6 rounded-xl ring-2 ring-white/10" style={{backgroundColor:item.dot}}/>{item.label}</span>{theme===key&&<Check className="h-4 w-4 text-primary-200"/>}</button>)}</div></Card>
         </div>}
+        {view === 'appearance' && <Card id="appearance-quick" icon={<Palette/>} title="دسترسی سریع" subtitle="رنگ‌ها و کشوهایی را که در منوی سریع صفحهٔ اصلی می‌بینی انتخاب کن."><QuickAccessSettings/></Card>}
         {view === 'appearance' && <Card id="appearance-player" icon={<AudioLines/>} title="پخش‌کنندهٔ کوچک" subtitle="وقتی پخش را کوچک می‌کنی، کدام نما ابتدا باز شود؟"><div className="mt-3 grid grid-cols-2 gap-2">{([{value:'badge',label:'نشان کوچک'},{value:'bar',label:'نوار یک‌سطری'}] as const).map(item=><button type="button" key={item.value} aria-pressed={miniPlayerDefault===item.value} onClick={()=>{setMiniPlayerDefault(item.value);localStorage.setItem('komod-mini-player-default',item.value);window.dispatchEvent(new Event('komod-mini-player-default-changed'))}} className={`min-h-11 rounded-xl border px-3 text-xs ${miniPlayerDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></Card>}
         {view === 'appearance' && <Card id="appearance-display" icon={<FileStack/>} title="موارد قابل نمایش" subtitle="اطلاعاتی را که روی فایل‌ها و کشوها می‌بینی انتخاب کن."><SettingsLazy><CardDisplaySettings><TagDisplaySettingsPanel/></CardDisplaySettings></SettingsLazy></Card>}
 
@@ -620,7 +623,7 @@ const SETTINGS_GROUPS_EVENT='komod-settings-groups-toggle';
 function setAllSettingsGroups(open:boolean){localStorage.setItem(SETTINGS_GROUPS_MODE_KEY,open?'open':'closed');window.dispatchEvent(new CustomEvent(SETTINGS_GROUPS_EVENT,{detail:{open}}));}
 function SettingsGroup({title,text,icon,layout,children}:{title:string;text:string;icon:React.ReactElement;layout:SettingsHomeLayout;children:React.ReactNode}) {
     const storageKey=`komod-settings-group:${title}`;
-    const [open,setOpen]=useState(()=>{const own=localStorage.getItem(storageKey);if(own!==null)return own==='1';return title==='ظاهر و مطالعه'&&window.matchMedia('(max-width: 640px)').matches||localStorage.getItem(SETTINGS_GROUPS_MODE_KEY)==='open'});
+    const [open,setOpen]=useState(()=>{const own=localStorage.getItem(storageKey);if(own!==null)return own==='1';return localStorage.getItem(SETTINGS_GROUPS_MODE_KEY)!=='closed'});
     useEffect(()=>{const listener=(event:Event)=>{const next=Boolean((event as CustomEvent<{open:boolean}>).detail?.open);localStorage.setItem(storageKey,next?'1':'0');setOpen(next)};window.addEventListener(SETTINGS_GROUPS_EVENT,listener);return()=>window.removeEventListener(SETTINGS_GROUPS_EVENT,listener)},[storageKey]);
     const toggle=()=>setOpen(value=>{const next=!value;localStorage.setItem(storageKey,next?'1':'0');return next});
     const contentClass=layout==='list'?'grid grid-cols-1 gap-2':layout==='compact'?'grid grid-cols-2 auto-rows-fr gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 lg:grid-cols-3';

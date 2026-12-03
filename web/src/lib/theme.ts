@@ -10,7 +10,7 @@ export type ColorTheme = keyof typeof colorThemes;
 export type ActiveTheme = ColorTheme | 'custom';
 export const appearanceThemes = {
     dark: { label: 'نیمه‌شب', description: 'پوسته فعلی با زمینه سرمه‌ای', colors: ['#0f172a', '#020617', '#a855f7'] },
-    black: { label: 'مشکی AMOLED', description: 'مشکی عمیق و کم‌نور', colors: ['#111113', '#000000', '#a855f7'] },
+    black: { label: 'مشکی', description: 'مشکی عمیق و کم‌نور', colors: ['#111113', '#000000', '#a855f7'] },
     graphite: { label: 'ذغالی', description: 'خنثی و نرم با خاکستری تیره', colors: ['#27272a', '#09090b', '#a855f7'] },
     ocean: { label: 'اقیانوسی', description: 'سرمه‌ای و فیروزه‌ای آرام', colors: ['#123b48', '#020d13', '#22d3ee'] },
     forest: { label: 'جنگلی', description: 'سبز تیره و طبیعی', colors: ['#1f4939', '#05120e', '#34d399'] },
