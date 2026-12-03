@@ -20,6 +20,13 @@ VIDEO_FORMATS = {"mp4", "mkv", "webm", "mov"}
 AUDIO_FORMATS = {"mp3", "m4a", "aac", "wav", "flac", "ogg"}
 IMAGE_FORMATS = {"jpg", "jpeg", "png", "webp", "avif"}
 RUNNING_STATES = {"queued", "preparing", "processing", "saving"}
+COMPRESSION_PRESETS = {
+    "smallest": {"video_crf": 32, "video_height": 480, "fps": 24, "audio_bitrate": 80, "image_quality": 45, "image_size": 960},
+    "balanced": {"video_crf": 25, "video_height": 720, "fps": 0, "audio_bitrate": 160, "image_quality": 72, "image_size": 1600},
+    "best": {"video_crf": 19, "video_height": 0, "fps": 0, "audio_bitrate": 256, "image_quality": 92, "image_size": 0},
+    "web": {"video_crf": 27, "video_height": 1080, "fps": 30, "audio_bitrate": 128, "image_quality": 76, "image_size": 1600},
+    "social": {"video_crf": 23, "video_height": 1080, "fps": 30, "audio_bitrate": 192, "image_quality": 82, "image_size": 1080},
+}
 CODEC_ENCODERS = {
     "h264": ("libx264",),
     "h265": ("libx265",),
@@ -69,10 +76,6 @@ def output_extension(operation: str, source_type: str, options: dict[str, Any]) 
     allowed = VIDEO_FORMATS if source_type == "video" else AUDIO_FORMATS if source_type == "audio" else IMAGE_FORMATS
     if requested in allowed: return requested
     return "mp4" if source_type == "video" else "mp3" if source_type == "audio" else "webp"
-
-
-def _preset_value(options: dict[str, Any], values: dict[str, int], default: int) -> int:
-    return values.get(str(options.get("preset") or "balanced"), default)
 
 
 def _video_codec(extension: str, options: dict[str, Any]) -> tuple[str, str]:
@@ -203,15 +206,17 @@ def build_ffmpeg_command(operation: str, inputs: list[Path], output: Path, sourc
         if extension == "mp4": command += ["-movflags", "+faststart"]
         return command + [str(output)]
     preset = str(options.get("preset") or "balanced")
+    profile = COMPRESSION_PRESETS.get(preset, COMPRESSION_PRESETS["balanced"])
     if operation == "extract_audio" or source_type == "audio" or extension in AUDIO_FORMATS:
-        bitrate = _int(options.get("audio_bitrate"), 160, 32, 512) if preset == "custom" else _preset_value(options, {"smallest":96,"balanced":160,"best":256,"web":128,"social":128}, 160)
+        bitrate = _int(options.get("audio_bitrate"), 160, 32, 512) if preset == "custom" else profile["audio_bitrate"]
+        if extension == "mp3": bitrate = min(320, bitrate)
         audio_codec = {"mp3":"libmp3lame", "m4a":"aac", "aac":"aac", "wav":"pcm_s16le", "flac":"flac", "ogg":"libvorbis"}.get(extension, "aac")
         command += ["-vn", "-c:a", audio_codec]
         if extension not in {"wav", "flac"}: command += ["-b:a", f"{bitrate}k"]
     elif source_type == "image":
         command += ["-frames:v", "1"]
-        size = _int(options.get("resolution") or options.get("width"), 0, 0, 16_384)
-        quality = _int(options.get("quality"), 72, 20, 95) if preset == "custom" else _preset_value(options, {"smallest":48,"balanced":72,"best":92,"web":76,"social":82}, 72)
+        size = _int(options.get("resolution") or options.get("width") or (profile["image_size"] if operation == "compress" and preset != "custom" else 0), 0, 0, 16_384)
+        quality = _int(options.get("quality"), 72, 20, 95) if preset == "custom" else profile["image_quality"]
         if size: command += ["-vf", f"scale=min({size}\\,iw):-2"]
         if extension in {"jpg", "jpeg"}: command += ["-c:v", "mjpeg", "-q:v", str(max(2, round((100-quality)/4)))]
         elif extension == "webp": command += ["-c:v", "libwebp", "-quality", str(quality)]
@@ -220,17 +225,20 @@ def build_ffmpeg_command(operation: str, inputs: list[Path], output: Path, sourc
     else:
         codec, encoder = _video_codec(extension, options)
         quality = _int(options.get("quality"), 72, 20, 95)
-        crf = max(14, min(38, round(51-quality*.39))) if preset == "custom" else _preset_value(options, {"smallest":30,"balanced":24,"best":19,"web":25,"social":23}, 24)
+        crf = max(14, min(38, round(51-quality*.39))) if preset == "custom" else profile["video_crf"]
         if codec in {"vp9", "av1"}: crf = min(45, crf + 7)
-        command += ["-c:v", encoder, "-crf", str(crf)]
-        if encoder in {"libx264", "libx265"}: command += ["-preset", "veryfast" if preset == "smallest" else "medium" if preset == "best" else "fast"]
-        elif encoder == "libvpx-vp9": command += ["-b:v", "0", "-deadline", "good", "-cpu-used", "7" if preset == "smallest" else "4" if preset == "best" else "5"]
-        elif encoder == "libsvtav1": command += ["-preset", "11" if preset == "smallest" else "7" if preset == "best" else "9"]
-        elif encoder == "libaom-av1": command += ["-b:v", "0", "-cpu-used", "8" if preset == "smallest" else "5" if preset == "best" else "7"]
-        height, fps = _int(options.get("resolution"),0,0,4320), _int(options.get("fps"),0,0,120)
+        video_bitrate = _int(options.get("video_bitrate"), 0, 0, 50_000) if preset == "custom" else 0
+        command += ["-c:v", encoder]
+        command += ["-b:v", f"{video_bitrate}k"] if video_bitrate else ["-crf", str(crf)]
+        if encoder in {"libx264", "libx265"}: command += ["-preset", "veryfast" if preset == "smallest" else "slow" if preset == "best" else "medium" if preset == "web" else "fast"]
+        elif encoder == "libvpx-vp9": command += ([] if video_bitrate else ["-b:v", "0"]) + ["-deadline", "good", "-cpu-used", "7" if preset == "smallest" else "3" if preset == "best" else "4" if preset == "web" else "5"]
+        elif encoder == "libsvtav1": command += ["-preset", "11" if preset == "smallest" else "6" if preset == "best" else "8" if preset == "web" else "9"]
+        elif encoder == "libaom-av1": command += ([] if video_bitrate else ["-b:v", "0"]) + ["-cpu-used", "8" if preset == "smallest" else "5" if preset == "best" else "6" if preset == "web" else "7"]
+        height = _int(options.get("resolution") or (profile["video_height"] if operation == "compress" and preset != "custom" else 0), 0, 0, 4320)
+        fps = _int(options.get("fps") or (profile["fps"] if operation == "compress" and preset != "custom" else 0), 0, 0, 120)
         filters = ([f"scale=-2:min({height}\\,ih)"] if height else []) + ([f"fps={fps}"] if fps else [])
         if filters: command += ["-vf", ",".join(filters)]
-        bitrate = _int(options.get("audio_bitrate"), 128, 32, 512) if preset == "custom" else _preset_value(options, {"smallest":96,"balanced":128,"best":192,"web":128,"social":128}, 128)
+        bitrate = _int(options.get("audio_bitrate"), 160, 32, 512) if preset == "custom" else profile["audio_bitrate"]
         command += ["-c:a", "libopus" if extension == "webm" else "aac", "-b:a", f"{bitrate}k"]
         if codec == "h265" and extension in {"mp4", "mov"}: command += ["-tag:v", "hvc1"]
         if extension == "mp4": command += ["-movflags", "+faststart"]

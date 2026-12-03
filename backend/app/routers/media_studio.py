@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..media_studio import AUDIO_FORMATS, CODEC_COMPATIBILITY, IMAGE_FORMATS, RUNNING_STATES, VIDEO_FORMATS, media_studio, new_job_id, output_extension
+from ..media_studio import AUDIO_FORMATS, CODEC_COMPATIBILITY, COMPRESSION_PRESETS, IMAGE_FORMATS, RUNNING_STATES, VIDEO_FORMATS, media_studio, new_job_id, output_extension
 from ..models import File, Folder, ProcessingJob, User
 
 router = APIRouter(prefix="/media-studio", tags=["Media Studio"])
@@ -48,7 +48,8 @@ async def capabilities(_: User = Depends(get_current_user)):
             "formats":{"video":sorted(VIDEO_FORMATS),"audio":sorted(AUDIO_FORMATS),"image":sorted(IMAGE_FORMATS)},
             "codecs":codecs,
             "codec_compatibility":{container:[codec for codec in compatible if codec in codecs] for container,compatible in CODEC_COMPATIBILITY.items()},
-            "presets":["smallest","balanced","best","web","social","custom"]}
+            "presets":["smallest","balanced","best","web","social","custom"],
+            "compression_profiles":COMPRESSION_PRESETS}
 
 
 @router.get("/jobs")

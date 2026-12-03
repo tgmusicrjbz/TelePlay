@@ -16,6 +16,29 @@ class MediaStudioCommandTests(unittest.TestCase):
         self.assertIn("scale=-2:min(720\\,ih),fps=30",command)
         self.assertEqual(command[-1],"output.mp4")
 
+    def test_compression_presets_change_video_audio_and_image_settings(self):
+        small=build_ffmpeg_command("compress",[Path("in.mp4")],Path("small.mp4"),"video",{"preset":"smallest"})
+        best=build_ffmpeg_command("compress",[Path("in.mp4")],Path("best.mp4"),"video",{"preset":"best"})
+        self.assertEqual(small[small.index("-crf")+1],"32")
+        self.assertEqual(best[best.index("-crf")+1],"19")
+        self.assertIn("scale=-2:min(480\\,ih),fps=24",small)
+        self.assertNotIn("-vf",best)
+        self.assertEqual(small[small.index("-b:a")+1],"80k")
+        self.assertEqual(best[best.index("-b:a")+1],"256k")
+        audio=build_ffmpeg_command("compress",[Path("in.mp3")],Path("out.mp3"),"audio",{"preset":"smallest"})
+        self.assertEqual(audio[audio.index("-b:a")+1],"80k")
+        image=build_ffmpeg_command("compress",[Path("in.png")],Path("out.webp"),"image",{"preset":"smallest"})
+        self.assertIn("scale=min(960\\,iw):-2",image)
+        self.assertEqual(image[image.index("-quality")+1],"45")
+
+    def test_custom_bitrates_reach_encoder_and_mp3_is_clamped(self):
+        video=build_ffmpeg_command("compress",[Path("in.mp4")],Path("out.mp4"),"video",{"preset":"custom","video_bitrate":2500,"audio_bitrate":224})
+        self.assertEqual(video[video.index("-b:v")+1],"2500k")
+        self.assertNotIn("-crf",video)
+        self.assertEqual(video[video.index("-b:a")+1],"224k")
+        audio=build_ffmpeg_command("compress",[Path("in.mp3")],Path("out.mp3"),"audio",{"preset":"custom","audio_bitrate":512})
+        self.assertEqual(audio[audio.index("-b:a")+1],"320k")
+
     def test_extract_audio_rejects_video_extension(self):
         self.assertEqual(output_extension("extract_audio","video",{"format":"mp4"}),"mp3")
         self.assertEqual(output_extension("extract_audio","video",{"format":"flac"}),"flac")

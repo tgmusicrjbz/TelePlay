@@ -1590,7 +1590,10 @@ async def list_files(
         # Older notes predate the local content index. Populate them on the
         # first content search so existing libraries become searchable too.
         search_terms = [term.strip() for term in re.split(r"[;؛,،]+", search.strip()) if term.strip()]
-        if any(not term.startswith("#") for term in search_terms):
+        # Media-only searches never need the text-note backfill. Running that
+        # migration from Media Studio made the first search unnecessarily slow.
+        searches_text = not file_type or bool({item.strip() for item in file_type.split(",")} & {"text", "document"})
+        if searches_text and any(not term.startswith("#") for term in search_terms):
             await index_missing_text_notes(db, current_user.id)
         # Semicolon-separated groups are alternatives (OR). Terms separated by a
         # comma inside each group must all match (AND). Persian punctuation is
