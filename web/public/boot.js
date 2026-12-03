@@ -46,6 +46,9 @@
   const bootStatus = document.getElementById('komod-startup-status');
   let ready = false;
   let recovering = false;
+  let autoTimer;
+  let probeFailures = 0;
+  const reloadKey = 'komod-auto-recovery-reloads';
   let rootObserver;
   const firstSuccessful = probes => new Promise((resolve, reject) => {
     let failures = 0;
@@ -70,6 +73,8 @@
   const finishReady = () => {
     if (ready) return;
     ready = true;
+    clearTimeout(autoTimer);
+    sessionStorage.removeItem(reloadKey);
     rootObserver?.disconnect();
     if (bootStatus) bootStatus.style.display = 'none';
     if (recovery) recovery.style.display = 'none';
@@ -79,17 +84,19 @@
     rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
     rootObserver.observe(root, { childList: true });
   }
-  const showIfBlank = () => {
-    const root = document.getElementById('root');
-    if (!ready && (!root?.childElementCount || root.querySelector('[data-komod-boot]')) && recovery) recovery.style.display = 'flex';
+  const scheduleAutomaticRecovery = (delay = 15000) => {
+    clearTimeout(autoTimer);
+    if (!ready) autoTimer = setTimeout(() => void recoverApplication(true), delay);
   };
-  const recoverApplication = async () => {
+  const recoverApplication = async (silent = false) => {
     if (recovering || ready) return;
     recovering = true;
-    if (recovery) recovery.style.display = 'flex';
-    recovery.disabled = true;
-    recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)"><span class="komod-boot-spinner" aria-hidden="true"></span></span><span>در حال بازیابی…</span>';
-    setBootStatus('در حال دریافت نسخهٔ سالم برنامه…');
+    if (!silent) {
+      if (recovery) recovery.style.display = 'flex';
+      recovery.disabled = true;
+      recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)"><span class="komod-boot-spinner" aria-hidden="true"></span></span><span>در حال بازیابی…</span>';
+      setBootStatus('در حال دریافت نسخهٔ سالم برنامه…');
+    }
     let reachable = false;
     try {
       if (navigator.onLine) {
@@ -109,18 +116,24 @@
         catch { reachable = false; }
         finally { clearTimeout(timer); controller.abort(); }
       }
+      if (ready || rootHasContent()) { recovering = false; return; }
       if (reachable) {
         const tasks = [];
         if ('serviceWorker' in navigator) tasks.push(navigator.serviceWorker.getRegistrations().then(items => Promise.allSettled(items.map(item => item.unregister()))));
         if ('caches' in window) tasks.push(caches.keys().then(keys => Promise.allSettled(keys.filter(key => key.startsWith('komod-shell-')).map(key => caches.delete(key)))));
         await Promise.allSettled(tasks);
       } else if ('serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.ready.catch(() => null);
+        const registration = await navigator.serviceWorker.getRegistration().catch(() => null);
         registration?.active?.postMessage({ type: 'WARM_OFFLINE' });
       }
     } catch {}
     if (!reachable) {
       recovering = false;
+      if (silent) {
+        probeFailures += 1;
+        scheduleAutomaticRecovery(Math.min(30000, 5000 * 2 ** Math.min(probeFailures, 3)));
+        return;
+      }
       if (recovery) {
         recovery.disabled = false;
         recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>تلاش دوباره</span>';
@@ -128,30 +141,32 @@
       setBootStatus(navigator.onLine ? 'سرور هنوز پاسخ نداده است؛ اتصال یا VPN را بررسی کن و دوباره تلاش کن.' : 'اینترنت دستگاه قطع است؛ برای بازیابی نسخهٔ برنامه باید آنلاین شوی.', false);
       return;
     }
-    setBootStatus('نسخهٔ سالم دریافت شد؛ در حال بازکردن کمد…');
+    const previous = JSON.parse(sessionStorage.getItem(reloadKey) || 'null');
+    const reloads = previous && Date.now() - previous.since < 5 * 60 * 1000 ? previous.count : 0;
+    if (silent && reloads >= 2) {
+      recovering = false;
+      if (recovery) recovery.style.display = 'flex';
+      return;
+    }
+    sessionStorage.setItem(reloadKey, JSON.stringify({ since: reloads ? previous.since : Date.now(), count: reloads + 1 }));
+    if (!silent) setBootStatus('نسخهٔ سالم دریافت شد؛ در حال بازکردن کمد…');
     const target = new URL(location.href);
     target.searchParams.delete('recover');
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
-  // A cold server or a slow mobile connection can legitimately need more than
-  // five seconds to download and evaluate the entry bundle. Automatically
-  // clearing caches and reloading at that point interrupted the very request
-  // that would have completed startup, creating a recovery loop. Recovery is
-  // therefore offered as a manual fallback and never races normal boot.
+  // Give slow connections time to finish the initial bundle. Probe and recover
+  // silently afterward; cap successful reloads so a broken bundle cannot loop.
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    setBootStatus(navigator.onLine
-      ? 'در حال آماده‌سازی کمد…'
-      : 'اینترنت قطع است؛ نسخهٔ ذخیره‌شده در حال بازشدن است…');
+    setBootStatus('در حال آماده‌سازی کمد…');
   }, 3000);
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    setBootStatus(navigator.onLine
-      ? 'راه‌اندازی هنوز کامل نشده؛ می‌توانی کمی صبر کنی یا بازیابی را امتحان کنی.'
-      : 'اینترنت قطع است؛ در حال تلاش برای باز کردن نسخهٔ ذخیره‌شده…');
+    if (navigator.onLine) scheduleAutomaticRecovery(5000);
   }, 7000);
-  setTimeout(showIfBlank, 9000);
+  setTimeout(() => { if (!ready && !rootHasContent()) scheduleAutomaticRecovery(1000); }, 14000);
+  window.addEventListener('online', () => { if (!ready && !rootHasContent()) { probeFailures = 0; scheduleAutomaticRecovery(1000); } });
   recovery?.addEventListener('click', () => void recoverApplication());
   window.addEventListener('komod-app-ready', finishReady);
 })();

@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import os
 from pathlib import Path
+from typing import Awaitable, Callable
 import re
 import shutil
 import subprocess
@@ -219,8 +220,11 @@ class GeminiSTTProvider:
         ready = [key for key in ordered if self.cooldowns.get(key, datetime.min) <= now]
         return ready or ordered
 
-    async def transcribe(self, path: Path, mime_type: str, prompt: str) -> str:
+    async def transcribe(self, path: Path, mime_type: str, prompt: str, on_fallback: Callable[[str], Awaitable[None]] | None = None) -> str:
         last_error: Exception | None = None
+        async def report(message: str) -> None:
+            if on_fallback:
+                await on_fallback(message)
         async with self._key_lock:
             ordered_keys = self._ordered_keys()
             if ordered_keys:
@@ -234,35 +238,61 @@ class GeminiSTTProvider:
                 # selected model refuses or truncates its answer. If it also
                 # fails, the queue will split this part into smaller chunks.
                 fallback_model = "gemini-2.5-flash" if self.stt_model != "gemini-2.5-flash" else "gemini-3.8-flash"
+                await report(f"پاسخ مدل کامل نبود؛ تلاش با مدل جایگزین {fallback_model}")
                 try:
                     return await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
                 except (IncompleteTranscriptError, GeminiRequestError, TimeoutError, URLError):
                     raise error
             except GeminiRequestError as error:
                 last_error = error
-                if error.status == 404:
+                if error.status in {400, 404, 500, 502, 503, 504}:
                     fallback_models = ["gemini-2.5-flash-lite", "gemini-3.8-flash"] if "lite" in self.stt_model else ["gemini-2.5-flash", "gemini-3.8-flash"]
                     for fallback_model in fallback_models:
                         if fallback_model == self.stt_model:
                             continue
+                        await report(f"مدل انتخابی پاسخ نداد؛ تلاش با مدل جایگزین {fallback_model}")
                         try:
                             result = await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
                             return result
                         except GeminiRequestError as fallback_error:
                             last_error = fallback_error
                             error = fallback_error
+                        except IncompleteTranscriptError as fallback_error:
+                            last_error = fallback_error
+                            continue
+                        except (RuntimeError, TimeoutError, URLError) as fallback_error:
+                            last_error = fallback_error
+                            continue
+                if isinstance(last_error, IncompleteTranscriptError):
+                    raise last_error
                 if error.status == 400:
                     raise RuntimeError(f"فایل صوتی یا تنظیمات پذیرفته نشد: {error.user_detail()}") from error
                 if error.status in {429, 500, 502, 503, 504}:
                     self.cooldowns[key] = datetime.utcnow() + timedelta(seconds=60 if error.status == 429 else 15)
+                    await report("سرویس یا سهمیهٔ این اتصال پاسخ نداد؛ تلاش با کلید بعدی")
                     continue
                 if error.status in {401, 403}:
                     self.cooldowns[key] = datetime.utcnow() + timedelta(minutes=10)
+                    await report("کلید فعلی پذیرفته نشد؛ تلاش با کلید بعدی")
                     continue
                 raise
+            except RuntimeError as error:
+                last_error = error
+                for fallback_model in ("gemini-2.5-flash", "gemini-3.8-flash"):
+                    if fallback_model == self.stt_model:
+                        continue
+                    await report(f"پردازش با مدل انتخابی انجام نشد؛ تلاش با مدل جایگزین {fallback_model}")
+                    try:
+                        return await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
+                    except (GeminiRequestError, RuntimeError, TimeoutError, URLError) as fallback_error:
+                        last_error = fallback_error
+                await report("مدل‌های جایگزین هم پاسخ ندادند؛ بررسی کلید بعدی")
             except (TimeoutError, URLError) as error:
                 last_error = error
                 self.cooldowns[key] = datetime.utcnow() + timedelta(seconds=15)
+                await report("اتصال به مدل قطع شد؛ تلاش با اتصال بعدی")
+        if isinstance(last_error, IncompleteTranscriptError):
+            raise last_error
         if isinstance(last_error, GeminiRequestError):
             if last_error.status == 429:
                 detail = "سهمیه یا محدودیت درخواست همه کلیدهای Gemini پر شده است. کمی بعد دوباره تلاش کن."
@@ -275,6 +305,8 @@ class GeminiSTTProvider:
             raise RuntimeError(f"تبدیل صدا با {self.stt_model} انجام نشد: {detail}") from last_error
         if isinstance(last_error, (TimeoutError, URLError)):
             raise RuntimeError("سرور کمد نتوانست به Gemini متصل شود؛ اتصال خروجی سرور را بررسی کن.") from last_error
+        if isinstance(last_error, RuntimeError):
+            raise last_error
         raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.") from last_error
 
     async def refine_text(self, content: str, instruction: str) -> str:
@@ -408,7 +440,9 @@ class GeminiSTTProvider:
                 except GeminiRequestError as error:
                     if error.status not in {400, 404}:
                         raise
-                    logger.warning("Dedicated transcription model unavailable; using Gemini 3.8 Flash fallback (%s)", error.status)
+                    # Let the queue announce the model switch and try its
+                    # configured fallbacks instead of switching invisibly.
+                    raise
                 else:
                     text = extract_interaction_text(result)
                     if not text:
@@ -716,10 +750,14 @@ class STTQueue:
                 if source_duration <= 0:
                     source_duration = await asyncio.to_thread(probe_media_duration, media_path)
                 async def transcribe_with_recovery(path: Path, media_type: str, prompt: str, label: str) -> str:
+                    async def notify(message: str) -> None:
+                        self.statuses[job.id].update(state="transcribing", message=message)
+                        await self._persist_status(job.id)
                     try:
                         async with self.request_semaphore:
-                            return await provider.transcribe(path, media_type, prompt)
+                            return await provider.transcribe(path, media_type, prompt, on_fallback=notify)
                     except IncompleteTranscriptError:
+                        await notify("پاسخ کامل نبود؛ تقسیم صدا به قطعه‌های کوتاه‌تر و تلاش دوباره")
                         retry_dir = Path(directory) / f"retry-{label}"
                         retry_duration = await asyncio.to_thread(probe_media_duration, path)
                         retry_parts = await asyncio.to_thread(split_long_media, path, retry_dir, retry_duration, 45, True)
@@ -730,7 +768,7 @@ class STTQueue:
                             if self.controls.get(job.id):
                                 return ""
                             async with self.request_semaphore:
-                                recovered.append(await provider.transcribe(retry_part, "audio/mpeg", prompt))
+                                recovered.append(await provider.transcribe(retry_part, "audio/mpeg", prompt, on_fallback=notify))
                         return "\n\n".join(recovered)
                 segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration)
                 if not segments and shutil.which("ffmpeg") and ((source.file_type == "video" and not has_audio_variant) or media_path.stat().st_size > 18 * 1024 * 1024):

@@ -20,6 +20,9 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
         if(params.has('recover')&&!params.has('recover_reset')){
             this.setState({recovering:'reset'});
             window.setTimeout(()=>void recoverApplication('/',{resetUiState:true}),80);
+        } else if(!params.has('recover') && navigator.onLine) {
+            this.setState({recovering:'retry'});
+            window.setTimeout(()=>void recoverApplication().catch(()=>this.setState({recovering:null})),400);
         }
         const token=localStorage.getItem('access_token');
         if(!token)return;
@@ -40,6 +43,7 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
 
     render() {
         if (!this.state.failed) return this.props.children;
+        if (this.state.recovering) return <main className="flex min-h-dvh items-center justify-center bg-dark-950" aria-busy="true"><span aria-label="در حال باز کردن برنامه" className="h-9 w-9 animate-spin rounded-full border-2 border-primary-400 border-t-transparent"/></main>;
         const offline = !navigator.onLine || localStorage.getItem('komod-force-offline') === '1';
         return (
             <main dir="rtl" className="flex min-h-dvh items-center justify-center bg-dark-950 p-5 text-white">

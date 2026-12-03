@@ -3,7 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -40,6 +40,24 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
             result = await provider.transcribe(Path("speech.mp3"), "audio/mpeg", "")
         self.assertEqual(result, "متن کامل")
         self.assertEqual(request.call_args.args[-1], "gemini-2.5-flash")
+
+    async def test_unavailable_model_reports_and_tries_fallback(self):
+        provider = GeminiSTTProvider(["test-key"], stt_model="gemini-3.8-flash")
+        notify = AsyncMock()
+        with patch.object(provider, "_request", side_effect=[GeminiRequestError(404, "model unavailable"), "متن کامل"]) as request:
+            result = await provider.transcribe(Path("speech.mp3"), "audio/mpeg", "", on_fallback=notify)
+        self.assertEqual(result, "متن کامل")
+        self.assertEqual(request.call_args.args[-1], "gemini-2.5-flash")
+        self.assertIn("مدل جایگزین", notify.await_args.args[0])
+
+    async def test_processing_error_tries_another_model(self):
+        provider = GeminiSTTProvider(["test-key"], stt_model="gemini-3.8-flash")
+        notify = AsyncMock()
+        with patch.object(provider, "_request", side_effect=[RuntimeError("processing failed"), "متن کامل"]) as request:
+            result = await provider.transcribe(Path("speech.mp3"), "audio/mpeg", "", on_fallback=notify)
+        self.assertEqual(result, "متن کامل")
+        self.assertEqual(request.call_args.args[-1], "gemini-2.5-flash")
+        self.assertIn("مدل جایگزین", notify.await_args.args[0])
 
     def test_transcript_removes_unsolicited_timestamps_and_reflows_lines(self):
         result = normalize_transcript("[00:01] جمله اول.\n00:04 - جمله دوم.\n\nگوینده دوم\nادامه صحبت")
