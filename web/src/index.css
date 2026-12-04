@@ -504,6 +504,15 @@ body {
   min-height: 2.5rem;
 }
 
+/* Selection menus need seven tools in a narrow row. The global button
+   minimum of 2.5rem would push the last tool outside the rounded panel. */
+.note-selection-toolbar .btn-icon {
+  min-width: 2rem;
+  min-height: 2rem;
+  flex-shrink: 0;
+  padding: .25rem;
+}
+
 /* ============================================
    INPUT COMPONENTS
    ============================================ */
