@@ -1116,6 +1116,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         <button onClick={togglePlay} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
                         <button onClick={playNext} className="btn-icon flex h-8 w-8" title="بعدی" aria-label="بعدی"><SkipForward className="h-4 w-4" /></button>
                     </div>
+                    <div id="komod-transfer-dock" className="flex max-w-[6.5rem] shrink-0 items-center gap-1 overflow-hidden" aria-label="وضعیت انتقال‌ها" />
                     {minimizedReader && (
                         <div className="relative flex shrink-0 items-center border-r border-white/10 pr-2">
                             <button onClick={onRestoreReader} className="flex h-10 max-w-36 items-center gap-1.5 rounded-xl px-1.5 text-blue-200 transition hover:bg-white/[.05]" title="بازکردن متن"><FileText className="h-5 w-5 shrink-0" /><span dir="auto" className="hidden max-w-20 truncate text-xs sm:block">{minimizedReader.file_name}</span></button>

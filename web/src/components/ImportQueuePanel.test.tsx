@@ -28,13 +28,9 @@ describe('ImportQueuePanel', () => {
         expect(screen.getByText('۱۰۰٪')).toBeInTheDocument();
     });
 
-    it('switches between compact row and column views', () => {
-        const onModeChange = vi.fn();
-        const { rerender } = render(<ImportQueuePanel jobs={jobs} mode="collapsed" onModeChange={onModeChange} onCancelAll={vi.fn()} onClearFinished={vi.fn()} onControl={vi.fn()} />);
-        fireEvent.click(screen.getByRole('button', { name: 'نمای تک‌ستونی' }));
-        expect(onModeChange).toHaveBeenCalledWith('column');
-        rerender(<ImportQueuePanel jobs={jobs} mode="column" onModeChange={onModeChange} onCancelAll={vi.fn()} onClearFinished={vi.fn()} onControl={vi.fn()} />);
-        fireEvent.click(screen.getByRole('button', { name: 'نمای تک‌سطری' }));
-        expect(onModeChange).toHaveBeenCalledWith('collapsed');
+    it('keeps the compact card horizontal and draggable without a handle', () => {
+        render(<ImportQueuePanel jobs={jobs} mode="collapsed" onModeChange={vi.fn()} onCancelAll={vi.fn()} onClearFinished={vi.fn()} onControl={vi.fn()} />);
+        expect(screen.queryByRole('button', { name: 'نمای تک‌ستونی' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'جابه‌جایی صف انتقال' })).not.toBeInTheDocument();
     });
 });

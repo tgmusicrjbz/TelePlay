@@ -45,6 +45,10 @@ async def parallel_stream_generator(
     active_clients = [client for client in clients if getattr(client, "is_connected", False)]
     if primary_client and getattr(primary_client, "is_connected", False) and primary_client not in active_clients:
         active_clients.insert(0, primary_client)
+    # A browser's first media range is small. Waiting for every helper bot's
+    # channel lookup delays the first byte even when the primary client is ready.
+    if length <= 4 * chunk_size and primary_client and getattr(primary_client, "is_connected", False):
+        active_clients = [primary_client]
     pool_size = len(active_clients)
     if concurrency is None:
         concurrency = max(pool_size, 1)

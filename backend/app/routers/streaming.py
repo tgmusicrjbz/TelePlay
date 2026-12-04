@@ -433,6 +433,11 @@ async def stream_file(
     file_size = getattr(media, "file_size", None) or file.file_size
     range_header = request.headers.get("range")
     from_bytes, until_bytes = parse_range_header(range_header, file_size)
+    if range_header and not download and file.file_type in {"audio", "video"} and re.fullmatch(r"bytes=\d+-", range_header.strip()):
+        # Return a bounded 206 response for open-ended browser requests. The
+        # browser asks for the next range as needed, while playback starts with
+        # a few chunks instead of scheduling the entire file before first byte.
+        until_bytes = min(until_bytes, from_bytes + 4 * 1024 * 1024 - 1)
     if from_bytes >= file_size or from_bytes < 0 or until_bytes < from_bytes:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
     req_length = until_bytes - from_bytes + 1

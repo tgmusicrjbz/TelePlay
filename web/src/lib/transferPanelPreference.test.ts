@@ -7,7 +7,7 @@ describe('transfer panel default', () => {
         expect(getTransferPanelDefault()).toBe('open');
         setTransferPanelDefault('row');
         expect(defaultTransferPanelMode()).toBe('collapsed');
-        setTransferPanelDefault('column');
-        expect(defaultTransferPanelMode()).toBe('column');
+        localStorage.setItem(TRANSFER_PANEL_DEFAULT_KEY,'column');
+        expect(defaultTransferPanelMode()).toBe('collapsed');
     });
 });

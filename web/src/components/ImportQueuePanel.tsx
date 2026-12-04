@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Columns2, Link2, Rows2, RefreshCw, Square, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Link2, RefreshCw, Square, Trash2, X } from 'lucide-react';
 import { importSourceLabel, type ImportStatus } from '../lib/importQueue';
 import FloatingTransferPanel from './FloatingTransferPanel';
 
@@ -31,10 +31,9 @@ export default function ImportQueuePanel({ jobs, mode, onModeChange, onCancelAll
 
     if (mode === 'collapsed' || mode === 'column') {
         return (
-            <FloatingTransferPanel id="صف انتقال" side="left" compact>
-                <div className={`flex items-center gap-1 rounded-2xl border border-white/10 bg-dark-900/95 p-1.5 text-xs shadow-2xl backdrop-blur-xl ${mode === 'column' ? 'w-24 flex-col pt-3' : 'min-h-12 rounded-full pl-2'}`}>
-                    <button onClick={() => onModeChange('open')} className={`flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-white/[.05] ${mode === 'column' ? 'w-full flex-col' : ''}`} title="نمایش صف لینک‌ها"><Link2 className="h-4 w-4 shrink-0 animate-pulse text-primary-300" /><span className="whitespace-nowrap">{activeCount.toLocaleString('fa-IR')} فعال</span><ChevronUp className="h-3.5 w-3.5 shrink-0" /></button>
-                    <button className="btn-icon h-7 w-7 shrink-0" onClick={() => onModeChange(mode === 'column' ? 'collapsed' : 'column')} title={mode === 'column' ? 'نمای تک‌سطری' : 'نمای تک‌ستونی'} aria-label={mode === 'column' ? 'نمای تک‌سطری' : 'نمای تک‌ستونی'}>{mode === 'column' ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</button>
+            <FloatingTransferPanel id="صف انتقال" side="left" compact dockContent={<button type="button" className="relative flex h-9 min-w-9 items-center justify-center gap-1 rounded-xl bg-primary-500/10 px-2 text-[10px] text-primary-200" title={`صف انتقال؛ ${activeCount.toLocaleString('fa-IR')} فعال`} aria-label={`نمایش صف انتقال؛ ${activeCount.toLocaleString('fa-IR')} فعال`} onClick={()=>onModeChange('open')}><Link2 className="h-4 w-4"/><span>{activeCount.toLocaleString('fa-IR')}</span></button>}>
+                <div className="flex min-h-12 items-center rounded-full border border-white/10 bg-dark-900/95 p-1.5 pl-2 text-xs shadow-2xl backdrop-blur-xl">
+                    <button onClick={() => onModeChange('open')} className="flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-white/[.05]" title="نمایش صف لینک‌ها"><Link2 className="h-4 w-4 shrink-0 animate-pulse text-primary-300" /><span className="whitespace-nowrap">{activeCount.toLocaleString('fa-IR')} فعال</span><ChevronUp className="h-3.5 w-3.5 shrink-0" /></button>
                 </div>
             </FloatingTransferPanel>
         );
@@ -48,7 +47,6 @@ export default function ImportQueuePanel({ jobs, mode, onModeChange, onCancelAll
                 {activeCount > 0 && <button className="btn-icon h-8 w-8 text-red-300" onClick={onCancelAll} title="لغو همه موارد صف"><Square className="h-4 w-4" /></button>}
                 <button className="btn-icon h-8 w-8" onClick={onClearFinished} title="پاک‌کردن موارد پایان‌یافته"><Trash2 className="h-4 w-4" /></button>
                 <button className="btn-icon h-8 w-8" onClick={() => onModeChange('collapsed')} title="جمع‌کردن به یک سطر"><ChevronDown className="h-4 w-4" /></button>
-                <button className="btn-icon h-8 w-8" onClick={() => onModeChange('column')} title="جمع‌کردن به یک ستون"><Columns2 className="h-4 w-4" /></button>
                 <button className="btn-icon h-8 w-8" onClick={() => onModeChange('hidden')} title="پنهان‌کردن وضعیت"><X className="h-4 w-4" /></button>
             </header>
             <div className="max-h-52 divide-y divide-white/[.05] overflow-y-auto px-2">

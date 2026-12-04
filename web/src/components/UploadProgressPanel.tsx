@@ -1,4 +1,4 @@
-import { ChevronUp, Columns2, Eye, Minus, Rows2, Upload, X } from 'lucide-react';
+import { ChevronUp, Eye, Minus, Upload, X } from 'lucide-react';
 import FloatingTransferPanel from './FloatingTransferPanel';
 
 export type UploadPanelMode = 'open' | 'collapsed' | 'column' | 'hidden';
@@ -24,10 +24,9 @@ export default function UploadProgressPanel({ progress, mode, onModeChange, onCa
 
     if (mode === 'collapsed' || mode === 'column') {
         return (
-            <FloatingTransferPanel id="وضعیت آپلود" side="right" compact>
-                <div className={`flex items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 text-xs shadow-2xl backdrop-blur-xl ${mode === 'column' ? 'w-24 flex-col pt-3' : 'min-h-12 rounded-full pl-2'}`}>
-                    <button onClick={() => onModeChange('open')} className={`flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-white/[.05] ${mode === 'column' ? 'w-full flex-col' : ''}`} title="نمایش جزئیات آپلود"><Upload className="h-4 w-4 shrink-0 animate-pulse text-primary-300" /><span className="whitespace-nowrap">{progress.index.toLocaleString('fa-IR')}/{progress.total.toLocaleString('fa-IR')}</span><span dir="ltr" className="font-bold text-primary-200">{processing ? '…' : `${percent}%`}</span><ChevronUp className="h-3.5 w-3.5 shrink-0" /></button>
-                    <button className="btn-icon h-7 w-7 shrink-0" onClick={() => onModeChange(mode === 'column' ? 'collapsed' : 'column')} title={mode === 'column' ? 'نمای تک‌سطری' : 'نمای تک‌ستونی'} aria-label={mode === 'column' ? 'نمای تک‌سطری' : 'نمای تک‌ستونی'}>{mode === 'column' ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</button>
+            <FloatingTransferPanel id="وضعیت آپلود" side="right" compact dockContent={<button type="button" className="flex h-9 min-w-9 items-center justify-center gap-1 rounded-xl bg-primary-500/10 px-2 text-[10px] text-primary-200" title={`آپلود ${processing?'در حال ذخیره':`${percent} درصد`}`} aria-label="نمایش وضعیت آپلود" onClick={()=>onModeChange('open')}><Upload className="h-4 w-4"/><span>{processing?'…':`${percent}%`}</span></button>}>
+                <div className="flex min-h-12 items-center rounded-full border border-primary-500/25 bg-dark-900/95 p-1.5 pl-2 text-xs shadow-2xl backdrop-blur-xl">
+                    <button onClick={() => onModeChange('open')} className="flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-white/[.05]" title="نمایش جزئیات آپلود"><Upload className="h-4 w-4 shrink-0 animate-pulse text-primary-300" /><span className="whitespace-nowrap">{progress.index.toLocaleString('fa-IR')}/{progress.total.toLocaleString('fa-IR')}</span><span dir="ltr" className="font-bold text-primary-200">{processing ? '…' : `${percent}%`}</span><ChevronUp className="h-3.5 w-3.5 shrink-0" /></button>
                 </div>
             </FloatingTransferPanel>
         );
@@ -43,7 +42,6 @@ export default function UploadProgressPanel({ progress, mode, onModeChange, onCa
                     <p className="mt-1 text-[10px] text-dark-500">{processing ? 'ارسال تمام شد؛ در حال ذخیره نهایی…' : 'در حال ارسال فایل جاری'}</p>
                 </div>
                 <button className="btn-icon h-8 w-8" onClick={() => onModeChange('collapsed')} title="نمایش خیلی کوچک"><Minus className="h-4 w-4" /></button>
-                <button className="btn-icon h-8 w-8" onClick={() => onModeChange('column')} title="نمای تک‌ستونی"><Columns2 className="h-4 w-4" /></button>
                 <button className="btn-icon h-8 w-8" onClick={() => onModeChange('hidden')} title="بستن وضعیت"><Eye className="h-4 w-4" /></button>
                 <button onClick={onCancel} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-500/10 text-red-300 hover:bg-red-500/20" title="لغو آپلود"><X className="h-4 w-4" /></button>
             </div>

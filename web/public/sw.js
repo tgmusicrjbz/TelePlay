@@ -16,6 +16,24 @@ async function trimCache(cacheName, maximumEntries) {
   await Promise.all(keys.slice(0, keys.length - maximumEntries).map(key => cache.delete(key)));
 }
 
+async function cacheRequiredAsset(cache, asset) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(asset, { cache: 'reload', signal: controller.signal });
+      if (!response.ok) throw new Error(`Shell asset ${asset}: ${response.status}`);
+      await cache.put(asset, response);
+      return;
+    } catch (error) {
+      if (attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async cache => {
@@ -26,7 +44,7 @@ self.addEventListener('install', event => {
       const requiredAssets = [...new Set(['/boot.js', ...CORE_BUILD_ASSETS, ...assetPaths])];
       // Keep the boot graph atomic. The previous worker remains active if the
       // HTML, entry script, CSS, or one of their static imports is unavailable.
-      await cache.addAll(requiredAssets.map(asset => new Request(asset, { cache: 'reload' })));
+      await Promise.all(requiredAssets.map(asset => cacheRequiredAsset(cache, asset)));
       await Promise.all([
         cache.put('/index.html', response.clone()),
         cache.put('/', response.clone()),
@@ -166,7 +184,7 @@ self.addEventListener('fetch', event => {
       try {
         return await fetch(request, { cache: 'no-store', signal: controller.signal });
       } catch {
-        return (await caches.match('/offline.html')) || new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="theme-color" content="#7c3aed"><title>کمد آفلاین است</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b16;color:#f8fafc;font-family:system-ui;padding:24px;box-sizing:border-box}.c{max-width:360px;text-align:center;border:1px solid #ffffff18;background:#111827;padding:28px;border-radius:24px}button{border:0;border-radius:14px;padding:12px 18px;background:#7c3aed;color:white;font:inherit}</style><div class="c"><h1>کمد آفلاین است</h1><p>پوستهٔ آفلاین هنوز روی این دستگاه آماده نشده. پس از اولین بازشدن کامل با اینترنت، بدون اینترنت هم در دسترس خواهد بود.</p><button onclick="location.reload()">تلاش دوباره</button></div></html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        return (await caches.match('/offline.html')) || new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="theme-color" content="#7c3aed"><title>کمد آفلاین است</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b16;color:#f8fafc;font-family:system-ui;padding:24px;box-sizing:border-box}.c{max-width:360px;text-align:center;border:1px solid #ffffff18;background:#111827;padding:28px;border-radius:24px}button{border:0;border-radius:14px;padding:12px 18px;background:#7c3aed;color:white;font:inherit}</style><div class="c"><h1>کمد آفلاین است</h1><p>پوستهٔ آفلاین هنوز روی این دستگاه آماده نشده. پس از اولین بازشدن کامل با اینترنت، بدون اینترنت هم در دسترس خواهد بود.</p><button onclick="retry()">تلاش دوباره</button></div><script>async function retry(){try{await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});const r=await fetch('/index.html',{cache:'no-store'});if(r.ok)location.replace('/')}catch(e){}}window.addEventListener('online',retry)</script></html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       } finally {
         clearTimeout(timeout);
       }
