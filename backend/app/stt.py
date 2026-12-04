@@ -31,7 +31,7 @@ from .models import File, Folder, TTSUsage, User
 from .gemini_keys import decrypt_user_keys
 from .processing_jobs import create_job, load_jobs, update_job
 from .services import sanitize_filename
-from .tts import GeminiRequestError, speech_parallelism
+from .tts import GeminiRequestError
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -430,7 +430,7 @@ class GeminiSTTProvider:
                 raise RuntimeError("آماده‌شدن فایل برای تبدیل بیش از حد طول کشید.")
             if selected_model in {"gemini-3.5-transcribe", "gemini-4-hydrogen"}:
                 payload = {
-                    "model": f"models/{selected_model}",
+                    "model": selected_model if selected_model == "gemini-4-hydrogen" else f"models/{selected_model}",
                     "input": [{"type": "file", "file_uri": file_uri}] if selected_model == "gemini-3.5-transcribe" else [
                         {"type": "text", "text": instruction},
                         {"type": "audio", "uri": file_uri, "mime_type": mime_type},
@@ -439,8 +439,11 @@ class GeminiSTTProvider:
                 if selected_model == "gemini-3.5-transcribe" and self.stt_mode == "smart":
                     payload["generation_config"] = {"transcription_config": {"mode": "smart"}}
                 endpoint = f"https://generativelanguage.googleapis.com/v1beta/interactions?{urlencode({'key': key})}"
+                headers = {"Content-Type": "application/json"}
+                if selected_model == "gemini-4-hydrogen":
+                    headers["Api-Revision"] = "2026-05-20"
                 try:
-                    result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"), 600)
+                    result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers=headers, method="POST"), 600)
                 except GeminiRequestError as error:
                     if error.status not in {400, 404}:
                         raise
@@ -791,7 +794,12 @@ class STTQueue:
                             async with self.request_semaphore:
                                 recovered.append(await provider.transcribe(retry_part, "audio/mpeg", prompt, on_fallback=notify))
                         return "\n\n".join(recovered)
-                segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration)
+                # Hydrogen can handle several minutes of audio in one request.
+                # Avoid turning an ordinary voice message into many concurrent
+                # API calls, which needlessly consumes project RPM and uploads.
+                hydrogen = provider.stt_model == "gemini-4-hydrogen"
+                segment_seconds = 8 * 60 if hydrogen else STT_SEGMENT_SECONDS
+                segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration, segment_seconds) if not hydrogen or source_duration > segment_seconds else []
                 if not segments and shutil.which("ffmpeg") and ((source.file_type == "video" and not has_audio_variant) or media_path.stat().st_size > 18 * 1024 * 1024):
                     compressed = Path(directory) / "speech.mp3"
                     command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(media_path), "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(compressed)]
@@ -802,7 +810,7 @@ class STTQueue:
                 if segments:
                     total_segments = len(segments)
                     chunks = [""] * total_segments
-                    parallelism = speech_parallelism(len(provider.api_keys), total_segments)
+                    parallelism = min(total_segments, max(1, min(4, len(provider.api_keys))))
                     for batch_start in range(0, total_segments, parallelism):
                         if self.controls.get(job.id):
                             return

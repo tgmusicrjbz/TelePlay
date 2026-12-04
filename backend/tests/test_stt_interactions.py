@@ -46,5 +46,6 @@ def test_hydrogen_uploads_audio_and_polls_interaction():
     assert result == "متن کامل صوت"
     interaction = next(request for request in requests if request.full_url.split("?")[0].endswith("/interactions"))
     payload = json.loads(interaction.data)
-    assert payload["model"] == "models/gemini-4-hydrogen"
+    assert payload["model"] == "gemini-4-hydrogen"
+    assert interaction.get_header("Api-revision") == "2026-05-20"
     assert payload["input"][1] == {"type": "audio", "uri": "files/audio-1", "mime_type": "audio/mpeg"}

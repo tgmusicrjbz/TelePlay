@@ -7,13 +7,19 @@ from pathlib import Path
 from urllib.error import HTTPError
 from unittest.mock import AsyncMock, patch
 
-from app.drive_exporter import GoogleDriveExporter
+from app.drive_exporter import GoogleDriveExporter, _verified_download_size
 from app.google_drive import FULL_SCOPE, PICKER_SCOPE, _upload_resumable
 
 
 def test_google_scopes_allow_uploading():
     assert FULL_SCOPE.endswith("/auth/drive")
     assert PICKER_SCOPE.endswith("/auth/drive.file")
+
+
+def test_drive_export_accepts_current_telegram_size_when_cabinet_metadata_is_stale():
+    assert _verified_download_size(4_000_000, 1_000_000, 4_000_000, "same", "same") == 4_000_000
+    assert _verified_download_size(1_000_000, 4_000_000, 4_000_000, "same", "same") is None
+    assert _verified_download_size(4_000_000, 4_000_000, 4_000_000, "original", "other") is None
 
 
 def test_drive_upload_resumes_from_server_confirmed_byte():
