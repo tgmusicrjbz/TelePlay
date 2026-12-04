@@ -376,7 +376,7 @@ class GeminiSTTProvider:
 
         # Short voice notes are faster as one inline request: this removes the
         # separate Files API upload and ACTIVE-state polling round trip.
-        if size <= 12 * 1024 * 1024 and selected_model != "gemini-3.5-transcribe":
+        if size <= 12 * 1024 * 1024 and selected_model not in {"gemini-3.5-transcribe", "gemini-4-hydrogen"}:
             payload={"contents":[{"role":"user","parts":[
                 {"text":instruction},
                 {"inlineData":{"mimeType":mime_type,"data":base64.b64encode(path.read_bytes()).decode("ascii")}},
@@ -428,12 +428,16 @@ class GeminiSTTProvider:
                 state = str(remote.get("state", "ACTIVE")).upper()
             else:
                 raise RuntimeError("آماده‌شدن فایل برای تبدیل بیش از حد طول کشید.")
-            if selected_model == "gemini-3.5-transcribe":
+            if selected_model in {"gemini-3.5-transcribe", "gemini-4-hydrogen"}:
                 payload = {
-                    "model": selected_model,
-                    "input": [{"type": "audio", "uri": file_uri, "mime_type": mime_type}],
-                    "generation_config": {"transcription_config": {"mode": self.stt_mode}},
+                    "model": f"models/{selected_model}",
+                    "input": [{"type": "file", "file_uri": file_uri}] if selected_model == "gemini-3.5-transcribe" else [
+                        {"type": "text", "text": instruction},
+                        {"type": "audio", "uri": file_uri, "mime_type": mime_type},
+                    ],
                 }
+                if selected_model == "gemini-3.5-transcribe" and self.stt_mode == "smart":
+                    payload["generation_config"] = {"transcription_config": {"mode": "smart"}}
                 endpoint = f"https://generativelanguage.googleapis.com/v1beta/interactions?{urlencode({'key': key})}"
                 try:
                     result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"), 600)
@@ -444,10 +448,27 @@ class GeminiSTTProvider:
                     # configured fallbacks instead of switching invisibly.
                     raise
                 else:
+                    status = str(result.get("status") or result.get("state") or "completed").lower()
+                    interaction_id = result.get("id") or (result.get("interaction") or {}).get("id")
+                    for _ in range(120):
+                        if status not in {"pending", "queued", "running", "in_progress", "processing"}:
+                            break
+                        if not interaction_id:
+                            raise RuntimeError("شناسهٔ پردازش Gemini دریافت نشد؛ نتیجه قابل پیگیری نیست.")
+                        time.sleep(2)
+                        result, _ = self._json_request(Request(
+                            f"https://generativelanguage.googleapis.com/v1beta/interactions/{quote(str(interaction_id).split('/')[-1], safe='')}?{urlencode({'key': key})}",
+                            method="GET",
+                        ), 60)
+                        status = str(result.get("status") or result.get("state") or "completed").lower()
+                    else:
+                        raise TimeoutError("رونویسی Gemini بیش از حد طول کشید.")
+                    if status in {"failed", "error", "cancelled", "canceled"}:
+                        raise RuntimeError(f"پردازش Gemini با وضعیت {status} پایان یافت.")
                     text = extract_interaction_text(result)
                     if not text:
                         raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.")
-                    if custom_prompt.strip():
+                    if custom_prompt.strip() and selected_model == "gemini-3.5-transcribe":
                         text = self._text_request(key, text, custom_prompt.strip())
                     return text
 

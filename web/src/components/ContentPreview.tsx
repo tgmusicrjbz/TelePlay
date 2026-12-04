@@ -475,7 +475,7 @@ export default function ContentPreview() {
         setInlineSelection({start:0,end:inlineContentRef.current.length,text:inlineContentRef.current,visibleText:range.toString(),all:true,top:Math.max(12,rect.top+8),left:window.innerWidth<340?window.innerWidth/2:Math.min(window.innerWidth-165,Math.max(165,rect.left+rect.width/2))});
     };
     const captureInlineSelection=()=>{
-        if(editing||!textReader||textFirst||loading)return;
+        if(editing||!textReader||loading)return;
         const selection=window.getSelection();
         if(!selection?.rangeCount||selection.isCollapsed){setInlineSelection(null);return}
         const anchor=selection.anchorNode;

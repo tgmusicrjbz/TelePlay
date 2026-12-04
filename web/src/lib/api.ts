@@ -301,11 +301,11 @@ export function getKomodDeviceId(): string {
 
 let browserDeviceModel = localStorage.getItem('komod-device-model') || '';
 const userAgentData = (navigator as Navigator & {userAgentData?: {getHighEntropyValues?: (hints:string[])=>Promise<{model?:string}>}}).userAgentData;
-if (userAgentData?.getHighEntropyValues) {
-    void userAgentData.getHighEntropyValues(['model']).then(value=>{
+const deviceModelReady = userAgentData?.getHighEntropyValues
+    ? userAgentData.getHighEntropyValues(['model']).then(value=>{
         if (value.model?.trim()) { browserDeviceModel=value.model.trim().slice(0,80);localStorage.setItem('komod-device-model',browserDeviceModel); }
-    }).catch(()=>undefined);
-}
+    }).catch(()=>undefined)
+    : Promise.resolve();
 
 // API client
 export const api = axios.create({
@@ -333,7 +333,9 @@ const resolveResponseMediaUrls = (value: unknown): unknown => {
 };
 
 // Add auth token to requests
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
+    if (String(config.url||'').startsWith('/auth/') && !browserDeviceModel)
+        await Promise.race([deviceModelReady,new Promise<void>(resolve=>window.setTimeout(resolve,1500))]);
     config.headers['X-Komod-Device-ID'] = getKomodDeviceId();
     if (browserDeviceModel && String(config.url||'').startsWith('/auth/')) config.headers['X-Komod-Device-Model'] = browserDeviceModel;
     const token = localStorage.getItem('access_token');
@@ -1811,7 +1813,7 @@ export const useTTSSettings = () => useQuery<TTSSettings>({
 export const useUpdateTTSSettings = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (payload: Pick<TTSSettings, 'voice'|'style'|'speed'|'model'|'stt_model'|'stt_mode'|'text_model'|'ai_routing_mode'|'auto_expression'|'gender'|'pitch'|'use_case'|'folder_id'>) => (await api.put<TTSSettings>('/tts/settings', payload)).data,
+        mutationFn: async (payload: Pick<TTSSettings, 'voice'|'model'> & Partial<Pick<TTSSettings, 'style'|'speed'|'stt_model'|'stt_mode'|'text_model'|'ai_routing_mode'|'auto_expression'|'gender'|'pitch'|'use_case'|'folder_id'>>) => (await api.put<TTSSettings>('/tts/settings', payload, {timeout:45_000})).data,
         onSuccess: data => queryClient.setQueryData(['tts-settings'], data),
     });
 };

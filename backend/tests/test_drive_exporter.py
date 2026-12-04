@@ -1,14 +1,45 @@
 import asyncio
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from urllib.error import HTTPError
 from unittest.mock import AsyncMock, patch
 
 from app.drive_exporter import GoogleDriveExporter
-from app.google_drive import FULL_SCOPE, PICKER_SCOPE
+from app.google_drive import FULL_SCOPE, PICKER_SCOPE, _upload_resumable
 
 
 def test_google_scopes_allow_uploading():
     assert FULL_SCOPE.endswith("/auth/drive")
     assert PICKER_SCOPE.endswith("/auth/drive.file")
+
+
+def test_drive_upload_resumes_from_server_confirmed_byte():
+    class Response:
+        def __init__(self,body=b"",headers=None):
+            self.body=body
+            self.headers=headers or {}
+        def __enter__(self):return self
+        def __exit__(self,*_):return False
+        def read(self):return self.body
+
+    with tempfile.TemporaryDirectory() as directory:
+        source=Path(directory)/"audio.bin"
+        source.write_bytes(b"a"*(1024*1024))
+        ranges=[]
+        def respond(request,timeout=None):
+            if request.get_method()=="POST":
+                return Response(headers={"Location":"https://upload.example/session"})
+            ranges.append(request.headers.get("Content-range"))
+            if len(ranges)==1:
+                raise HTTPError(request.full_url,308,"resume",{"Range":"bytes=0-524287"},io.BytesIO())
+            return Response(json.dumps({"id":"drive-id","size":str(source.stat().st_size)}).encode())
+        with patch("app.google_drive.urlopen",side_effect=respond):
+            result=_upload_resumable("token",str(source),source.name)
+        assert result["id"]=="drive-id"
+        assert ranges==["bytes 0-1048575/1048576","bytes 524288-1048575/1048576"]
 
 
 class DriveExportQueueTests(unittest.IsolatedAsyncioTestCase):

@@ -35,6 +35,8 @@ from .caption_metadata import extract_tags_from_caption, parse_file_caption
 from .downloader import ImportJob, link_importer
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .stt import STTJob, consume_stt_quota, stt_queue
+from .drive_exporter import drive_exporter
+from .google_drive import active_credentials
 from .gemini_keys import decrypt_user_keys
 from .link_captions import render_link_caption
 from .group_tools import consume_file_link_quota, consume_group_quota, ensure_group_cabinet_member, get_group_usage, get_group_usage_breakdown, get_or_create_group_settings, get_or_create_group_cabinet, get_group_voice, set_group_voice, is_global_admin, resolve_group_storage_channel
@@ -3019,6 +3021,47 @@ async def myfiles_command(client, message: Message):
     """List user's recent files."""
     panel = await reply_to_request(message, "در حال آماده‌سازی فایل‌ها…")
     await render_recent_files(panel, message.from_user.id)
+
+
+@tg_client.on_message(filters.command("drive") & filters.private)
+@react_to_request("☁️")
+async def drive_upload_command(client, message: Message):
+    """Queue an existing cabinet file for upload to the connected Drive account."""
+    async with async_session() as db:
+        user=(await db.execute(select(User).where(User.telegram_id==message.from_user.id))).scalar_one_or_none()
+        if not user:
+            await reply_to_request(message,"اول با /start کمد را فعال کن.")
+            return
+        _,credentials=active_credentials(user)
+        scope=str((credentials or {}).get("scope") or "")
+        if not credentials or not ("https://www.googleapis.com/auth/drive.file" in scope or "https://www.googleapis.com/auth/drive " in f"{scope} "):
+            await reply_to_request(message,"حساب گوگل با اجازهٔ آپلود متصل نیست. در وب‌اپ کمد، از منوی فایل «ارسال به گوگل درایو» را بزن و اتصال حساب را کامل کن؛ سپس /drive را روی فایل ریپلای کن.")
+            return
+        file_id=None
+        if len(message.command)>1 and message.command[1].isdigit():
+            file_id=int(message.command[1])
+        replied=message.reply_to_message
+        media=(getattr(replied,"document",None) or getattr(replied,"audio",None) or getattr(replied,"video",None) or getattr(replied,"voice",None) or getattr(replied,"photo",None)) if replied else None
+        query=select(File).where(File.user_id==user.id)
+        if file_id is not None:
+            query=query.where(File.id==file_id)
+        elif media and getattr(media,"file_unique_id",None):
+            query=query.where(File.file_unique_id==media.file_unique_id).order_by(File.id.desc())
+        else:
+            await reply_to_request(message,"برای ارسال، روی پیام فایل ذخیره‌شده در کمد ریپلای کن و /drive بفرست؛ یا شناسهٔ فایل را به صورت /drive 123 وارد کن.")
+            return
+        source=(await db.execute(query)).scalars().first()
+        if not source:
+            await reply_to_request(message,"این فایل در کمد پیدا نشد. ابتدا فایل را به ربات بفرست تا ذخیره شود، سپس /drive را روی همان پیام ریپلای کن.")
+            return
+        source_id,source_name=source.id,source.file_name
+        owner_id=user.id
+    try:
+        await drive_exporter.enqueue(file_id=source_id,user_id=owner_id,title=source_name)
+        await reply_to_request(message,f"☁️ ارسال «{source_name}» به گوگل درایو شروع شد. وضعیت را در مرکز انتقال‌های کمد می‌بینی.")
+    except Exception:
+        logger.exception("Bot Drive upload could not be queued")
+        await reply_to_request(message,"ثبت ارسال به گوگل درایو انجام نشد. اتصال حساب را در کمد بررسی کن و دوباره تلاش کن.")
 
 
 @tg_client.on_message(filters.command("folders") & filters.private)

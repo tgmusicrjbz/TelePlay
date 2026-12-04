@@ -257,7 +257,9 @@ async def update_tts_settings(
         folder = (await db.execute(select(Folder).where(Folder.id == payload.folder_id, Folder.user_id == current_user.id))).scalar_one_or_none()
         if folder is None:
             raise HTTPException(status_code=404, detail="کشوی پیش‌فرض پیدا نشد.")
-    payload_data = payload.model_dump(exclude_none=True)
+    # Explicit null clears the saved default folder; omitted optional fields
+    # retain their previous value.
+    payload_data = payload.model_dump(exclude_unset=True)
     payload_data.pop("model_costs", None)
     payload_data.pop("custom_tts_models", None)
     payload_data.pop("custom_stt_models", None)

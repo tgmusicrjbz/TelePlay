@@ -121,7 +121,7 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(route_ai_model(preferences, "text", 500), "gemini-3.5-flash-lite")
         self.assertEqual(route_ai_model(preferences, "text", 20_000), "gemini-3.8-flash")
         self.assertEqual(route_ai_model(preferences, "stt", 120), "gemini-3.5-flash-lite")
-        self.assertEqual(route_ai_model(preferences, "stt", 1_200), "gemini-3.8-flash")
+        self.assertEqual(route_ai_model(preferences, "stt", 1_200), "gemini-4-hydrogen")
 
     def test_legacy_scoped_tags_become_director_notes(self):
         content = build_interaction_content("شروع <whisper>این بخش آرام است.</whisper> پایان", "روان")

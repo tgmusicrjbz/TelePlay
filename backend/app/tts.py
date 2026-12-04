@@ -69,12 +69,19 @@ TTS_MODEL_OPTIONS = [
         "profile": "economy",
         "cost": 1,
     },
+    {"value": "gemini-3.1-flash-tts-preview", "label": "Gemini 3.1 Flash TTS", "description": "ساخت گفتار با کنترل لحن و اجرای طبیعی", "profile": "quality", "cost": 2},
+    {"value": "gemini-2.5-flash-preview-tts", "label": "Gemini 2.5 Flash TTS", "description": "ساخت گفتار سریع و کم‌هزینه", "profile": "economy", "cost": 1},
+    {"value": "gemini-2.5-pro-preview-tts", "label": "Gemini 2.5 Pro TTS", "description": "گفتار باکیفیت برای متن‌های بلند", "profile": "quality", "cost": 3},
 ]
 SUPPORTED_TTS_MODELS = {item["value"] for item in TTS_MODEL_OPTIONS}
 STT_MODEL_OPTIONS = [
-    {"value": "gemini-3.5-flash-lite", "label": "اقتصادی", "description": "برای فایل‌های کوتاه و واضح با هزینه کمتر", "profile": "economy", "cost": 1},
-    {"value": "gemini-3.8-flash", "label": "انعطاف‌پذیر", "description": "رونویسی همراه با دستور دلخواه و قالب‌بندی Markdown", "profile": "quality", "cost": 2},
-    {"value": "gemini-3.5-transcribe", "label": "تخصصی رونویسی", "description": "مدل اختصاصی تشخیص گفتار برای دقت بیشتر در فایل صوتی", "profile": "quality", "cost": 3},
+    {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "description": "مدل پیش‌فرض چندرسانه‌ای برای رونویسی و پردازش فایل صوتی", "profile": "quality", "cost": 3},
+    {"value": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "description": "برای فایل‌های کوتاه و واضح با هزینه کمتر", "profile": "economy", "cost": 1},
+    {"value": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "description": "رونویسی همراه با دستور دلخواه و قالب‌بندی Markdown", "profile": "quality", "cost": 2},
+    {"value": "gemini-3.5-transcribe", "label": "Gemini 3.5 Transcribe", "description": "مدل اختصاصی تشخیص گفتار برای دقت بیشتر در فایل صوتی", "profile": "quality", "cost": 3},
+    {"value": "gemini-3.7-flash", "label": "Gemini 3.7 Flash", "description": "مدل چندرسانه‌ای جایگزین", "profile": "quality", "cost": 2},
+    {"value": "gemini-3.6-flash", "label": "Gemini 3.6 Flash", "description": "مدل چندرسانه‌ای جایگزین", "profile": "quality", "cost": 2},
+    {"value": "gemini-2.5-flash", "label": "Gemini 2.5 Flash", "description": "مدل سازگار برای اتصال‌های قدیمی‌تر", "profile": "economy", "cost": 1},
 ]
 TEXT_MODEL_OPTIONS = [
     {"value": "gemini-3.5-flash-lite", "label": "مدل اقتصادی", "description": "برای مرتب‌سازی، پاک‌سازی و ویرایش‌های کوتاه", "profile": "economy", "cost": 1},
@@ -111,7 +118,7 @@ def route_ai_model(preferences: dict, task: str, workload: int = 0, has_instruct
     mode = preferences.get("ai_routing_mode", "auto")
     selected = preferences.get({"tts": "model", "stt": "stt_model", "text": "text_model"}[task])
     economy = {"tts": "gemini-3.8-flash-lite-tts", "stt": "gemini-3.5-flash-lite", "text": "gemini-3.5-flash-lite"}[task]
-    quality = {"tts": "gemini-3.8-flash-tts", "stt": "gemini-3.8-flash", "text": "gemini-3.8-flash"}[task]
+    quality = {"tts": "gemini-3.8-flash-tts", "stt": "gemini-4-hydrogen", "text": "gemini-3.8-flash"}[task]
     if mode == "manual":
         return selected
     if mode == "economy":
@@ -152,14 +159,12 @@ def normalize_tts_settings(value: dict | None) -> dict:
         raw[f"custom_{task}_models"] = _custom_models(raw.get(f"custom_{task}_models"))
     raw["ai_routing_mode"] = raw.get("ai_routing_mode") if raw.get("ai_routing_mode") in {"auto", "economy", "quality", "manual"} else "auto"
     requested_model = str(raw.get("model") or settings.gemini_tts_model).strip()[:120]
-    if requested_model == "gemini-2.5-flash-preview-tts":
-        requested_model = "gemini-3.8-flash-tts"
     default_model = settings.gemini_tts_model if settings.gemini_tts_model in SUPPORTED_TTS_MODELS else "gemini-3.8-flash-tts"
     raw["model"] = requested_model if requested_model in SUPPORTED_TTS_MODELS or requested_model in raw["custom_tts_models"] else default_model
     requested_stt_model = str(raw.get("stt_model") or settings.gemini_stt_model).strip()[:120]
     if requested_stt_model == "gemini-3.8-flash-lite":
         requested_stt_model = "gemini-3.5-flash-lite"
-    default_stt_model = settings.gemini_stt_model if settings.gemini_stt_model in SUPPORTED_STT_MODELS else "gemini-3.8-flash"
+    default_stt_model = settings.gemini_stt_model if settings.gemini_stt_model in SUPPORTED_STT_MODELS else "gemini-4-hydrogen"
     raw["stt_model"] = requested_stt_model if requested_stt_model in SUPPORTED_STT_MODELS or requested_stt_model in raw["custom_stt_models"] else default_stt_model
     raw["stt_mode"] = raw.get("stt_mode") if raw.get("stt_mode") in {"verbatim", "smart"} else "verbatim"
     requested_text_model = str(raw.get("text_model") or "gemini-3.8-flash").strip()[:120]

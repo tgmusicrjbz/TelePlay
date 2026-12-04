@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio, json, mimetypes, re, time
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from jose import jwt
@@ -147,7 +147,7 @@ def _upload_resumable(token:str,path:str,name:str,folder_id:str="root",mime_type
     metadata={"name":name}
     if folder_id and folder_id!="root": metadata["parents"]=[folder_id]
     request=Request(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink",
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,webViewLink",
         data=json.dumps(metadata,ensure_ascii=False).encode("utf-8"),method="POST",
         headers={"Authorization":f"Bearer {token}","Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Type":content_type,"X-Upload-Content-Length":str(size)},
     )
@@ -163,21 +163,52 @@ def _upload_resumable(token:str,path:str,name:str,folder_id:str="root",mime_type
             return json.loads(response.read() or b"{}")
     chunk_size=8*1024*1024
     sent=0
+    stalled=0
     result={}
+    def confirmed_offset(headers)->int:
+        match=re.fullmatch(r"bytes=0-(\d+)",str(headers.get("Range", "")))
+        return min(size,int(match.group(1))+1) if match else 0
+    def check_status()->tuple[int,dict]:
+        status=Request(session_url,data=b"",method="PUT",headers={"Content-Length":"0","Content-Range":f"bytes */{size}"})
+        try:
+            with urlopen(status,timeout=45) as response:
+                return size,json.loads(response.read() or b"{}")
+        except HTTPError as error:
+            if error.code==308:return confirmed_offset(error.headers),{}
+            raise
     with source.open("rb") as stream:
         while sent<size:
+            previous_sent=sent
             if cancelled and cancelled(): raise InterruptedError("cancelled")
+            stream.seek(sent)
             chunk=stream.read(min(chunk_size,size-sent))
+            if not chunk:raise RuntimeError("خواندن فایل برای آپلود کامل نشد.")
             end=sent+len(chunk)-1
             part=Request(session_url,data=chunk,method="PUT",headers={"Content-Type":content_type,"Content-Length":str(len(chunk)),"Content-Range":f"bytes {sent}-{end}/{size}"})
-            try:
-                with urlopen(part,timeout=120) as response:
-                    result=json.loads(response.read() or b"{}")
-                    sent=end+1
-            except HTTPError as error:
-                if error.code!=308: raise
-                sent=end+1
+            for attempt in range(4):
+                try:
+                    with urlopen(part,timeout=120) as response:
+                        result=json.loads(response.read() or b"{}")
+                        sent=size
+                    break
+                except HTTPError as error:
+                    if error.code==308:
+                        sent=confirmed_offset(error.headers)
+                        break
+                    if error.code not in {429,500,502,503,504} or attempt==3:raise
+                except (URLError,TimeoutError):
+                    if attempt==3:raise
+                time.sleep(min(2**attempt,8))
+                sent,result=check_status()
+                if result or sent!=end-len(chunk)+1:break
             if progress: progress(sent,size)
+            stalled=stalled+1 if sent<=previous_sent and not result else 0
+            if stalled>=4:
+                raise RuntimeError("گوگل درایو پیشرفت آپلود را تأیید نکرد؛ ارسال متوقف شد تا فایل ناقص ثبت نشود.")
+    if not result:
+        sent,result=check_status()
+    if sent!=size or not result.get("id") or int(result.get("size",-1))!=size:
+        raise RuntimeError("حجم فایل ذخیره‌شده در گوگل درایو با فایل اصلی برابر نیست؛ آپلود کامل نشد.")
     return result
 
 async def upload_file(token:str,path:str,name:str,folder_id:str="root",mime_type:str|None=None,progress=None,cancelled=None)->dict:

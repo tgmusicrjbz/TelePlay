@@ -242,8 +242,6 @@ async def find_related_files(
         File.user_id == current_user.id,
         File.id != source.id,
         or_(*term_clauses),
-        ~exists().where(Playlist.cover_file_id == File.id, Playlist.user_id == current_user.id),
-        ~exists().where(Folder.cover_file_id == File.id, Folder.user_id == current_user.id),
         ~exists().where(
             PackItem.file_id == File.id,
             PackItem.pack_id == Pack.id,
@@ -1553,13 +1551,9 @@ async def list_files(
     else:
         query = query.where(File.is_hidden.is_(False))
 
-    if not include_playlist_covers:
-        query = query.where(
-            ~exists().where(Playlist.cover_file_id == File.id, Playlist.user_id == current_user.id),
-            ~exists().where(Folder.cover_file_id == File.id, Folder.user_id == current_user.id),
-        )
-    
-    
+    # A regular uploaded file can also be chosen as a cover. Using it as a
+    # cover must not hide that file from the cabinet or search results.
+
     # Apply filters
     if folder_id is not None:
         query = query.where(File.folder_id == folder_id)
@@ -1682,8 +1676,6 @@ async def get_recent_files(
     """Get recently added files across all folders."""
     query = select(File).where(
         File.user_id == current_user.id, File.is_hidden.is_(False),
-        ~exists().where(Playlist.cover_file_id == File.id, Playlist.user_id == current_user.id),
-        ~exists().where(Folder.cover_file_id == File.id, Folder.user_id == current_user.id),
     ).options(selectinload(File.watch_progress))
     files = (await db.execute(apply_file_sort(query, sort).limit(limit))).scalars().all()
     
@@ -1708,8 +1700,6 @@ async def get_activity(
         select(File)
         .where(
             File.user_id == current_user.id, File.is_hidden.is_(False), File.is_favorite.is_(True),
-            ~exists().where(Playlist.cover_file_id == File.id, Playlist.user_id == current_user.id),
-            ~exists().where(Folder.cover_file_id == File.id, Folder.user_id == current_user.id),
         )
         .options(selectinload(File.watch_progress))
         .order_by(File.updated_at.desc(), File.id.desc())

@@ -81,6 +81,32 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const [showControls, setShowControls] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [miniPlayerMode, setMiniPlayerMode] = useState<'badge'|'bar'>(()=>localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
+    const [badgePosition, setBadgePosition] = useState<{left:number;top:number}|null>(null);
+    const badgeDrag = useRef<{pointerId:number;startX:number;startY:number;left:number;top:number;moved:boolean}|null>(null);
+    const suppressBadgeClick = useRef(false);
+    const handleBadgePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0 || !containerRef.current) return;
+        const bounds = containerRef.current.getBoundingClientRect();
+        badgeDrag.current = {pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,left:bounds.left,top:bounds.top,moved:false};
+        event.currentTarget.setPointerCapture(event.pointerId);
+    };
+    const handleBadgePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+        const drag = badgeDrag.current;
+        if (!drag || drag.pointerId !== event.pointerId || !containerRef.current) return;
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (!drag.moved && Math.hypot(dx,dy) < 6) return;
+        drag.moved = true;
+        const width = containerRef.current.offsetWidth;
+        const height = containerRef.current.offsetHeight;
+        setBadgePosition({left:Math.max(8,Math.min(window.innerWidth-width-8,drag.left+dx)),top:Math.max(8,Math.min(window.innerHeight-height-8,drag.top+dy))});
+    };
+    const handleBadgePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (badgeDrag.current?.pointerId !== event.pointerId) return;
+        suppressBadgeClick.current = badgeDrag.current.moved;
+        badgeDrag.current = null;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    };
     useEffect(()=>{const sync=()=>setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
     const [playbackSpeed, setPlaybackSpeed] = useState(() => {
@@ -952,9 +978,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             data-mini-player-badge={isMinimized ? 'true' : 'false'}
             data-mini-player-mode={isMinimized ? miniPlayerMode : 'full'}
             data-minimized-items-tray={isMinimized && hasMinimizedReader ? 'true' : 'false'}
-            style={!isMinimized && !isVideo ? ({ backgroundImage: authorizedThumbnailUrl ? `linear-gradient(135deg, rgba(8,10,20,.96), rgba(38,12,54,.84)), url(${authorizedThumbnailUrl})` : 'linear-gradient(135deg, #080a14, #260c36)', backgroundPosition: 'center', backgroundSize: 'cover' }) : undefined}
+            style={compactMiniPlayer && badgePosition ? {left:badgePosition.left,top:badgePosition.top,bottom:'auto',touchAction:'none'} : compactMiniPlayer ? {touchAction:'none'} : !isMinimized && !isVideo ? ({ backgroundImage: authorizedThumbnailUrl ? `linear-gradient(135deg, rgba(8,10,20,.96), rgba(38,12,54,.84)), url(${authorizedThumbnailUrl})` : 'linear-gradient(135deg, #080a14, #260c36)', backgroundPosition: 'center', backgroundSize: 'cover' }) : undefined}
             onMouseMove={undefined}
+            onPointerDown={compactMiniPlayer ? handleBadgePointerDown : undefined}
+            onPointerMove={compactMiniPlayer ? handleBadgePointerMove : undefined}
+            onPointerCancel={compactMiniPlayer ? handleBadgePointerUp : undefined}
             onPointerUp={!isMinimized ? handlePlayerPointerUp : undefined}
+            onPointerUpCapture={compactMiniPlayer ? handleBadgePointerUp : undefined}
+            onClickCapture={compactMiniPlayer ? event=>{if(suppressBadgeClick.current){event.preventDefault();event.stopPropagation();suppressBadgeClick.current=false}} : undefined}
             onDoubleClick={!isMinimized && !controlsLocked ? toggleFullscreen : undefined}
         >
             {/* Media Element - Always present */}

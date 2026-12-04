@@ -123,7 +123,7 @@ class GoogleDriveExporter:
                 if source is None:raise RuntimeError("فایل دیگر در کمد موجود نیست.")
                 if user is None:raise RuntimeError("حساب کاربر پیدا نشد.")
                 token=await access_token(user,db)
-                source_data={"name":source.file_name,"mime":source.mime_type,"message_id":source.channel_message_id,"channel_id":source.storage_channel_id,"description":source.description}
+                source_data={"name":source.file_name,"mime":source.mime_type,"size":source.file_size,"message_id":source.channel_message_id,"channel_id":source.storage_channel_id,"description":source.description}
             self._set(job_id,state="downloading",message="در حال آماده‌سازی فایل از کمد",progress=5)
             with tempfile.TemporaryDirectory(prefix="komod-drive-upload-") as temporary:
                 name=sanitize_filename(source_data["name"] or f"file-{file_id}")[:500]
@@ -139,6 +139,8 @@ class GoogleDriveExporter:
                     downloaded=await telegram.tg_client.download_media(message,file_name=str(target),progress=download_progress)
                     if not downloaded:raise RuntimeError("دریافت فایل از فضای ذخیره‌سازی انجام نشد.")
                     target=Path(downloaded)
+                    if source_data["size"] and target.stat().st_size!=source_data["size"]:
+                        raise RuntimeError("فایل دریافتی از کمد ناقص است؛ ارسال به درایو انجام نشد.")
                 else:
                     text=getattr(message,"text",None) or source_data["description"] or ""
                     if not target.suffix:target=target.with_suffix(".md")

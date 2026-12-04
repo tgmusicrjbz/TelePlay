@@ -49,7 +49,7 @@ export default function NewFolderModal({ parentId, onClose }: NewFolderModalProp
                         maxLength={1024}
                         rows={4}
                         placeholder="توضیحات کشو (اختیاری)"
-                        className="input min-h-28 w-full resize-y"
+                        className="input min-h-28 w-full resize-none"
                     />
                     <div className="mt-1 text-left text-xs text-dark-500">{description.length.toLocaleString('fa-IR')} / ۱٬۰۲۴</div>
                     <div className="mt-3"><FolderAppearanceFields icon={icon} color={color} onIcon={setIcon} onColor={setColor}/></div>

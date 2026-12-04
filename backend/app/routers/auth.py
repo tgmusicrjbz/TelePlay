@@ -187,7 +187,7 @@ async def _notify_new_device(user: User, request: Request) -> None:
     ip_address = forwarded or (request.client.host if request.client else "نامشخص")
     message = (
         "🔐 ورود تازه به کمد\n\n"
-        f"دستگاه: {_device_name(request.headers.get('user-agent', ''))}\n"
+        f"دستگاه: {_device_name(request.headers.get('user-agent', ''), request.headers.get('x-komod-device-model', '') or _device_model(request.headers.get('user-agent', '')) or '')}\n"
         f"آی‌پی: {ip_address}\n"
         "اگر خودت نبودی، از تنظیمات ← مدیریت نشست‌ها، دسترسی آن دستگاه را قطع کن."
     )

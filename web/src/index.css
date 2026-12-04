@@ -343,6 +343,17 @@ body {
   .komod-dock-icon { width: 1.8rem; height: 1.8rem; }
   .komod-dock-label { font-size: .625rem; line-height: .75rem; }
   .komod-dock-dot { display: none; }
+  .mini-player[data-mini-player-mode="bar"] {
+    left: max(.6rem, env(safe-area-inset-left)) !important;
+    right: calc(4.85rem + env(safe-area-inset-right)) !important;
+    bottom: max(.5rem, env(safe-area-inset-bottom)) !important;
+    height: 3.75rem;
+    border: 1px solid rgb(255 255 255 / .1);
+    border-radius: 1rem;
+  }
+  .mini-player[data-mini-player-mode="badge"]:not([style*="top:"]) {
+    bottom: max(.5rem, env(safe-area-inset-bottom)) !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

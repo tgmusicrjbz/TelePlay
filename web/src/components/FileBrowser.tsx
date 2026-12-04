@@ -3,7 +3,7 @@
  */
 import { lazy, Suspense, useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronRight, Home, Clipboard, ArrowUp, Film, Music, Image as ImageIcon, FileText, StickyNote, FolderInput, Trash2, Pencil, X, SlidersHorizontal, Boxes, ArrowDown, ArrowDownUp, Plus, CheckSquare, Square, ListChecks, ListPlus, Upload, Star, RefreshCw, Link2, DownloadCloud, Download, Send, Eye, EyeOff, Minus, Play, Tags, Cloud, CloudOff, FileAudio, Sparkles, BookmarkPlus, Combine, MoreHorizontal, UploadCloud } from 'lucide-react';
+import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronRight, Home, Clipboard, ArrowUp, Film, Music, Image as ImageIcon, FileText, StickyNote, FolderInput, Trash2, Pencil, X, SlidersHorizontal, Boxes, ArrowDown, ArrowDownUp, Plus, CheckSquare, Square, ListChecks, ListPlus, Upload, Star, RefreshCw, Link2, DownloadCloud, Download, Send, Eye, EyeOff, Minus, Play, Tags, Cloud, FileAudio, Sparkles, Combine, MoreHorizontal, UploadCloud } from 'lucide-react';
 import { api, useFiles, useFolders, useFolderTree, useUpdateFile, useUpdateFolder, useDeleteFolder, useDeleteFiles, useMoveFiles, TelegramFile, Folder, Pack, useActivityFeed, useDeleteFolders, useMoveFolders, canPreviewText, SortCriterion, SortField, serializeSort, useBatchUpdateFiles, BatchFileEdit, useUploadFile, useImportLink, useTagSettings, useUnlockVault, useWorkspaces, sendFilesToTelegram, useTTSJobs, useSTTJobs, SavedFilter, useSavedFilters, useUpdateSavedFilters, usePacks, useExpandSmartSearch, formatFileSize, LibraryChangeDetail, useDeletePack, useUpdatePack, useAccountPreferences } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { cacheAllTextNotes, queueOfflineText, saveFileOffline, savePackOffline } from '../lib/offline';
@@ -180,6 +180,7 @@ export default function FileBrowser() {
     const [showSelectionMore,setShowSelectionMore]=useState(false);
     const selectionMoreButtonRef=useRef<HTMLButtonElement>(null);
     const [selectionHint,setSelectionHint]=useState<{text:string;x:number;y:number}|null>(null);
+    const [toolbarHint,setToolbarHint]=useState<{text:string;x:number;y:number}|null>(null);
     const selectionHintTimer=useRef<number|null>(null);
     const selectionHintWasLongPress=useRef(false);
     const selectionHintStart=useRef<{x:number;y:number}|null>(null);
@@ -243,6 +244,7 @@ export default function FileBrowser() {
     const hasActiveImportJobs = useMemo(() => importJobs.some(job => ['queued','downloading','saving','paused'].includes(job.state)), [importJobs]);
     const [importPanelMode, setImportPanelMode] = useState<ImportPanelMode>('open');
     const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('komod-force-offline') === '1');
+    const [showHeaderSearch,setShowHeaderSearch]=useState(false);
     useEffect(()=>{const params=new URLSearchParams(window.location.search);const drive=params.get('drive');if(!drive)return;addToast(drive==='connected'?'حساب گوگل با موفقیت متصل شد.':'اتصال حساب گوگل کامل نشد؛ دوباره تلاش کن.',drive==='connected'?'success':'error');if(drive==='connected'){try{const ids=JSON.parse(sessionStorage.getItem('komod-drive-upload-pending')||'[]');if(Array.isArray(ids)&&ids.length){setDriveUploadFileIds(ids.filter(value=>Number.isInteger(value)));setDriveUploadFolderId('root');setShowDriveUpload(true);sessionStorage.removeItem('komod-drive-upload-pending');void (async()=>{const {data}=await api.get<DriveConnection>('/files/drive/status');setDriveConnection(data);if(data.mode==='full'){setDriveLoading(true);try{const entries=await api.get<DriveEntry[]>('/files/drive/browse',{params:{folder_id:'root'}});setDriveEntries(entries.data)}finally{setDriveLoading(false)}}})()}}catch{sessionStorage.removeItem('komod-drive-upload-pending')}}params.delete('drive');const query=params.toString();window.history.replaceState({},'',`${window.location.pathname}${query?`?${query}`:''}${window.location.hash}`)},[addToast]);
     useEffect(()=>{const open=(event:Event)=>{const ids=(event as CustomEvent<{fileIds:number[]}>).detail?.fileIds||[];if(ids.length){setPackFileIds(ids);setShowCreatePack(true)}};window.addEventListener('komod-add-to-pack',open);return()=>window.removeEventListener('komod-add-to-pack',open)},[]);
     useEffect(()=>{const restore=(event:Event)=>{const detail=(event as CustomEvent<{packId:number;fileId:number}>).detail;if(!detail?.packId||!detail.fileId)return;setRestorePackFileId(detail.fileId);setOpenPackId(detail.packId)};window.addEventListener('komod-pack-restore',restore);return()=>window.removeEventListener('komod-pack-restore',restore)},[]);
@@ -363,13 +365,6 @@ export default function FileBrowser() {
         window.addEventListener('komod-vault-changed', lockVault);
         return () => window.removeEventListener('komod-vault-changed', lockVault);
     }, []);
-    const toggleConnectionMode = () => {
-        const next = !forceOffline;
-        if (next) localStorage.setItem('komod-force-offline', '1'); else localStorage.removeItem('komod-force-offline');
-        setForceOffline(next);
-        window.dispatchEvent(new Event('komod-connectivity-mode'));
-        addToast(next ? 'حالت آفلاین فعال شد.' : navigator.onLine ? 'حالت آنلاین فعال شد.' : 'اینترنت دستگاه هنوز قطع است.', navigator.onLine || next ? 'success' : 'error');
-    };
     const [textFileName, setTextFileName] = useState<string>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').name||'یادداشت تازه'}catch{return 'یادداشت تازه'}});
     const [textContent, setTextContent] = useState<string>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').content||''}catch{return ''}});
     const [textFolder, setTextFolder] = useState<number | null>(()=>{try{return JSON.parse(localStorage.getItem('komod-new-note-draft')||'{}').folder??null}catch{return null}});
@@ -1177,7 +1172,7 @@ export default function FileBrowser() {
                 case 'tts':openSpeechTools('tts');break;
                 case 'stt':openSpeechTools('stt');break;
                 case 'watch':openWatchTogether();break;
-                case 'search':document.querySelector<HTMLInputElement>('input[placeholder="جست‌وجو در کمد…"]')?.focus();break;
+                case 'search':setShowHeaderSearch(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('input[placeholder="جست‌وجو در کمد…"]')?.focus());break;
                 case 'refresh':handleRefresh();break;
             }
         };
@@ -1590,7 +1585,8 @@ export default function FileBrowser() {
                             </button>
                         )}
                         {/* Search */}
-                        {(activeSection === 'files' || activeSection === 'activity') && <div className="relative min-w-0 flex-1 max-w-[24rem]">
+                        {(activeSection === 'files' || activeSection === 'activity') && <button type="button" className={`btn-icon h-10 w-10 shrink-0 ${showHeaderSearch?'text-primary-200':'text-dark-300'}`} title={showHeaderSearch?'بستن جست‌وجو':'جست‌وجو'} aria-label={showHeaderSearch?'بستن جست‌وجو':'بازکردن جست‌وجو'} onClick={()=>{if(showHeaderSearch){setShowHeaderSearch(false);setSearchQuery('');setSmartSearchQuery(null)}else{setShowHeaderSearch(true);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('input[placeholder="جست‌وجو در کمد…"]')?.focus())}}}><Search className="h-4 w-4"/></button>}
+                        {(activeSection === 'files' || activeSection === 'activity') && showHeaderSearch && <div className="relative min-w-0 flex-1 max-w-[24rem]">
                             <span className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-10 items-center justify-center text-dark-500" aria-hidden="true"><Search className="h-4 w-4 shrink-0" /></span>
                             <input
                                 type="text"
@@ -1600,7 +1596,6 @@ export default function FileBrowser() {
                                 onKeyDown={event=>{if(event.key==='Enter'&&event.shiftKey&&activeSection==='files'){event.preventDefault();void runSmartSearch()}}}
                                 className="input-search h-10 w-full !pl-10 !pr-10 text-sm"
                             />
-                            {activeSection==='files'&&<button type="button" onClick={()=>void runSmartSearch()} disabled={expandSmartSearch.isPending||searchQuery.trim().length<2} className={`absolute left-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md transition disabled:opacity-35 ${smartSearchQuery?'bg-primary-500/20 text-primary-200':'text-dark-400 hover:bg-white/[.06] hover:text-white'}`} title="جست‌وجوی هوشمند (Shift + Enter)" aria-label="جست‌وجوی هوشمند">{expandSmartSearch.isPending?<RefreshCw className="h-3.5 w-3.5 animate-spin"/>:<Sparkles className="h-3.5 w-3.5"/>}</button>}
                             {activeSection==='files'&&smartSearchQuery&&<div className="absolute inset-x-0 top-[calc(100%+.45rem)] z-50 flex items-center gap-2 rounded-xl border border-primary-400/15 bg-dark-900/95 px-2.5 py-2 text-[11px] text-primary-100 shadow-xl backdrop-blur-xl"><Sparkles className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 flex-1 truncate">هوشمند: {smartSearchTerms.length?smartSearchTerms.join('، '):'عبارت اصلی'}</span><button type="button" onClick={()=>{setSmartSearchQuery(null);setSmartSearchTerms([]);setPage(1);setAllFiles([])}} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-white/10" aria-label="بازگشت به جست‌وجوی عادی"><X className="h-3.5 w-3.5"/></button></div>}
                             {activeSection === 'files' && searchQuery.trim() === debouncedSearchQuery && filesList?.search_mode === 'fuzzy' && Boolean(filesList.suggestions?.length) && <div className="absolute inset-x-0 top-[calc(100%+.45rem)] z-50 rounded-2xl border border-white/[.09] bg-dark-900/95 p-2 shadow-2xl backdrop-blur-xl">
                                 <p className="px-2 pb-1.5 text-[11px] text-dark-400">نتیجهٔ دقیق پیدا نشد؛ شاید منظورت این‌هاست:</p>
@@ -1637,9 +1632,8 @@ export default function FileBrowser() {
 
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
-                        <QuickAppearanceMenu onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
+                        {activeSection==='files'&&<QuickAppearanceMenu onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>}
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
-                        {activeSection!=='settings'&&<button onClick={toggleConnectionMode} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border p-0 leading-none transition ${forceOffline?'border-primary-400/30 bg-primary-500/15 text-primary-200':'border-white/[.08] bg-dark-800/70 text-dark-300 hover:text-white'}`} title={forceOffline?'رفتن به حالت آنلاین':'رفتن به حالت آفلاین'} aria-label={forceOffline?'فعال‌کردن حالت آنلاین':'فعال‌کردن حالت آفلاین'}>{forceOffline?<CloudOff className="block h-5 w-5"/>:<Cloud className="block h-5 w-5"/>}</button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (
                             <button
                                 onClick={handlePaste}
@@ -1755,7 +1749,7 @@ export default function FileBrowser() {
                                         </div>)}
                                     </div>
                                 </div>}
-                                <div className="cabinet-command-bar relative z-[100] flex w-full items-center gap-2 overflow-visible rounded-[1.35rem] border border-white/[0.075] bg-dark-900/65 p-2 shadow-lg shadow-black/[.06] backdrop-blur-xl">
+                                <div className="cabinet-command-bar relative z-[100] flex w-full items-center gap-2 overflow-visible rounded-[1.35rem] border border-white/[0.075] bg-dark-900/65 p-2 shadow-lg shadow-black/[.06] backdrop-blur-xl" onMouseOver={event=>{const button=(event.target as HTMLElement).closest('button[title]');if(!button)return;const rect=button.getBoundingClientRect();setToolbarHint({text:button.getAttribute('title')||'',x:rect.left+rect.width/2,y:rect.top-8})}} onMouseLeave={()=>setToolbarHint(null)} onPointerDownCapture={event=>startSelectionHint(event.target,event.pointerType,event.clientX,event.clientY)} onPointerUpCapture={stopSelectionHint} onPointerCancelCapture={stopSelectionHint} onPointerMoveCapture={event=>{if(event.pointerType==='touch')moveSelectionHint(event.clientX,event.clientY)}} onClickCapture={event=>{if(selectionHintWasLongPress.current){event.preventDefault();event.stopPropagation();selectionHintWasLongPress.current=false}}}>
                                     <div className="flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto rounded-2xl bg-dark-950/35 p-1">
                                     <button title="تازه‌سازی" aria-label="تازه‌سازی" onClick={handleRefresh} className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-2.5 text-dark-400 transition hover:bg-white/[.05] hover:text-white sm:px-3"><RefreshCw className={`h-4 w-4 ${filesFetching ? 'animate-spin' : ''}`}/><span className="hidden text-xs font-semibold lg:inline">تازه‌سازی</span></button>
                                     <button title="فیلتر نوع فایل" aria-label="فیلتر نوع فایل" onClick={() => { setShowFilters(value => !value); setShowSort(false); }} className={`flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-2.5 text-xs font-semibold transition-colors sm:px-3 ${fileTypeFilter.length || showFilters ? 'bg-primary-600 text-white shadow' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>
@@ -1779,6 +1773,8 @@ export default function FileBrowser() {
                                     <div className="relative shrink-0 sm:hidden"><button type="button" aria-haspopup="menu" aria-expanded={showViewDropdown} aria-label="انتخاب نما" title="انتخاب نما" onClick={()=>setShowViewDropdown(value=>!value)} className={`flex h-10 w-10 items-center justify-center rounded-xl border border-white/[.07] bg-dark-950/55 transition ${showViewDropdown?'text-white ring-1 ring-primary-400/40':'text-primary-200'}`}>{viewMode==='grid'?<Grid className="h-4 w-4"/>:viewMode==='dense'?<LayoutGrid className="h-4 w-4"/>:viewMode==='compact'?<Grid3X3 className="h-4 w-4"/>:<List className="h-4 w-4"/>}</button>{showViewDropdown&&<div role="menu" aria-label="نماهای کمد" className="absolute left-0 top-full z-[90] mt-2 flex w-44 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-hidden rounded-2xl border border-white/10 bg-dark-900 p-1.5 shadow-2xl shadow-black/50 backdrop-blur-xl">{([['grid','نمای کارتی بزرگ',Grid],['dense','نمای متراکم',LayoutGrid],['compact','نمای خیلی کوچک',Grid3X3],['list','نمای فهرست',List]] as const).map(([mode,label,Icon])=><button key={mode} type="button" role="menuitemradio" aria-checked={viewMode===mode} onClick={()=>{setViewMode(mode);setShowViewDropdown(false)}} className={`flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-right text-xs transition ${viewMode===mode?'bg-primary-600 text-white shadow':'text-dark-300 hover:bg-white/[.07] hover:text-white'}`}><Icon className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1 whitespace-nowrap">{label}</span></button>)}</div>}</div>
                                     <div className="hidden shrink-0 items-center rounded-2xl border border-white/[.07] bg-dark-950/55 p-1 sm:flex" aria-label="انتخاب نما"><button title="نمای کارتی بزرگ" aria-label="نمای کارتی بزرگ" onClick={()=>setViewMode('grid')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='grid'?'bg-primary-600 text-white shadow':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><Grid className="h-4 w-4"/></button><button title="نمای متراکم" aria-label="نمای متراکم" onClick={()=>setViewMode('dense')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='dense'?'bg-primary-600 text-white shadow':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><LayoutGrid className="h-4 w-4"/></button><button title="نمای خیلی کوچک" aria-label="نمای خیلی کوچک" onClick={()=>setViewMode('compact')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='compact'?'bg-primary-600 text-white shadow':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><Grid3X3 className="h-4 w-4"/></button><button title="نمای فهرست" aria-label="نمای فهرست" onClick={()=>setViewMode('list')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='list'?'bg-primary-600 text-white shadow':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><List className="h-4 w-4"/></button></div>
                                 </div>
+                                {toolbarHint&&createPortal(<div role="tooltip" className="pointer-events-none fixed z-[350] max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 -translate-y-full rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl" style={{left:toolbarHint.x,top:toolbarHint.y}}>{toolbarHint.text}</div>,document.body)}
+                                {selectionHint&&!selectionMode&&createPortal(<div role="tooltip" className="pointer-events-none fixed z-[350] max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 -translate-y-full rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl" style={{left:selectionHint.x,top:selectionHint.y}}>{selectionHint.text}</div>,document.body)}
                             </div>
                             {showFilters && contentScope !== 'folders' && (
                                 <div className="mt-3 rounded-2xl border border-white/[.07] bg-dark-900/55 p-3 shadow-lg shadow-black/[.04]">
@@ -1793,7 +1789,6 @@ export default function FileBrowser() {
                                         ))}
                                     </div>
                                     {fileTypeFilter.length > 0 && <button title="پاک‌کردن فیلترها" aria-label="پاک‌کردن فیلترها" onClick={() => toggleFileType(null)} className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-xl text-xs text-red-300 hover:bg-red-500/10"><X className="h-4 w-4"/> پاک‌کردن فیلترها</button>}
-                                    {!showSaveFilter&&<button type="button" onClick={()=>setShowSaveFilter(true)} className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-primary-400/15 bg-primary-500/[.07] text-xs text-primary-200 hover:bg-primary-500/15"><BookmarkPlus className="h-4 w-4"/> ساخت کشوی هوشمند از این فیلتر</button>}
                                     {showSaveFilter&&<div className="mt-2 flex items-center gap-2 border-t border-white/[.06] pt-2"><input autoFocus value={savedFilterName} onChange={event=>setSavedFilterName(event.target.value)} onKeyDown={event=>{if(event.key==='Enter')void saveCurrentFilter()}} className="input h-10 min-w-0 flex-1" placeholder="نام کشوی هوشمند" maxLength={40}/><button disabled={updateSavedFilters.isPending} onClick={()=>void saveCurrentFilter()} className="btn-primary h-10 shrink-0 px-3 text-xs">ساخت</button><button onClick={()=>{setShowSaveFilter(false);setSavedFilterName('')}} className="btn-icon h-10 w-10 shrink-0"><X className="h-4 w-4"/></button></div>}
                                 </div>
                             )}
