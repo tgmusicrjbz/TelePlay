@@ -183,6 +183,8 @@ export default function FileBrowser() {
     const [selectionHint,setSelectionHint]=useState<{text:string;x:number;y:number}|null>(null);
     const [toolbarHint,setToolbarHint]=useState<{text:string;x:number;y:number}|null>(null);
     const selectionHintTimer=useRef<number|null>(null);
+    const selectionHintHideTimer=useRef<number|null>(null);
+    useEffect(()=>()=>{if(selectionHintTimer.current!==null)window.clearTimeout(selectionHintTimer.current);if(selectionHintHideTimer.current!==null)window.clearTimeout(selectionHintHideTimer.current)},[]);
     const selectionHintWasLongPress=useRef(false);
     const selectionHintStart=useRef<{x:number;y:number}|null>(null);
     const [selectedPackIds,setSelectedPackIds]=useState<Set<number>>(new Set());
@@ -1552,18 +1554,20 @@ export default function FileBrowser() {
         setSelectionMode(nextMode);
     };
     const clearSelectionHintTimer=()=>{if(selectionHintTimer.current!==null){window.clearTimeout(selectionHintTimer.current);selectionHintTimer.current=null}};
-    const selectionButtonLabel=(target:EventTarget)=>{const button=(target as HTMLElement).closest('button');return button?.getAttribute('aria-label')||button?.title||button?.textContent?.trim()||''};
+    const selectionButtonLabel=(target:EventTarget)=>{const button=(target as HTMLElement).closest('button');return button?.getAttribute('aria-label')||button?.getAttribute('data-touch-title')||button?.title||button?.textContent?.trim()||''};
     const startSelectionHint=(target:EventTarget,pointerType:string,x:number,y:number)=>{
         clearSelectionHintTimer();selectionHintWasLongPress.current=false;
+        if(selectionHintHideTimer.current!==null)window.clearTimeout(selectionHintHideTimer.current);
+        setSelectionHint(null);
         if(pointerType!=='touch')return;
         const label=selectionButtonLabel(target);if(!label)return;
         const button=(target as HTMLElement).closest('button[title]');
         if(button){button.setAttribute('data-touch-title',button.getAttribute('title')||'');button.removeAttribute('title')}
         selectionHintStart.current={x,y};
-        selectionHintTimer.current=window.setTimeout(()=>{selectionHintWasLongPress.current=true;setSelectionHint({text:label,x:Math.max(90,Math.min(window.innerWidth-90,x)),y:Math.max(60,y-55)});selectionHintTimer.current=null},500);
+        selectionHintTimer.current=window.setTimeout(()=>{const rect=(target as HTMLElement).closest('button')?.getBoundingClientRect();selectionHintWasLongPress.current=true;setSelectionHint({text:label,x:Math.max(90,Math.min(window.innerWidth-90,rect?rect.left+rect.width/2:x)),y:Math.max(48,(rect?.top??y)-8)});selectionHintTimer.current=null},380);
     };
-    const stopSelectionHint=()=>{clearSelectionHintTimer();if(selectionHintWasLongPress.current)window.setTimeout(()=>setSelectionHint(null),1600)};
-    const moveSelectionHint=(x:number,y:number)=>{const start=selectionHintStart.current;if(start&&Math.hypot(x-start.x,y-start.y)>12)clearSelectionHintTimer()};
+    const stopSelectionHint=()=>{clearSelectionHintTimer();if(selectionHintWasLongPress.current)selectionHintHideTimer.current=window.setTimeout(()=>setSelectionHint(null),450)};
+    const moveSelectionHint=(x:number,y:number)=>{const start=selectionHintStart.current;if(start&&Math.hypot(x-start.x,y-start.y)>12){clearSelectionHintTimer();setSelectionHint(null)}};
 
     return (
         <div dir="rtl" className="app-shell flex h-screen bg-dark-950 text-white selection:bg-primary-500/30 overflow-hidden">
