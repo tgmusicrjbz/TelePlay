@@ -1,5 +1,5 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertTriangle, ArrowRight, AtSign, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Check, CheckCircle2, Copy, Database, Download, ExternalLink, FileStack, FileText, FoldVertical, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UnfoldVertical, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, AtSign, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Check, CheckCircle2, Copy, Database, Download, Upload, ExternalLink, FileStack, FileText, FoldVertical, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UnfoldVertical, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { AdminUser, Folder, PublicShareItem, TelegramFile, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFiles, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useUpdateProfilePhoto, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
@@ -9,6 +9,7 @@ import LinkAutomationSettings from './LinkAutomationSettings';
 import { useAppStore } from '../lib/store';
 import { folderTreeLabel } from '../lib/folderTreeLabel';
 import { supportsDesktopShortcuts, useDesktopShortcuts } from '../lib/desktopShortcuts';
+import { getTransferPanelDefault, setTransferPanelDefault, type TransferPanelDefault } from '../lib/transferPanelPreference';
 
 const TagSettingsPanel=lazy(()=>import('./TagSettingsPanel'));
 const TagDisplaySettingsPanel=lazy(()=>import('./TagSettingsPanel').then(module=>({default:module.TagDisplaySettingsPanel})));
@@ -120,6 +121,7 @@ export default function SettingsPage() {
     const unlockVault = useUnlockVault();
     const [theme, setTheme] = useState<ActiveTheme>(getStoredTheme);
     const [miniPlayerDefault,setMiniPlayerDefault]=useState<'badge'|'bar'>(()=>localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
+    const [transferPanelDefault,setTransferPanelDefaultState]=useState<TransferPanelDefault>(getTransferPanelDefault);
     const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(getStoredAppearanceMode);
     const [appearanceTab, setAppearanceTab] = useState<'dark'|'light'>(()=>isLightAppearance(getStoredAppearanceMode())?'light':'dark');
     const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('komod-force-offline') === '1');
@@ -545,6 +547,7 @@ export default function SettingsPage() {
         </div>}
         {view === 'appearance' && <Card id="appearance-quick" icon={<Palette/>} title="دسترسی سریع" subtitle="رنگ‌ها و کشوهایی را که در منوی سریع صفحهٔ اصلی می‌بینی انتخاب کن."><QuickAccessSettings/></Card>}
         {view === 'appearance' && <Card id="appearance-player" icon={<AudioLines/>} title="پخش‌کنندهٔ کوچک" subtitle="وقتی پخش را کوچک می‌کنی، کدام نما ابتدا باز شود؟"><div className="mt-3 grid grid-cols-2 gap-2">{([{value:'badge',label:'نشان کوچک'},{value:'bar',label:'نوار یک‌سطری'}] as const).map(item=><button type="button" key={item.value} aria-pressed={miniPlayerDefault===item.value} onClick={()=>{setMiniPlayerDefault(item.value);localStorage.setItem('komod-mini-player-default',item.value);window.dispatchEvent(new Event('komod-mini-player-default-changed'))}} className={`min-h-11 rounded-xl border px-3 text-xs ${miniPlayerDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></Card>}
+        {view === 'appearance' && <Card id="appearance-transfers" icon={<Upload/>} title="وضعیت انتقال‌ها" subtitle="نمای پیش‌فرض اعلان آپلود و انتقال را انتخاب کن."><div className="mt-3 grid grid-cols-3 gap-2">{([{value:'open',label:'با جزئیات'},{value:'row',label:'تک‌سطری'},{value:'column',label:'تک‌ستونی'}] as const).map(item=><button type="button" key={item.value} aria-pressed={transferPanelDefault===item.value} onClick={()=>{setTransferPanelDefaultState(item.value);setTransferPanelDefault(item.value)}} className={`min-h-11 rounded-xl border px-2 text-xs ${transferPanelDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></Card>}
         {view === 'appearance' && <Card id="appearance-display" icon={<FileStack/>} title="موارد قابل نمایش" subtitle="اطلاعاتی را که روی فایل‌ها و کشوها می‌بینی انتخاب کن."><SettingsLazy><CardDisplaySettings><TagDisplaySettingsPanel/></CardDisplaySettings></SettingsLazy></Card>}
 
 
@@ -674,7 +677,7 @@ function settingsSectionLinks(view:SettingsView,canUseMonitors=false):Array<{id:
         files:[{id:'files-root',label:'نمایش فایل‌ها'},{id:'files-incoming',label:'فایل‌های تازه'},{id:'files-links',label:'مقصد لینک‌ها'},{id:'files-destinations',label:'مقصدهای ارسال'}],
         links:[{id:'links-caption',label:'توضیحات لینک'},...(canUseMonitors?[{id:'links-monitors',label:'پایش منابع'}]:[])],
         storage:[{id:'storage-overview',label:'نمای کلی'},{id:'storage-channel',label:'فضای شخصی'},{id:'storage-delete',label:'حذف فایل'}],
-        appearance:[{id:'appearance-surface',label:'پوسته برنامه'},{id:'appearance-color',label:'رنگ کمد'},{id:'appearance-player',label:'پخش‌کنندهٔ کوچک'},{id:'appearance-display',label:'موارد قابل نمایش'}],
+        appearance:[{id:'appearance-surface',label:'پوسته برنامه'},{id:'appearance-color',label:'رنگ کمد'},{id:'appearance-player',label:'پخش‌کنندهٔ کوچک'},{id:'appearance-transfers',label:'وضعیت انتقال‌ها'},{id:'appearance-display',label:'موارد قابل نمایش'}],
         tags:[{id:'tags-library',label:'تگ‌های من'},{id:'tags-exclusions',label:'استثناهای خودکار'}],
         admin:[{id:'admin-summary',label:'گزارش کلی'},{id:'admin-health',label:'سلامت سرویس‌ها'}],
         'admin-users':[{id:'admin-users-pending',label:'درخواست‌ها'},{id:'admin-users-active',label:'فعال‌ها'},{id:'admin-users-disabled',label:'غیرفعال‌ها'},{id:'admin-add',label:'افزودن کاربر'}],

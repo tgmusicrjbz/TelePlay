@@ -29,6 +29,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { classifyImportUrl, extractImportUrls, mergeImportStatuses, visibleImportStatuses, type ImportMetadata, type ImportPlatform, type ImportQuality, type ImportStatus } from '../lib/importQueue';
 import ImportQueuePanel, { type ImportPanelMode } from './ImportQueuePanel';
 import UploadProgressPanel, { type UploadPanelMode, type UploadProgress } from './UploadProgressPanel';
+import { defaultTransferPanelMode } from '../lib/transferPanelPreference';
 import YouTubeQualityPicker from './YouTubeQualityPicker';
 import AddToolsMenu from './AddToolsMenu';
 import {shortcutAction} from '../lib/keyboardShortcuts';
@@ -236,13 +237,13 @@ export default function FileBrowser() {
     const [importMetadata,setImportMetadata]=useState<Record<string,ImportMetadata>>({});
     const [importMetadataLoading,setImportMetadataLoading]=useState(false);
     const [uploadProgress, setUploadProgress] = useState<UploadProgress|null>(null);
-    const [uploadPanelMode, setUploadPanelMode] = useState<UploadPanelMode>('open');
+    const [uploadPanelMode, setUploadPanelMode] = useState<UploadPanelMode>(defaultTransferPanelMode);
     const [isFileDragOver, setIsFileDragOver] = useState(false);
     const [importJobs, setImportJobs] = useState<ImportStatus[]>([]);
     const dismissedImportJobIds = useRef(new Set<string>());
     const completedImportTimers = useRef(new Map<string,number>());
     const hasActiveImportJobs = useMemo(() => importJobs.some(job => ['queued','downloading','saving','paused'].includes(job.state)), [importJobs]);
-    const [importPanelMode, setImportPanelMode] = useState<ImportPanelMode>('open');
+    const [importPanelMode, setImportPanelMode] = useState<ImportPanelMode>(defaultTransferPanelMode);
     const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('komod-force-offline') === '1');
     const [showHeaderSearch,setShowHeaderSearch]=useState(false);
     useEffect(()=>{const params=new URLSearchParams(window.location.search);const drive=params.get('drive');if(!drive)return;addToast(drive==='connected'?'حساب گوگل با موفقیت متصل شد.':'اتصال حساب گوگل کامل نشد؛ دوباره تلاش کن.',drive==='connected'?'success':'error');if(drive==='connected'){try{const ids=JSON.parse(sessionStorage.getItem('komod-drive-upload-pending')||'[]');if(Array.isArray(ids)&&ids.length){setDriveUploadFileIds(ids.filter(value=>Number.isInteger(value)));setDriveUploadFolderId('root');setShowDriveUpload(true);sessionStorage.removeItem('komod-drive-upload-pending');void (async()=>{const {data}=await api.get<DriveConnection>('/files/drive/status');setDriveConnection(data);if(data.mode==='full'){setDriveLoading(true);try{const entries=await api.get<DriveEntry[]>('/files/drive/browse',{params:{folder_id:'root'}});setDriveEntries(entries.data)}finally{setDriveLoading(false)}}})()}}catch{sessionStorage.removeItem('komod-drive-upload-pending')}}params.delete('drive');const query=params.toString();window.history.replaceState({},'',`${window.location.pathname}${query?`?${query}`:''}${window.location.hash}`)},[addToast]);
@@ -624,7 +625,7 @@ export default function FileBrowser() {
         }
         const controller = new AbortController();
         uploadAbortRef.current = controller;
-        setUploadPanelMode('open');
+        setUploadPanelMode(defaultTransferPanelMode());
         let uploaded = 0;
         let shortcuts = 0;
         try {
@@ -1021,7 +1022,7 @@ export default function FileBrowser() {
     };
     const switchGoogleDrive=async(email:string,mode:'full'|'picker')=>{try{await api.post('/files/drive/switch',{email,mode});const data=await fetchDriveConnection();setDriveSelected(new Set());setDriveSelectedDetails({});setDriveEntries([]);if(data.mode==='full'&&driveBrowserVisible)await loadDriveFolder('root','درایو من',true);addToast('حساب گوگل عوض شد.')}catch(error:any){addToast(error?.response?.data?.detail||'تغییر حساب انجام نشد.','error')}};
     const disconnectGoogleDrive=async()=>{if(!driveConnection?.email||!driveConnection.mode)return;try{await api.delete('/files/drive/disconnect',{params:{email:driveConnection.email,mode:driveConnection.mode}});const data=await fetchDriveConnection();setDriveEntries([]);setDriveSelected(new Set());setDriveSelectedDetails({});if(data.connected&&data.mode==='full'&&driveBrowserVisible)await loadDriveFolder('root','درایو من',true);addToast('حساب گوگل خارج شد.')}catch(error:any){addToast(error?.response?.data?.detail||'خروج از حساب انجام نشد.','error')}};
-    const submitDriveUpload=async()=>{if(!driveUploadFileIds.length)return;setDriveUploadSubmitting(true);try{const {data}=await api.post<{job_ids:string[];message:string}>('/files/drive/upload',{file_ids:driveUploadFileIds,folder_id:driveUploadFolderId});const names=new Map(driveUploadFiles.map(item=>[item.id,item.file_name]));setImportJobs(previous=>mergeImportStatuses(previous,data.job_ids.map((id,index)=>({id,source:'drive' as const,url:`cabinet://${driveUploadFileIds[index]}`,title:names.get(driveUploadFileIds[index])||'فایل کمد',state:'queued',message:'در صف ارسال به گوگل درایو',progress:1}))));setImportPanelMode('open');setShowDriveUpload(false);addToast(data.message,'success')}catch(error:any){addToast(error?.response?.data?.detail||'ثبت ارسال به گوگل درایو انجام نشد.','error')}finally{setDriveUploadSubmitting(false)}};
+    const submitDriveUpload=async()=>{if(!driveUploadFileIds.length)return;setDriveUploadSubmitting(true);try{const {data}=await api.post<{job_ids:string[];message:string}>('/files/drive/upload',{file_ids:driveUploadFileIds,folder_id:driveUploadFolderId});const names=new Map(driveUploadFiles.map(item=>[item.id,item.file_name]));setImportJobs(previous=>mergeImportStatuses(previous,data.job_ids.map((id,index)=>({id,source:'drive' as const,url:`cabinet://${driveUploadFileIds[index]}`,title:names.get(driveUploadFileIds[index])||'فایل کمد',state:'queued',message:'در صف ارسال به گوگل درایو',progress:1}))));setImportPanelMode(defaultTransferPanelMode());setShowDriveUpload(false);addToast(data.message,'success')}catch(error:any){addToast(error?.response?.data?.detail||'ثبت ارسال به گوگل درایو انجام نشد.','error')}finally{setDriveUploadSubmitting(false)}};
     const openSpeechTools = (mode:'tts'|'stt') => {
         localStorage.setItem('komod-settings-target','tts');
         localStorage.setItem('komod-speech-mode',mode);
@@ -1053,7 +1054,7 @@ export default function FileBrowser() {
         const queuedMetadata={...importMetadata};
         setShowImportLink(false);
         setImportUrl('');
-        setImportPanelMode('open');
+        setImportPanelMode(defaultTransferPanelMode());
         addToast(`${queuedUrls.length.toLocaleString('fa-IR')} لینک در پس‌زمینه در حال ثبت است.`,'info');
         try {
             let lastMessage='';
@@ -1065,7 +1066,7 @@ export default function FileBrowser() {
                 lastMessage=result.message;
                 jobs.push(result.job_id);
                 setImportJobs(previous => mergeImportStatuses(previous, [{id:result.job_id,source:'link',url,title:result.title||metadata?.title||undefined,author:metadata?.author||undefined,state:'queued',message:'در صف پردازش',saved:0}]));
-                setImportPanelMode('open');
+                setImportPanelMode(defaultTransferPanelMode());
             }
             setImportFolderName('');setImportQualities({});
             addToast(queuedUrls.length>1 ? `${queuedUrls.length.toLocaleString('fa-IR')} لینک به صف اضافه شد.` : lastMessage);
@@ -1093,7 +1094,7 @@ export default function FileBrowser() {
             if(driveSelected.size){const chosen=Object.values(driveSelectedDetails),names=Object.fromEntries(chosen.map(item=>[item.id,item.name])),mimeTypes=Object.fromEntries(chosen.map(item=>[item.id,item.mimeType]));const {data}=await api.post<{job_ids:string[]}>('/files/drive/import-selected',{file_ids:Array.from(driveSelected),file_names:names,mime_types:mimeTypes,folder_id:driveFolder,send_to_telegram:driveSendToTelegram,destination_ids:driveDestinationIds});data.job_ids.forEach((id,index)=>added.push({id,source:'drive',url:`drive://${Array.from(driveSelected)[index]}`,folder_id:driveFolder,state:'queued',message:'در صف دریافت از گوگل درایو',saved:0,progress:1}))}
             for(const url of urls){const {data}=await api.post<{job_id:string}>('/files/import-drive',{url,folder_id:driveFolder,send_to_telegram:driveSendToTelegram,destination_ids:driveDestinationIds});added.push({id:data.job_id,source:'drive',url,folder_id:driveFolder,state:'queued',message:'در صف دریافت از گوگل درایو',saved:0,progress:1})}
             setImportJobs(previous=>mergeImportStatuses(previous,added));
-            setImportPanelMode('open');
+            setImportPanelMode(defaultTransferPanelMode());
             setShowImportDrive(false);
             setDriveUrl('');
             setDriveSelected(new Set());

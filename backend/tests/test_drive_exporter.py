@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from unittest.mock import AsyncMock, patch
 
-from app.drive_exporter import GoogleDriveExporter, _download_exact_chunks, _verified_download_size
+from app.drive_exporter import GoogleDriveExporter, _download_exact_chunks, _notify_download_progress, _verified_download_size
 from app.google_drive import FULL_SCOPE, PICKER_SCOPE, _upload_resumable
 
 
@@ -38,6 +38,18 @@ def test_drive_export_fetches_all_telegram_chunks_after_one_megabyte():
             await _download_exact_chunks(Client(),type("Media",(),{"file_id":"telegram-file"})(),target,size,lambda *_:None,lambda:False)
             assert target.stat().st_size==size
             assert target.read_bytes()[-1:]==b"b"
+
+    asyncio.run(run())
+
+
+def test_drive_export_progress_updates_without_callback_keyword_error():
+    async def run():
+        service=GoogleDriveExporter()
+        service.statuses["upload-test"]={"state":"queued","progress":0}
+        _notify_download_progress(asyncio.get_running_loop(),service._set,"upload-test",1,2)
+        await asyncio.sleep(0)
+        assert service.statuses["upload-test"]["state"]=="downloading"
+        assert service.statuses["upload-test"]["progress"]==23
 
     asyncio.run(run())
 

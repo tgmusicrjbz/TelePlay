@@ -18,4 +18,11 @@ describe('UploadProgressPanel', () => {
         expect(onModeChange).toHaveBeenCalledWith('collapsed');
         expect(onCancel).toHaveBeenCalledOnce();
     });
+
+    it('offers a one-column minimized view', () => {
+        const onModeChange = vi.fn();
+        render(<UploadProgressPanel progress={{ name: 'audio.mp3', index: 1, total: 1, percent: 30, phase: 'uploading' }} mode="column" onModeChange={onModeChange} onCancel={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'نمای تک‌سطری' }));
+        expect(onModeChange).toHaveBeenCalledWith('collapsed');
+    });
 });

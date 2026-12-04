@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 import json
 import logging
 import tempfile
@@ -36,6 +37,11 @@ def _verified_download_size(actual: int, recorded: int, remote: int, recorded_un
     if remote > 0:
         return actual if actual == remote else None
     return actual if recorded <= 0 or actual == recorded else None
+
+
+def _notify_download_progress(loop, setter, job_id: str, current: int, total: int) -> None:
+    percent=5+round(current/max(1,total)*35)
+    loop.call_soon_threadsafe(partial(setter,job_id,state="downloading",message="در حال دریافت فایل از کمد",progress=min(40,percent)))
 
 
 async def _download_exact_chunks(client, media, target: Path, size: int, progress, cancelled) -> None:
@@ -174,8 +180,7 @@ class GoogleDriveExporter:
                 if media:
                     loop=asyncio.get_running_loop()
                     def download_progress(current,total,*_):
-                        percent=5+round(current/max(1,total)*35)
-                        loop.call_soon_threadsafe(self._set,job_id,state="downloading",message="در حال دریافت فایل از کمد",progress=min(40,percent))
+                        _notify_download_progress(loop,self._set,job_id,current,total)
                     remote_size=int(getattr(media,"file_size",0) or 0)
                     actual_size=0
                     if remote_size and getattr(media,"file_id",None):
