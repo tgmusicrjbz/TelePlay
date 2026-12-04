@@ -1,4 +1,5 @@
 import { supportsDesktopShortcuts } from './desktopShortcuts';
+import {highlightColors,textColors} from './inlineTextStyles';
 
 export const shortcutActions = [
   {id:'upload',label:'آپلود فایل',defaultKey:'Ctrl+Alt+1'},
@@ -16,6 +17,32 @@ export const shortcutActions = [
   {id:'highlight',label:'هایلایت متن',defaultKey:'Ctrl+Alt+H'},
   {id:'saveText',label:'ذخیره متن',defaultKey:'Ctrl+S'},
   {id:'previewText',label:'پیش‌نمایش متن',defaultKey:'Ctrl+Alt+P'},
+  {id:'underline',label:'زیرخط',defaultKey:'Ctrl+Alt+U'},
+  {id:'strike',label:'خط‌خورده',defaultKey:''},
+  {id:'inlineCode',label:'کد کوتاه',defaultKey:''},
+  {id:'codeBlock',label:'کدبلاک',defaultKey:''},
+  {id:'equation',label:'فرمول',defaultKey:''},
+  {id:'heading1',label:'عنوان ۱',defaultKey:''},
+  {id:'heading2',label:'عنوان ۲',defaultKey:''},
+  {id:'heading3',label:'عنوان ۳',defaultKey:''},
+  {id:'heading4',label:'عنوان ۴',defaultKey:''},
+  {id:'heading5',label:'عنوان ۵',defaultKey:''},
+  {id:'heading6',label:'عنوان ۶',defaultKey:''},
+  {id:'normalText',label:'متن معمولی',defaultKey:''},
+  {id:'quote',label:'نقل‌قول',defaultKey:''},
+  {id:'bulletedList',label:'فهرست نقطه‌ای',defaultKey:''},
+  {id:'numberedList',label:'فهرست شماره‌ای',defaultKey:''},
+  {id:'checkList',label:'چک‌لیست',defaultKey:''},
+  {id:'webLink',label:'پیوند وب',defaultKey:''},
+  {id:'cabinetLink',label:'پیوند فایل کمد',defaultKey:''},
+  {id:'attachment',label:'افزودن تصویر یا فایل',defaultKey:''},
+  {id:'variable',label:'متغیر',defaultKey:''},
+  {id:'divider',label:'خط جداکننده',defaultKey:''},
+  {id:'table',label:'جدول',defaultKey:''},
+  {id:'textColorDefault',label:'رنگ اصلی متن',defaultKey:''},
+  {id:'highlightNone',label:'بدون هایلایت',defaultKey:''},
+  ...textColors.map(color=>({id:`textColor:${color.id}` as const,label:`رنگ متن ${color.label}`,defaultKey:''})),
+  ...highlightColors.map(color=>({id:`highlightColor:${color.id}` as const,label:`هایلایت ${color.label}`,defaultKey:''})),
 ] as const;
 export type ShortcutId=typeof shortcutActions[number]['id'];
 const STORAGE_KEY='komod-keyboard-shortcuts-v1';

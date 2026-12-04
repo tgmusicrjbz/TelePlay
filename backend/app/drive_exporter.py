@@ -38,6 +38,29 @@ def _verified_download_size(actual: int, recorded: int, remote: int, recorded_un
     return actual if recorded <= 0 or actual == recorded else None
 
 
+async def _download_exact_chunks(client, media, target: Path, size: int, progress, cancelled) -> None:
+    """Fetch each Telegram MiB separately; a full-stream download can stop after its first chunk."""
+    chunk_size=1024*1024
+    file_id=getattr(media,"file_id",None)
+    if not file_id or size<=0:
+        raise ValueError("شناسه یا حجم فایل تلگرام موجود نیست.")
+    with target.open("wb") as output:
+        for index,start in enumerate(range(0,size,chunk_size)):
+            if cancelled():raise InterruptedError("cancelled")
+            expected=min(chunk_size,size-start)
+            for attempt in range(3):
+                part=bytearray()
+                async for piece in client.stream_media(file_id,limit=1,offset=index):
+                    part.extend(piece)
+                if len(part)==expected:
+                    output.write(part)
+                    progress(start+expected,size)
+                    break
+                if attempt==2:
+                    raise RuntimeError(f"قطعهٔ {index+1} فایل از تلگرام ناقص رسید ({len(part)} از {expected} بایت).")
+                await asyncio.sleep(attempt+1)
+
+
 class GoogleDriveExporter:
     def __init__(self)->None:
         self.statuses:dict[str,dict]={}
@@ -155,26 +178,32 @@ class GoogleDriveExporter:
                         loop.call_soon_threadsafe(self._set,job_id,state="downloading",message="در حال دریافت فایل از کمد",progress=min(40,percent))
                     remote_size=int(getattr(media,"file_size",0) or 0)
                     actual_size=0
-                    for attempt in range(3):
-                        target.unlink(missing_ok=True)
-                        try:
-                            download_source=message if attempt==0 else (getattr(media,"file_id",None) or source_data["file_id"] or message)
-                            downloaded=await telegram.tg_client.download_media(download_source,file_name=str(target),progress=download_progress)
-                        except Exception:
-                            if attempt==2:
-                                raise
-                            logger.warning("Telegram download attempt %s failed for Drive upload %s",attempt+1,job_id,exc_info=True)
-                            downloaded=None
-                        if downloaded:
-                            target=Path(downloaded)
-                            actual_size=target.stat().st_size
-                            verified=_verified_download_size(actual_size,source_data["size"],remote_size,source_data["unique_id"],getattr(media,"file_unique_id",None))
-                            if verified is not None:
-                                break
-                        if attempt<2:
-                            self._set(job_id,state="downloading",message="دریافت کامل نبود؛ تلاش دوباره از کمد",progress=10)
-                            await asyncio.sleep(attempt+1)
+                    if remote_size and getattr(media,"file_id",None):
+                        if source_data["unique_id"] and getattr(media,"file_unique_id",None) and source_data["unique_id"]!=media.file_unique_id:
+                            raise RuntimeError("شناسهٔ فایل کمد با فایل کانال ذخیره‌سازی یکسان نیست.")
+                        await _download_exact_chunks(telegram.tg_client,media,target,remote_size,download_progress,lambda:job_id in self.cancelled)
+                        actual_size=target.stat().st_size
                     else:
+                        for attempt in range(3):
+                            target.unlink(missing_ok=True)
+                            try:
+                                download_source=message if attempt==0 else (getattr(media,"file_id",None) or source_data["file_id"] or message)
+                                downloaded=await telegram.tg_client.download_media(download_source,file_name=str(target),progress=download_progress)
+                            except Exception:
+                                if attempt==2:raise
+                                logger.warning("Telegram download attempt %s failed for Drive upload %s",attempt+1,job_id,exc_info=True)
+                                downloaded=None
+                            if downloaded:
+                                target=Path(downloaded)
+                                actual_size=target.stat().st_size
+                                if _verified_download_size(actual_size,source_data["size"],remote_size,source_data["unique_id"],getattr(media,"file_unique_id",None)) is not None:
+                                    break
+                            if attempt<2:
+                                self._set(job_id,state="downloading",message="دریافت کامل نبود؛ تلاش دوباره از کمد",progress=10)
+                                await asyncio.sleep(attempt+1)
+                        else:
+                            raise RuntimeError(f"دریافت فایل از کمد کامل نشد (دریافت: {actual_size} بایت، حجم تلگرام: {remote_size or 'نامشخص'} بایت، حجم ثبت‌شده: {source_data['size']} بایت).")
+                    if _verified_download_size(actual_size,source_data["size"],remote_size,source_data["unique_id"],getattr(media,"file_unique_id",None)) is None:
                         raise RuntimeError(f"دریافت فایل از کمد کامل نشد (دریافت: {actual_size} بایت، حجم تلگرام: {remote_size or 'نامشخص'} بایت، حجم ثبت‌شده: {source_data['size']} بایت).")
                     if source_data["size"] != actual_size:
                         async with async_session() as db:

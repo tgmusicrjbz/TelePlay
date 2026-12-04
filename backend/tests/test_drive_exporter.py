@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from unittest.mock import AsyncMock, patch
 
-from app.drive_exporter import GoogleDriveExporter, _verified_download_size
+from app.drive_exporter import GoogleDriveExporter, _download_exact_chunks, _verified_download_size
 from app.google_drive import FULL_SCOPE, PICKER_SCOPE, _upload_resumable
 
 
@@ -20,6 +20,26 @@ def test_drive_export_accepts_current_telegram_size_when_cabinet_metadata_is_sta
     assert _verified_download_size(4_000_000, 1_000_000, 4_000_000, "same", "same") == 4_000_000
     assert _verified_download_size(1_000_000, 4_000_000, 4_000_000, "same", "same") is None
     assert _verified_download_size(4_000_000, 4_000_000, 4_000_000, "original", "other") is None
+
+
+def test_drive_export_fetches_all_telegram_chunks_after_one_megabyte():
+    class Client:
+        def stream_media(self,file_id,limit,offset):
+            async def parts():
+                assert file_id=="telegram-file"
+                assert limit==1
+                yield b"a"*(1024*1024) if offset==0 else b"b"*395_419
+            return parts()
+
+    async def run():
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/"audio.m4a"
+            size=1024*1024+395_419
+            await _download_exact_chunks(Client(),type("Media",(),{"file_id":"telegram-file"})(),target,size,lambda *_:None,lambda:False)
+            assert target.stat().st_size==size
+            assert target.read_bytes()[-1:]==b"b"
+
+    asyncio.run(run())
 
 
 def test_drive_upload_resumes_from_server_confirmed_byte():

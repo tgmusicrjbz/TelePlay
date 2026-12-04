@@ -10,7 +10,7 @@ import InternalFileLinkPicker from './InternalFileLinkPicker';
 import ZoomableImage from './ZoomableImage';
 import { getMarkdownReaderLayout, getMarkdownSettings, getMarkdownThemeOptions, markdownFonts, MarkdownSettings, saveMarkdownReaderLayout } from '../lib/markdownSettings';
 import { downloadFileToDevice } from '../lib/deviceDownload';
-import {readShortcuts,shortcutAction,shortcutFromEvent} from '../lib/keyboardShortcuts';
+import {shortcutAction} from '../lib/keyboardShortcuts';
 import {applyInlineStyleChange,highlightColors,InlineSourceSelection,InlineStyleChange,rangeForInlineSelection,removeInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,textColors,updateInlineStyle} from '../lib/inlineTextStyles';
 
 const readerFonts=markdownFonts;
@@ -310,6 +310,18 @@ export default function ContentPreview() {
             editor.setSelectionRange(selectionStart, selectionStart + selected.length);
         });
     };
+    const setEditorHeading=(level:0|1|2|3|4|5|6)=>{
+        const editor=editorRef.current;if(!editor)return;
+        const start=draft.lastIndexOf('\n',Math.max(0,editor.selectionStart-1))+1;
+        const end=draft.indexOf('\n',start);
+        const lineEnd=end<0?draft.length:end;
+        const line=draft.slice(start,lineEnd);
+        const existing=/^#{1,6}\s*/.exec(line)?.[0]||'';
+        const prefix=level?`${'#'.repeat(level)} `:'';
+        setDraft(`${draft.slice(0,start)}${prefix}${line.slice(existing.length)}${draft.slice(lineEnd)}`);
+        setEditorSelection(null);
+        requestAnimationFrame(()=>{editor.focus();const cursor=Math.max(start+prefix.length,editor.selectionStart+prefix.length-existing.length);editor.setSelectionRange(cursor,cursor)});
+    };
     const applyEditorStyle=(change:InlineStyleChange)=>{
         const editor=editorRef.current;
         if(!editor||editor.selectionStart===editor.selectionEnd)return;
@@ -493,15 +505,48 @@ export default function ContentPreview() {
     captureInlineSelectionRef.current=captureInlineSelection;
     shortcutHandler.current=(event:KeyboardEvent)=>{
             if(!show||!textReader||!previewRef.current)return;
-            const pressed=shortcutFromEvent(event);
-            const configured=readShortcuts();
-            if(editing&&((pressed==='Ctrl+B'&&configured.bold!==pressed)||(pressed==='Ctrl+I'&&configured.italic!==pressed))){event.preventDefault();event.stopPropagation();return}
             const action=shortcutAction(event,'text');if(!action)return;
-            if(!editing&&(!inlineSelection||!['bold','italic','highlight'].includes(action)))return;
+            if(!editing&&(!inlineSelection||inlineSelection.all||['saveText','previewText','codeBlock','heading1','heading2','heading3','heading4','heading5','heading6','normalText','quote','bulletedList','numberedList','checkList','webLink','cabinetLink','attachment','variable','divider','table'].includes(action)))return;
             event.preventDefault();event.stopPropagation();
-            if(action==='bold')editing?insertMarkdown('**','**'):applyInlineStyle({kind:'bold'});
-            if(action==='italic')editing?insertMarkdown('*','*'):applyInlineStyle({kind:'italic'});
-            if(action==='highlight')editing?applyEditorStyle({kind:'highlight',value:'yellow'}):applyInlineStyle({kind:'highlight',value:'yellow'});
+            const style=(change:InlineStyleChange)=>{
+                if(!editing){applyInlineStyle(change);return}
+                if(editorRef.current?.selectionStart!==editorRef.current?.selectionEnd){applyEditorStyle(change);return}
+                if(change.kind==='bold')insertMarkdown('**','**');
+                else if(change.kind==='italic')insertMarkdown('*','*');
+                else if(change.kind==='underline')insertMarkdown('<u>','</u>');
+                else if(change.kind==='strike')insertMarkdown('~~','~~');
+                else if(change.kind==='code')insertMarkdown('`','`','code');
+                else if(change.kind==='equation')insertMarkdown('$','$','x^2 + y^2');
+            };
+            if(action==='bold')style({kind:'bold'});
+            else if(action==='italic')style({kind:'italic'});
+            else if(action==='underline')style({kind:'underline'});
+            else if(action==='strike')style({kind:'strike'});
+            else if(action==='inlineCode')style({kind:'code'});
+            else if(action==='equation')style({kind:'equation'});
+            else if(action==='highlight')style({kind:'highlight',value:'yellow'});
+            else if(action==='highlightNone')style({kind:'highlight'});
+            else if(action==='textColorDefault')style({kind:'color'});
+            else if(action.startsWith('textColor:'))style({kind:'color',value:action.slice('textColor:'.length)});
+            else if(action.startsWith('highlightColor:'))style({kind:'highlight',value:action.slice('highlightColor:'.length)});
+            else if(action==='codeBlock'&&editing)insertMarkdown('```\n','\n```','code',true);
+            else if(action==='heading1'&&editing)setEditorHeading(1);
+            else if(action==='heading2'&&editing)setEditorHeading(2);
+            else if(action==='heading3'&&editing)setEditorHeading(3);
+            else if(action==='heading4'&&editing)setEditorHeading(4);
+            else if(action==='heading5'&&editing)setEditorHeading(5);
+            else if(action==='heading6'&&editing)setEditorHeading(6);
+            else if(action==='normalText'&&editing)setEditorHeading(0);
+            else if(action==='quote'&&editing)insertMarkdown('> ','','متن نقل‌قول',true);
+            else if(action==='bulletedList'&&editing)insertMarkdown('- ','','مورد',true);
+            else if(action==='numberedList'&&editing)insertMarkdown('1. ','','مورد',true);
+            else if(action==='checkList'&&editing)insertMarkdown('- [ ] ','','کار',true);
+            else if(action==='webLink'&&editing)insertMarkdown('[','](https://)','عنوان لینک');
+            else if(action==='cabinetLink'&&editing)setShowInternalLinkPicker(true);
+            else if(action==='attachment'&&editing)attachmentInput.current?.click();
+            else if(action==='variable'&&editing)insertMarkdown('{{','}}','نام_متغیر');
+            else if(action==='divider'&&editing)insertTemplate('---\n');
+            else if(action==='table'&&editing)insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n');
             if(action==='saveText'&&editing)void saveText();
             if(action==='previewText'&&editing)setEditorPreview(value=>!value);
     };
@@ -569,7 +614,7 @@ export default function ContentPreview() {
                         </div>}
                         {editing&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-dark-900 px-4 py-2"><button className="btn-icon h-9 w-9" disabled={uploadAttachment.isPending} title="افزودن تصویر یا فایل" aria-label="افزودن تصویر یا فایل" onClick={()=>attachmentInput.current?.click()}><ImageIcon className="h-4 w-4"/></button><button className="btn-secondary min-h-9 text-xs" onClick={()=>setEditorPreview(value=>!value)}>{editorPreview?'بستن پیش‌نمایش':'پیش‌نمایش خواندن'}</button><button className="btn-icon h-8 w-8" title="هایلایت زرد" onClick={()=>applyEditorStyle({kind:'highlight',value:'yellow'})}><span className="rounded bg-yellow-300/70 px-1 text-slate-950">A</span></button><button className="btn-icon h-8 w-8" title="رنگ متن بنفش" onClick={()=>applyEditorStyle({kind:'color',value:'purple'})}><span className="text-purple-300">A</span></button><div className="mr-auto flex gap-1 sm:hidden"><button className="btn-icon h-8 w-8" title="لغو ویرایش" aria-label="لغو ویرایش" onClick={()=>{setDraft(savedDraft);setEditing(false)}}><X className="h-4 w-4"/></button><button className="btn-icon h-8 w-8 text-primary-200" title="ذخیره متن" aria-label="ذخیره متن" disabled={saving||draft===savedDraft} onClick={()=>void saveText()}><Check className="h-4 w-4"/></button></div></div>}
                         <div onPointerDown={()=>{selectingTextRef.current=true}} onPointerUp={()=>{selectingTextRef.current=false;window.setTimeout(()=>captureInlineSelectionRef.current(),130)}} onPointerCancel={()=>{selectingTextRef.current=false}} onKeyUp={captureInlineSelection} onContextMenu={event=>{if(isTouchSelection)event.preventDefault()}} className={`markdown-reader-surface markdown-reader-surface--${readerTone} komod-custom-selection min-h-0 flex-1 overflow-auto p-4 transition-colors sm:p-8 ${readerChromeHidden?'pt-12 sm:pt-12':''} ${editing&&editorPreview?'sm:grid sm:grid-cols-2 sm:items-start sm:gap-4':''}`}>
-                            {loading ? <p className="text-dark-400">در حال بارگذاری متن…</p> : error ? <p className="text-red-400">{error}</p> : editing ? <div className={`mx-auto ${readerWide?'max-w-none':'max-w-5xl'}`}><div className="markdown-editor-toolbar mb-2 grid grid-cols-6 gap-1 rounded-2xl border p-1.5 sm:flex sm:flex-wrap"><EditorTool title="سرتیتر" onClick={()=>insertMarkdown('# ','','عنوان',true)}><Heading1/></EditorTool><EditorTool title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold/></EditorTool><EditorTool title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic/></EditorTool><EditorTool title="زیرخط" onClick={()=>insertMarkdown('<u>','</u>')}><Underline/></EditorTool><EditorTool title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough/></EditorTool><EditorTool title="کد کوتاه" onClick={()=>insertMarkdown('`','`','code')}><Code2/></EditorTool><EditorTool title="کدبلاک" onClick={()=>insertMarkdown('```\n','\n```','code',true)}><Code2/></EditorTool><EditorTool title="فرمول ریاضی" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma/></EditorTool><EditorTool title="متغیر" onClick={()=>insertMarkdown('{{','}}','نام_متغیر')}><Braces/></EditorTool><EditorTool title="لینک وب" onClick={()=>insertMarkdown('[','](https://)','عنوان لینک')}><Link/></EditorTool><EditorTool title="لینک به فایل کمد" onClick={()=>setShowInternalLinkPicker(true)}><Link2/></EditorTool><EditorTool title="تصویر" onClick={()=>insertMarkdown('![','](https://)','توضیح تصویر')}><ImageIcon/></EditorTool><EditorTool title="نقل‌قول" onClick={()=>insertMarkdown('> ','','متن نقل‌قول',true)}><Quote/></EditorTool><EditorTool title="فهرست" onClick={()=>insertMarkdown('- ','','مورد',true)}><List/></EditorTool><EditorTool title="فهرست شماره‌ای" onClick={()=>insertMarkdown('1. ','','مورد',true)}><ListOrdered/></EditorTool><EditorTool title="چک‌لیست" onClick={()=>insertMarkdown('- [ ] ','','کار',true)}><ListChecks/></EditorTool><EditorTool title="خط جداکننده" onClick={()=>insertTemplate('---\n')}><Minus/></EditorTool><EditorTool title="جدول" onClick={()=>insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n')}><Table2/></EditorTool></div><div className="sm:hidden"><EmbeddedImageStrip content={draft}/></div><textarea ref={editorRef} dir="auto" value={draft} onChange={event => setDraft(event.target.value)} onPaste={pasteEditorImage} onContextMenu={event=>{if(isTouchSelection)event.preventDefault()}} onMouseUp={event=>captureEditorSelection(event.clientX,event.clientY)} onKeyUp={()=>captureEditorSelection()} onSelect={()=>captureEditorSelection()} onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='b'){event.preventDefault();insertMarkdown('**','**')}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='i'){event.preventDefault();insertMarkdown('*','*')}}} className={`markdown-editor markdown-font--${readerFont} min-h-[65vh] w-full resize-y rounded-2xl border p-4 caret-primary-300 outline-none selection:bg-primary-500/30 focus:border-primary-400`} style={{ fontSize: readerFontSize, lineHeight: readerLineHeight }}/><div className="mt-3 flex justify-end gap-2"><button className="btn-secondary" onClick={() => { setDraft(savedDraft); setEditing(false); }}>لغو</button><button disabled={saving||draft===savedDraft} className={`flex items-center gap-2 ${draft===savedDraft?'btn-secondary cursor-default text-dark-500':'btn-primary'} disabled:opacity-60`} onClick={() => void saveText()}><Check className="h-4 w-4"/> {saving ? 'در حال ذخیره…' : draft===savedDraft ? 'بدون تغییر' : 'ذخیره متن'}</button></div></div> : <MarkdownContent content={content} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection} />}
+                            {loading ? <p className="text-dark-400">در حال بارگذاری متن…</p> : error ? <p className="text-red-400">{error}</p> : editing ? <div className={`mx-auto ${readerWide?'max-w-none':'max-w-5xl'}`}><div className="markdown-editor-toolbar mb-2 grid grid-cols-6 gap-1 rounded-2xl border p-1.5 sm:flex sm:flex-wrap"><EditorTool title="سرتیتر" onClick={()=>insertMarkdown('# ','','عنوان',true)}><Heading1/></EditorTool><EditorTool title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold/></EditorTool><EditorTool title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic/></EditorTool><EditorTool title="زیرخط" onClick={()=>insertMarkdown('<u>','</u>')}><Underline/></EditorTool><EditorTool title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough/></EditorTool><EditorTool title="کد کوتاه" onClick={()=>insertMarkdown('`','`','code')}><Code2/></EditorTool><EditorTool title="کدبلاک" onClick={()=>insertMarkdown('```\n','\n```','code',true)}><Code2/></EditorTool><EditorTool title="فرمول ریاضی" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma/></EditorTool><EditorTool title="متغیر" onClick={()=>insertMarkdown('{{','}}','نام_متغیر')}><Braces/></EditorTool><EditorTool title="لینک وب" onClick={()=>insertMarkdown('[','](https://)','عنوان لینک')}><Link/></EditorTool><EditorTool title="لینک به فایل کمد" onClick={()=>setShowInternalLinkPicker(true)}><Link2/></EditorTool><EditorTool title="تصویر" onClick={()=>insertMarkdown('![','](https://)','توضیح تصویر')}><ImageIcon/></EditorTool><EditorTool title="نقل‌قول" onClick={()=>insertMarkdown('> ','','متن نقل‌قول',true)}><Quote/></EditorTool><EditorTool title="فهرست" onClick={()=>insertMarkdown('- ','','مورد',true)}><List/></EditorTool><EditorTool title="فهرست شماره‌ای" onClick={()=>insertMarkdown('1. ','','مورد',true)}><ListOrdered/></EditorTool><EditorTool title="چک‌لیست" onClick={()=>insertMarkdown('- [ ] ','','کار',true)}><ListChecks/></EditorTool><EditorTool title="خط جداکننده" onClick={()=>insertTemplate('---\n')}><Minus/></EditorTool><EditorTool title="جدول" onClick={()=>insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n')}><Table2/></EditorTool></div><div className="sm:hidden"><EmbeddedImageStrip content={draft}/></div><textarea ref={editorRef} dir="auto" value={draft} onChange={event => setDraft(event.target.value)} onPaste={pasteEditorImage} onContextMenu={event=>{if(isTouchSelection)event.preventDefault()}} onMouseUp={event=>captureEditorSelection(event.clientX,event.clientY)} onKeyUp={()=>captureEditorSelection()} onSelect={()=>captureEditorSelection()} className={`markdown-editor markdown-font--${readerFont} min-h-[65vh] w-full resize-y rounded-2xl border p-4 caret-primary-300 outline-none selection:bg-primary-500/30 focus:border-primary-400`} style={{ fontSize: readerFontSize, lineHeight: readerLineHeight }}/><div className="mt-3 flex justify-end gap-2"><button className="btn-secondary" onClick={() => { setDraft(savedDraft); setEditing(false); }}>لغو</button><button disabled={saving||draft===savedDraft} className={`flex items-center gap-2 ${draft===savedDraft?'btn-secondary cursor-default text-dark-500':'btn-primary'} disabled:opacity-60`} onClick={() => void saveText()}><Check className="h-4 w-4"/> {saving ? 'در حال ذخیره…' : draft===savedDraft ? 'بدون تغییر' : 'ذخیره متن'}</button></div></div> : <MarkdownContent content={content} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection} />}
                             {editing&&editorPreview&&<div className="mt-5 min-w-0 border-t border-white/10 pt-5 sm:sticky sm:top-0 sm:mt-0 sm:max-h-[75dvh] sm:overflow-y-auto sm:border-t-0 sm:pt-0"><p className="mb-3 text-xs text-dark-400">پیش‌نمایش با ظاهر مطالعه</p><MarkdownContent content={draft} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection}/></div>}
                         </div>
                     </>
