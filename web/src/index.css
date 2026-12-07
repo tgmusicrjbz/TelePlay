@@ -1273,10 +1273,6 @@ body {
   width: 5rem;
   height: 5rem;
   transform: translate(-50%, -50%);
-  border: 1px solid rgb(255 255 255 / .15);
-  border-radius: 1.5rem;
-  background: rgb(15 23 42 / .82);
-  box-shadow: 0 16px 48px rgb(0 0 0 / .35);
 }
 
 .video-player [data-player-loading-spinner] span {
