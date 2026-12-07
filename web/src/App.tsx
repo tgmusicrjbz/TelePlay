@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, AuthResponse, getKomodDeviceId, isTwoFactorChallenge, resolveServerUrl, useCurrentUser, useLoginWithCode, usePasswordLogin, useRegisterAccount, useBotInfo, useGenerateLoginCode } from './lib/api';
 import PwaManager from './components/PwaManager';
+import ContextualTooltip from './components/ContextualTooltip';
 import OfflineDownloadProgressPanel from './components/OfflineDownloadProgress';
 import { restoreSavedSession, saveAuthenticatedAccount } from './lib/accounts';
 import { syncOfflineTextOutbox } from './lib/offline';
@@ -677,6 +678,7 @@ function App() {
                         <TelegramWebAppBootstrap>
                             <OfflineTextSync />
                             <ProtectedRoute>
+                                <ContextualTooltip />
                                 <DeferredOverlays />
                                 <PlayerCloudSync />
                                 <OfflineDownloadProgressPanel />
