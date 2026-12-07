@@ -1292,44 +1292,15 @@ body {
 @keyframes player-equalizer { to { height: 2rem; opacity: .65; } }
 
 .video-player [data-player-loading-video] {
-  position: absolute;
   top: calc(50% - 7rem);
-  left: 50%;
-  display: grid;
-  place-items: center;
-  width: 3.75rem;
-  height: 3.75rem;
-  transform: translate(-50%, -50%);
-  border: 1px solid rgb(255 255 255 / .15);
-  border-radius: 50%;
-  background: rgb(15 23 42 / .72);
-  color: white;
-  box-shadow: 0 12px 32px rgb(0 0 0 / .35);
 }
-.video-player [data-player-loading-video] .video-loading-ring {
-  position: absolute;
-  inset: .3rem;
-  border: 2px solid rgb(255 255 255 / .12);
-  border-top-color: rgb(var(--primary-300));
-  border-right-color: rgb(var(--primary-300) / .55);
-  border-radius: 50%;
-  animation: player-video-buffer .8s linear infinite;
-}
-.video-player [data-player-loading-video] .video-loading-play {
-  margin-left: .15rem;
-  filter: drop-shadow(0 1px 5px rgb(0 0 0 / .4));
-}
-@keyframes player-video-buffer { to { transform: rotate(360deg); } }
 .video-player[data-inline="true"] [data-player-loading-video] {
   top: 27%;
-  width: 3rem;
-  height: 3rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .room-reaction { animation: none; opacity: 1; }
-  .video-player [data-player-loading-spinner] span,
-  .video-player [data-player-loading-video] .video-loading-ring { animation: none; }
+  .video-player [data-player-loading-spinner] span { animation: none; }
 }
 
 /* Keep the full player usable on short mobile landscape screens. */
@@ -1344,8 +1315,6 @@ body {
   }
   .video-player:not([data-inline="true"]) [data-player-loading-video] {
     top: calc(50% - 5.5rem);
-    width: 2.75rem;
-    height: 2.75rem;
   }
 
   .video-player:not([data-inline="true"]) [data-track-counter] {

@@ -405,14 +405,32 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
         }
     };
 
-    const setSpeed = (nextSpeed: number) => {
+    const setSpeed = (nextSpeed: number, closeMenu = true) => {
         setPlaybackSpeed(nextSpeed);
         localStorage.setItem('komod-playback-speed', String(nextSpeed));
         if (videoRef.current) {
             videoRef.current.playbackRate = nextSpeed;
         }
-        setShowSpeedMenu(false);
+        if (closeMenu) setShowSpeedMenu(false);
     };
+
+    const speedMenuContent = <div role="group" aria-label="تنظیم سرعت پخش" dir="ltr" className="w-56 max-w-[calc(100vw-1rem)] rounded-xl bg-dark-900/95 p-3 shadow-xl shadow-black/50">
+        <div className="flex items-center justify-between gap-3">
+            <span className="text-lg font-bold tabular-nums text-primary-200">{playbackSpeedLabel(playbackSpeed)}</span>
+            <button type="button" disabled={playbackSpeed===1} onClick={()=>setSpeed(1,false)} className="rounded-lg px-2 py-1 text-[11px] text-dark-300 hover:bg-white/[.07] hover:text-white disabled:opacity-40">سرعت عادی</button>
+        </div>
+        <input type="range" min={0} max={PLAYBACK_SPEEDS.length-1} step={1} value={Math.max(0,PLAYBACK_SPEEDS.findIndex(speed=>speed===playbackSpeed))} onChange={event=>setSpeed(PLAYBACK_SPEEDS[Number(event.target.value)]??1,false)} aria-label="سرعت پخش" aria-valuetext={playbackSpeedLabel(playbackSpeed)} className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-primary-400 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary-300 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary-300"/>
+        <div className="relative mt-1.5 h-4 text-[10px] tabular-nums text-dark-400"><span className="absolute left-0">0.25x</span><span className="absolute left-[30%] -translate-x-1/2">1x</span><span className="absolute right-0">4x</span></div>
+    </div>;
+
+    useEffect(() => {
+        if (!showSpeedMenu) return;
+        const closeOutside = (event: PointerEvent) => {
+            if (event.target instanceof Element && !event.target.closest('[data-player-speed-menu]')) setShowSpeedMenu(false);
+        };
+        document.addEventListener('pointerdown', closeOutside);
+        return () => document.removeEventListener('pointerdown', closeOutside);
+    }, [showSpeedMenu]);
 
     const toggleVideoOrientation = async () => {
         const next = videoOrientation === 'auto' ? 'landscape' : videoOrientation === 'landscape' ? 'portrait' : 'auto';
@@ -1081,7 +1099,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         {/* Loading Spinner */}
                         {isLoading && showLoadingStatus && !error && !isMinimized && (
                             <div data-player-loading className="pointer-events-none absolute inset-0 z-20 bg-black/20">
-                                {isVideo&&!audioOnly&&!videoHidden?<div data-player-loading-video aria-label="در حال بارگذاری ویدیو" role="status"><span className="video-loading-ring"/><Play className="video-loading-play h-4 w-4 fill-current"/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>:<div data-player-loading-spinner aria-label="در حال بارگذاری صدا" role="status"><span/><span/><span/><span/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>}
+                                <div data-player-loading-spinner data-player-loading-video={isVideo&&!audioOnly&&!videoHidden?'':undefined} aria-label={isVideo&&!audioOnly&&!videoHidden?'در حال بارگذاری ویدیو':'در حال بارگذاری صدا'} role="status"><span/><span/><span/><span/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>
                             </div>
                         )}
                         {skipFeedback && !isMinimized && (
@@ -1204,7 +1222,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                                 <button className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition ${repeatMode!=='off'?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={() => {setRepeatMode(repeatMode === 'off' ? (hasQueue ? 'all' : 'one') : repeatMode === 'all' ? 'one' : 'off');setShowMoreMenu(false)}}><Repeat2 className="h-4 w-4 shrink-0"/><span>{repeatMode === 'off' ? 'تکرار خاموش' : repeatMode === 'all' ? 'تکرار صف' : 'تکرار همین ویدیو'}</span></button>
                                 {hasQueue && <button className={`flex min-h-10 w-full items-center justify-start gap-2 rounded-lg px-2.5 text-right text-xs transition ${autoAdvance?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={() => {setAutoAdvance(!autoAdvance);setShowMoreMenu(false)}}><ListEnd className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1 text-right">پخش پیوسته</span><span className="text-[10px] opacity-75">{autoAdvance ? 'روشن' : 'خاموش'}</span></button>}
                                 <button data-player-sleep-menu className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition ${sleepMode!=='off'?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={() => setShowSleepMenu(open=>!open)} aria-expanded={showSleepMenu}><Clock3 className="h-4 w-4 shrink-0"/><span>تایمر خواب</span><ChevronDown className={`mr-auto h-3.5 w-3.5 transition-transform ${showSleepMenu?'rotate-180':''}`}/></button>
-                                {showSleepMenu&&<div data-player-sleep-menu className="rounded-xl border border-primary-400/20 bg-dark-950/85">{sleepMenuContent}</div>}
+                                {showSleepMenu&&<div data-player-sleep-menu className="rounded-xl bg-dark-950/85">{sleepMenuContent}</div>}
                                 {document.pictureInPictureEnabled && <button className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs text-dark-200 hover:bg-white/[.07]" onClick={()=>{setShowMoreMenu(false);void togglePiP()}}><PictureInPicture2 className="h-4 w-4 shrink-0"/><span>{isPiP ? 'خروج از تصویر کوچک' : 'تصویر در تصویر'}</span></button>}
                                 {!inline&&<button className="flex min-h-10 w-full items-center gap-2 rounded-lg border-t border-white/10 px-2.5 text-xs text-dark-400 transition hover:bg-red-500/10 hover:text-red-300" onClick={()=>{setShowMoreMenu(false);setDeleteTarget(file)}}><Trash2 className="h-4 w-4 shrink-0"/><span>حذف از کمد…</span></button>}
                                 </div>
@@ -1214,14 +1232,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         <button onClick={() => setPlaylistFile(file)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="افزودن به پلی‌لیست"><ListPlus className="h-5 w-5" /></button>
                         {hasQueue && <button onClick={() => setShowQueue(true)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="صف پخش"><ListMusic className="h-5 w-5" /></button>}
                         {!isVideo && <button onClick={() => handleSkip(-10)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="۱۰ ثانیه عقب"><RotateCcw className="h-5 w-5" /></button>}
-                        <div className="relative">
+                        <div data-player-speed-menu className="relative">
                             <button onClick={() => { setShowSpeedMenu(open => !open); setShowMoreMenu(false); setShowSleepMenu(false); }} className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-all ${playbackSpeed !== 1 ? 'border-primary-500/40 bg-primary-500/30 text-primary-300' : 'border-white/10 bg-white/10 text-white/80 hover:bg-white/20'}`} title="انتخاب سرعت پخش" aria-expanded={showSpeedMenu}><Gauge className="w-4 h-4" /><span>{playbackSpeedLabel(playbackSpeed)}</span></button>
-                            {showSpeedMenu && <div role="menu" aria-label="سرعت پخش" className="absolute left-1/2 top-full z-[110] mt-2 grid w-52 -translate-x-1/2 grid-cols-3 gap-1 overflow-hidden rounded-2xl border border-primary-400/25 bg-dark-900 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-2xl">{PLAYBACK_SPEEDS.map(speed => <button key={speed} role="menuitem" onClick={() => setSpeed(speed)} className={`rounded-lg px-2 py-2 text-center text-xs transition-colors ${playbackSpeed === speed ? 'bg-primary-500/25 font-bold text-primary-200' : 'text-white/80 hover:bg-white/10'}`}>{playbackSpeedLabel(speed)}</button>)}</div>}
+                            {showSpeedMenu && <div data-player-speed-menu className="absolute left-1/2 top-full z-[110] mt-2 -translate-x-1/2">{speedMenuContent}</div>}
                         </div>
                         {!isVideo && <button onClick={() => handleSkip(10)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="۱۰ ثانیه جلو"><RotateCw className="h-5 w-5" /></button>}
                         {!isVideo && <div data-player-sleep-menu className="relative">
                             <button onClick={() => {setShowMoreMenu(false);setShowSleepMenu(open=>!open)}} className={`p-2 rounded-lg transition-all ${sleepMode !== 'off' ? 'bg-primary-500/30 text-primary-300' : 'hover:bg-white/10 text-white/80'}`} title="تایمر خواب" aria-expanded={showSleepMenu}><Clock3 className="h-5 w-5" /></button>
-                            {showSleepMenu&&<div data-player-sleep-menu className="absolute left-0 top-full z-[110] mt-2 w-52 max-w-[calc(100vw-1rem)] rounded-2xl border border-primary-400/25 bg-dark-900 shadow-2xl shadow-black/60">{sleepMenuContent}</div>}
+                            {showSleepMenu&&<div data-player-sleep-menu className="absolute left-1/2 top-full z-[110] mt-2 w-52 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl bg-dark-900/95 shadow-xl shadow-black/50">{sleepMenuContent}</div>}
                         </div>}
                         {isVideo && <button onClick={() => void toggleVideoOrientation()} className={`rounded-lg p-2 transition-all ${videoOrientation !== 'auto' ? 'bg-primary-500/30 text-primary-300' : 'text-white/80 hover:bg-white/10'}`} title={videoOrientation === 'auto' ? 'چرخش خودکار؛ بعدی: افقی' : videoOrientation === 'landscape' ? 'قفل افقی؛ بعدی: عمودی' : 'قفل عمودی؛ بعدی: خودکار'}>{videoOrientation === 'landscape' ? <RectangleHorizontal className="h-5 w-5"/> : videoOrientation === 'portrait' ? <Smartphone className="h-5 w-5"/> : <MonitorSmartphone className="h-5 w-5"/>}</button>}
                         {isVideo && <div className="relative"><button onClick={() => window.matchMedia('(pointer: coarse)').matches ? toggleMute() : setShowVolumePopover(open => !open)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="صدا">{isMuted || volume === 0 ? <VolumeX className="h-5 w-5"/> : <Volume2 className="h-5 w-5"/>}</button>{showVolumePopover && <div className="absolute left-1/2 top-full z-[110] mt-2 flex w-36 -translate-x-1/2 items-center rounded-xl border border-white/10 bg-dark-900/95 p-3 shadow-2xl"><input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={handleVolumeChange} className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/30" aria-label="شدت صدا"/></div>}</div>}
@@ -1295,20 +1313,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                                 {hasQueue && <button disabled={!canShuffle} onClick={shuffleAndContinue} className="p-2 rounded-lg hover:bg-white/10 text-white/80 hover:text-white disabled:opacity-30" title="تصادفی کردن ادامه صف"><Shuffle className="h-5 w-5" /></button>}
                                 {hasQueue && <button onClick={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} className={`relative p-2 rounded-lg transition-colors ${repeatMode !== 'off' ? 'bg-primary-500/20 text-primary-300' : 'hover:bg-white/10 text-white/80'}`} title={repeatMode === 'off' ? 'تکرار خاموش' : repeatMode === 'all' ? 'تکرار همه' : 'تکرار همین مورد'}><Repeat2 className="h-5 w-5" />{repeatMode === 'one' && <span className="absolute -left-0.5 -top-0.5 text-[9px] font-bold">۱</span>}</button>}
                                 {/* Speed */}
-                                <div className="relative">
+                                <div data-player-speed-menu className="relative">
                                     {showSpeedMenu && (
-                                        <div role="menu" aria-label="سرعت پخش" className="absolute bottom-full right-0 mb-2 grid w-52 grid-cols-3 gap-1 overflow-hidden rounded-2xl border border-primary-400/25 bg-dark-900 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-2xl">
-                                            {PLAYBACK_SPEEDS.map(speed => (
-                                                <button
-                                                    key={speed}
-                                                    role="menuitem"
-                                                    onClick={() => setSpeed(speed)}
-                                                    className={`rounded-lg px-2 py-2 text-center text-xs transition-colors ${playbackSpeed === speed ? 'bg-primary-500/25 font-bold text-primary-200' : 'text-white/80 hover:bg-white/10 hover:text-white'}`}
-                                                >
-                                                    {playbackSpeedLabel(speed)}
-                                                </button>
-                                            ))}
-                                        </div>
+                                        <div data-player-speed-menu className="absolute bottom-full right-0 mb-2">{speedMenuContent}</div>
                                     )}
                                     <button
                                         onClick={() => { setShowSpeedMenu(open => !open); setShowMoreMenu(false); setShowSleepMenu(false); }}
