@@ -1058,6 +1058,13 @@ a,
   box-shadow: 0 24px 70px rgb(0 0 0 / .48), inset 0 1px 0 rgb(255 255 255 / .08);
 }
 
+.playlist-menu {
+  color: rgb(var(--dark-200));
+  border: 1px solid rgb(var(--app-white) / .12);
+  background: rgb(var(--dark-900));
+  box-shadow: 0 18px 48px rgb(0 0 0 / .24);
+}
+
 .font-player {
   font-family: "Segoe UI Variable", Inter, "SF Pro Display", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
@@ -1228,23 +1235,34 @@ body {
   will-change: transform, opacity;
 }
 
-/* Loading feedback has its own lanes above and below the center transport.
-   Keeping it out of the transport row prevents the status from covering the
-   play/seek buttons on both phone and desktop players. */
 .video-player [data-player-loading-spinner] {
   position: absolute;
-  top: calc(50% - 5rem);
+  top: 50%;
   left: 50%;
-  margin-top: -2rem;
-  margin-left: -2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  width: 5rem;
+  height: 5rem;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgb(255 255 255 / .15);
+  border-radius: 1.5rem;
+  background: rgb(15 23 42 / .82);
+  box-shadow: 0 16px 48px rgb(0 0 0 / .35);
 }
 
-.video-player [data-player-loading-status] {
-  position: absolute;
-  top: calc(50% + 5rem);
-  left: 50%;
-  transform: translateX(-50%);
+.video-player [data-player-loading-spinner] span {
+  width: .38rem;
+  height: .6rem;
+  border-radius: 1rem;
+  background: rgb(var(--primary-400));
+  animation: player-equalizer 1s ease-in-out infinite alternate;
 }
+.video-player [data-player-loading-spinner] span:nth-child(2) { animation-delay: .18s; }
+.video-player [data-player-loading-spinner] span:nth-child(3) { animation-delay: .36s; }
+.video-player [data-player-loading-spinner] span:nth-child(4) { animation-delay: .54s; }
+@keyframes player-equalizer { to { height: 2rem; opacity: .65; } }
 
 @media (prefers-reduced-motion: reduce) {
   .room-reaction { animation: none; opacity: 1; }
@@ -1257,16 +1275,8 @@ body {
   }
 
   .video-player:not([data-inline="true"]) [data-player-loading-spinner] {
-    top: calc(50% - 2.75rem);
-    width: 2.5rem;
-    height: 2.5rem;
-    margin-top: -1.25rem;
-    margin-left: -1.25rem;
-  }
-
-  .video-player:not([data-inline="true"]) [data-player-loading-status] {
-    top: calc(50% + 2.5rem);
-    padding: .45rem .75rem;
+    width: 3.25rem;
+    height: 3.25rem;
   }
 
   .video-player:not([data-inline="true"]) [data-track-counter] {
@@ -1357,24 +1367,31 @@ body {
   }
 
   .video-player:not([data-inline="true"]) [data-player-artwork] {
-    inset: 2.7rem 1rem 3.5rem;
+    top: 3.25rem;
+    right: .75rem;
+    bottom: 3.5rem;
+    left: 50%;
   }
 
   .video-player:not([data-inline="true"]) [data-player-artwork] > div {
-    width: min(28dvh, 7rem) !important;
-    height: min(28dvh, 7rem) !important;
+    width: min(43dvh, 11rem) !important;
+    height: min(43dvh, 11rem) !important;
     margin-bottom: .35rem !important;
     border-radius: 1rem;
   }
 
   .video-player:not([data-inline="true"]) [data-player-artwork] > p {
-    max-width: 55vw;
+    max-width: 42vw;
     font-size: .75rem;
     line-height: 1rem;
   }
 
   .video-player:not([data-inline="true"]) [data-player-artwork] > p:last-child {
     font-size: .65rem;
+  }
+
+  .video-player[data-media-kind="audio"]:not([data-inline="true"]) [data-player-transport] {
+    left: 25%;
   }
 }
 
