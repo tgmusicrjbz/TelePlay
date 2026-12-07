@@ -8,16 +8,16 @@ vi.mock('../lib/store',()=>({useAppStore:(selector:(state:Record<string,()=>void
 describe('QuickAppearanceMenu',()=>{
  it('opens and closes with the same trigger',()=>{
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
-  const trigger=screen.getByRole('button',{name:'تم و رنگ'});
+  const trigger=screen.getByRole('button',{name:'دسترسی سریع'});
   fireEvent.click(trigger);
-  expect(screen.getByRole('dialog',{name:'تم و رنگ'})).toBeInTheDocument();
+  expect(screen.getByRole('dialog',{name:'دسترسی سریع'})).toBeInTheDocument();
   fireEvent.click(trigger);
-  expect(screen.queryByRole('dialog',{name:'تم و رنگ'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog',{name:'دسترسی سریع'})).not.toBeInTheDocument();
  });
  it('lets the user add a theme to the quick menu',()=>{
   localStorage.removeItem('komod-quick-modes');
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
-  fireEvent.click(screen.getByRole('button',{name:'تم و رنگ'}));
+  fireEvent.click(screen.getByRole('button',{name:'دسترسی سریع'}));
   fireEvent.click(screen.getByRole('button',{name:'انتخاب گزینه‌های منوی سریع'}));
   fireEvent.click(screen.getByRole('button',{name:'اقیانوسی'}));
   expect(screen.getAllByRole('button',{name:'اقیانوسی'})).toHaveLength(2);
@@ -26,7 +26,7 @@ describe('QuickAppearanceMenu',()=>{
  it('offers saved custom colors in the quick menu',()=>{
   localStorage.setItem('komod-saved-colors',JSON.stringify([{color:'#123ABC',name:'آبی شخصی'}]));
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
-  fireEvent.click(screen.getByRole('button',{name:'تم و رنگ'}));
+  fireEvent.click(screen.getByRole('button',{name:'دسترسی سریع'}));
   fireEvent.click(screen.getByRole('button',{name:'انتخاب گزینه‌های منوی سریع'}));
   fireEvent.click(screen.getByRole('button',{name:'آبی شخصی'}));
   fireEvent.click(screen.getByRole('button',{name:'رنگ آبی شخصی'}));
