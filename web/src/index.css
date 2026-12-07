@@ -345,12 +345,39 @@ body {
   .komod-dock-label { font-size: .625rem; line-height: .75rem; }
   .komod-dock-dot { display: none; }
   .mini-player[data-mini-player-mode="bar"] {
-    left: max(.6rem, env(safe-area-inset-left)) !important;
-    right: calc(4.85rem + env(safe-area-inset-right)) !important;
+    left: max(1rem, env(safe-area-inset-left)) !important;
+    right: calc(5.35rem + env(safe-area-inset-right)) !important;
     bottom: max(.5rem, env(safe-area-inset-bottom)) !important;
-    height: 3.75rem;
+    height: 4.75rem;
     border: 1px solid rgb(255 255 255 / .1);
-    border-radius: 1rem;
+    border-radius: 1.25rem;
+  }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: clamp(1rem, 3vw, 3rem);
+    max-width: 90rem;
+    padding-inline: clamp(1rem, 3vw, 2.5rem);
+  }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-media {
+    width: 100%;
+    max-width: 24rem;
+    justify-self: start;
+  }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-transport {
+    justify-self: center;
+    gap: .65rem;
+  }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-transport > button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-transport > button:nth-child(2) {
+    width: 3.25rem;
+    height: 3.25rem;
+  }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-actions {
+    justify-self: end;
   }
   .mini-player[data-mini-player-mode="badge"]:not([style*="top:"]) {
     bottom: max(.5rem, env(safe-area-inset-bottom)) !important;

@@ -3,7 +3,7 @@
  */
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
-import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems } from '../lib/api';
+import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -13,6 +13,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { withoutFileExtension } from '../lib/fileNames';
 import { useQueryClient } from '@tanstack/react-query';
 import { downloadFileToDevice } from '../lib/deviceDownload';
+import ModalShell from './ModalShell';
 
 const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as const;
 const playbackSpeedLabel = (speed: number) => `${speed === 1 ? '1.0' : speed}x`;
@@ -64,6 +65,8 @@ export function InlineMediaPlayer({ file, expanded = false }: { file: TelegramFi
 
 function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline = false, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
+    const deleteFile = useDeleteFile();
+    const [deleteTarget, setDeleteTarget] = useState<TelegramFile|null>(null);
     const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
@@ -85,10 +88,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const badgeDrag = useRef<{pointerId:number;startX:number;startY:number;left:number;top:number;moved:boolean}|null>(null);
     const suppressBadgeClick = useRef(false);
     const handleBadgePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0 || !containerRef.current || (event.target as HTMLElement).closest('button')) return;
+        if (event.button !== 0 || !containerRef.current) return;
+        const button = (event.target as HTMLElement).closest('button');
+        if (button && !['بازکردن پخش‌کننده','بازکردن متن'].includes(button.title)) return;
         const bounds = containerRef.current.getBoundingClientRect();
         badgeDrag.current = {pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,left:bounds.left,top:bounds.top,moved:false};
-        event.currentTarget.setPointerCapture(event.pointerId);
+        (button || event.currentTarget).setPointerCapture(event.pointerId);
     };
     const handleBadgePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
         const drag = badgeDrag.current;
@@ -105,7 +110,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
         if (badgeDrag.current?.pointerId !== event.pointerId) return;
         suppressBadgeClick.current = badgeDrag.current.moved;
         badgeDrag.current = null;
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        const target=event.target as HTMLElement;
+        if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
     };
     useEffect(()=>{const sync=()=>setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
@@ -1076,7 +1082,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             {/* Minimized Controls */}
             {isMinimized && miniPlayerMode === 'badge' && (
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
-                    <div dir="rtl" className="relative flex h-full w-[8.5rem] shrink-0 items-center justify-between gap-1 p-1"><span className="absolute -top-4 left-1/2 -translate-x-1/2 rounded-t-md bg-dark-900/95 px-2 text-[10px] text-dark-300" aria-hidden="true">⠿</span>
+                    <div dir="rtl" className="relative flex h-full w-[8.5rem] shrink-0 items-center justify-between gap-1 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
                             {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
                         </button>
@@ -1103,18 +1109,19 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             )}
 
             {isMinimized && miniPlayerMode === 'bar' && (
-                <div dir="rtl" className="relative z-10 mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-2.5 sm:gap-4 sm:px-4">
-                    <button onClick={restoreFromMinimized} className="flex min-w-0 flex-1 items-center gap-2 text-right sm:max-w-sm" title="بازکردن پخش‌کننده">
+                <div dir="rtl" className="mini-bar-content relative z-10 mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-2.5 sm:gap-4 sm:px-4">
+                    <button onClick={restoreFromMinimized} className="mini-bar-media flex min-w-0 flex-1 items-center gap-2 text-right sm:max-w-sm" title="بازکردن پخش‌کننده">
                         <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-dark-800">
                             {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
                         </span>
                         <span className="min-w-0"><strong dir="auto" className="block truncate text-start text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="block text-start text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
                     </button>
-                    <div dir="ltr" className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+                    <div dir="ltr" className="mini-bar-transport flex shrink-0 items-center gap-0.5 sm:gap-1">
                         <button onClick={playPrevious} className="btn-icon flex h-8 w-8" title="قبلی" aria-label="قبلی"><SkipBack className="h-4 w-4" /></button>
                         <button onClick={togglePlay} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
                         <button onClick={playNext} className="btn-icon flex h-8 w-8" title="بعدی" aria-label="بعدی"><SkipForward className="h-4 w-4" /></button>
                     </div>
+                    <div className="mini-bar-actions flex shrink-0 items-center gap-2 sm:gap-3">
                     <div id="komod-transfer-dock" className="flex max-w-[6.5rem] shrink-0 items-center gap-1 overflow-hidden" aria-label="وضعیت انتقال‌ها" />
                     {minimizedReader && (
                         <div className="relative flex shrink-0 items-center border-r border-white/10 pr-2">
@@ -1125,6 +1132,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                     <div className="flex shrink-0 items-center gap-0.5">
                         <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon h-8 w-8" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
                         <button onClick={onClose} className="btn-icon h-8 w-8 hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
+                    </div>
                     </div>
                     <div dir="ltr" className="absolute inset-x-3 top-0 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
                 </div>
@@ -1191,6 +1199,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                             </div>}
                         </div>}
                         <button onClick={() => setPlaylistFile(file)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="افزودن به پلی‌لیست"><ListPlus className="h-5 w-5" /></button>
+                        {!inline&&<button onClick={() => setDeleteTarget(file)} className="rounded-lg p-2 text-red-300 hover:bg-red-500/15" title="حذف فایل از کمد" aria-label="حذف فایل از کمد"><Trash2 className="h-5 w-5" /></button>}
                         {hasQueue && <button onClick={() => setShowQueue(true)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="صف پخش"><ListMusic className="h-5 w-5" /></button>}
                         {!isVideo && <button onClick={() => handleSkip(-10)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="۱۰ ثانیه عقب"><RotateCcw className="h-5 w-5" /></button>}
                         <div className="relative">
@@ -1376,6 +1385,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                     </section>
                 </div>
             )}
+            {deleteTarget&&<ModalShell title="حذف فایل از کمد؟" subtitle={`«${deleteTarget.file_name}» از کمد و همهٔ پلی‌لیست‌ها حذف می‌شود.`} icon={<Trash2/>} danger zIndex={300} onClose={()=>setDeleteTarget(null)}><div className="grid gap-2 sm:grid-cols-2"><button disabled={deleteFile.isPending} onClick={async()=>{try{await deleteFile.mutateAsync(deleteTarget.id);const deletingCurrent=file.id===deleteTarget.id;setDeleteTarget(null);addToast('فایل از کمد حذف شد.');if(deletingCurrent)onClose()}catch(error:any){addToast(error?.response?.data?.detail||'حذف فایل انجام نشد.','error')}}} className="min-h-11 rounded-xl bg-red-600 px-4 font-semibold text-white disabled:opacity-50">{deleteFile.isPending?'در حال حذف…':'حذف از کمد'}</button><button disabled={deleteFile.isPending} onClick={()=>setDeleteTarget(null)} className="btn-secondary min-h-11">انصراف</button></div></ModalShell>}
         </div>
     );
 }
