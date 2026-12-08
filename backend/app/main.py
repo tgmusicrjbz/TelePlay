@@ -91,6 +91,11 @@ async def run_startup_maintenance() -> None:
 
     if not settings.local_dev_mode:
         try:
+            from .link_batch_reports import retry_pending_batch_reports
+            await retry_pending_batch_reports()
+        except Exception:
+            logger.warning("Pending link batch reports could not be sent", exc_info=True)
+        try:
             from .instagram_inbox import refresh_instagram_connection_health
             await refresh_instagram_connection_health()
         except Exception:

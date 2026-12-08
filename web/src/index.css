@@ -814,6 +814,39 @@ a,
   direction: ltr !important;
 }
 
+/* The dock spans the window; keep its controls balanced within a readable width. */
+@media (min-width: 1024px) and (min-height: 621px) {
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: clamp(1.5rem, 3vw, 3.5rem);
+    max-width: 100rem;
+    padding-inline: clamp(1.5rem, 3vw, 3.5rem);
+  }
+
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-media {
+    width: min(100%, 30rem);
+    max-width: none;
+    justify-self: start;
+  }
+
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-transport {
+    justify-self: center;
+  }
+
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-actions {
+    justify-self: end;
+  }
+
+  .video-player:not([data-inline="true"]) [data-player-bottom] {
+    right: auto;
+    left: 50%;
+    width: calc(100% - 2.5rem);
+    max-width: 80rem;
+    transform: translateX(-50%);
+  }
+}
+
 /* The pack viewer reuses the real player, with denser controls for its inline frame. */
 .video-player[data-inline="true"] [data-player-tools] button {
   min-height: 2rem;
@@ -1093,7 +1126,7 @@ a,
 }
 
 .font-player {
-  font-family: "Segoe UI Variable", Inter, "SF Pro Display", Roboto, sans-serif;
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif !important;
   font-variant-numeric: tabular-nums;
   letter-spacing: .015em;
 }
@@ -1289,6 +1322,11 @@ body {
 
 .video-player [data-player-loading-video] {
   top: calc(50% - 7rem);
+}
+.video-player:not([data-inline="true"]) [data-player-loading-spinner]:not([data-player-loading-video]) {
+  top: auto;
+  bottom: 11rem;
+  transform: translateX(-50%);
 }
 .video-player[data-inline="true"] [data-player-loading-video] {
   top: 27%;

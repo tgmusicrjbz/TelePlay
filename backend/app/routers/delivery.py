@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..config import get_settings
 from ..database import get_db
-from ..models import AppSetting, SourceMonitor, TelegramDestination, User
+from ..models import AppSetting, SourceMonitor, TelegramDestination, TelegramGroupSettings, User
 from .. import telegram
 
 router = APIRouter(prefix="/delivery", tags=["Delivery"])
@@ -153,9 +153,21 @@ async def list_destinations(db: AsyncSession = Depends(get_db), current_user: Us
     return [_destination_dict(item) for item in items]
 
 
+@router.get("/approved-groups")
+async def list_approved_groups(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    groups = (await db.execute(select(TelegramGroupSettings).where(TelegramGroupSettings.approved.is_(True)).order_by(TelegramGroupSettings.title))).scalars().all()
+    registered = (await db.execute(select(TelegramDestination.chat_id).where(TelegramDestination.user_id == current_user.id))).scalars().all()
+    registered_ids = set(registered)
+    return [{"chat_id": group.chat_id, "title": group.title, "registered": group.chat_id in registered_ids} for group in groups]
+
+
 @router.post("/destinations", status_code=201)
 async def create_destination(payload: DestinationCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    chat_type, resolved_name = await _resolve_chat(payload.chat_id)
+    approved_group = await db.get(TelegramGroupSettings, payload.chat_id)
+    if approved_group and approved_group.approved:
+        chat_type, resolved_name = "supergroup", approved_group.title
+    else:
+        chat_type, resolved_name = await _resolve_chat(payload.chat_id)
     if payload.is_default:
         await db.execute(select(TelegramDestination).where(TelegramDestination.user_id == current_user.id).with_for_update())
         await db.execute(

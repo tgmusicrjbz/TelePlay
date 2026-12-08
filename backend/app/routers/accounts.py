@@ -6,7 +6,7 @@ import secrets
 import time
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Body, Depends, File as FormFile, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File as FormFile, HTTPException, Query, Request, Response, UploadFile
 from passlib.context import CryptContext
 from pyrogram.enums import ChatMemberStatus, ChatType
 from slowapi import Limiter
@@ -19,7 +19,7 @@ from ..auth import create_vault_token, get_current_user, require_vault_access
 from ..config import get_settings
 from ..database import get_db
 from ..json_fields import load_json_array, load_json_object
-from ..models import AuthSession, File, Folder, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, User, WorkspaceGrant
+from ..models import AuthSession, File, Folder, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, TelegramFileLinkUsage, User, WatchRoom, WorkspaceGrant
 from ..schemas import AccountPreferences, AccountPreferencesUpdate, AdminHealthResponse, AdminStatsResponse, AdminUserCreate, AdminUserResponse, AdminUserUpdate, SavedFilter, SavedFiltersUpdate, ServiceHealthItem, StorageChannelItem, StorageChannelResponse, StorageChannelUpdate, StuckJobResponse, TagBatchDelete, TagDefinitionResponse, TagSettingsResponse, TagSettingsUpdate, VaultPasswordRequest, VaultStatus, VaultTokenResponse, WorkspaceGrantCreate, WorkspaceResponse
 from .. import telegram
 from ..audit import add_security_event
@@ -842,6 +842,50 @@ async def admin_stats(_: User = Depends(require_admin), db: AsyncSession = Depen
         stt_jobs_today=int(stt_jobs_today or 0), stt_total_jobs=int(stt_total_jobs or 0),
         stt_total_seconds=int(stt_total_seconds or 0),
     )
+
+
+@router.get("/admin/analytics")
+async def admin_analytics(days: int = Query(30, ge=1, le=90), _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Bounded aggregates; one request covers charts and each user's retained additions."""
+    start = datetime.utcnow() - timedelta(days=days)
+    users = (await db.execute(select(User.id, User.display_name, User.first_name, User.username, User.telegram_id).order_by(User.id))).all()
+    current_files = (await db.execute(select(File.user_id, func.count(File.id), func.coalesce(func.sum(File.file_size), 0)).group_by(File.user_id))).all()
+    added_files = (await db.execute(select(File.user_id, func.date(File.created_at), func.count(File.id), func.coalesce(func.sum(File.file_size), 0)).where(File.created_at >= start).group_by(File.user_id, func.date(File.created_at)))).all()
+    jobs = (await db.execute(select(ProcessingJob.user_id, func.date(ProcessingJob.created_at), ProcessingJob.kind, ProcessingJob.state, func.count(ProcessingJob.id)).where(ProcessingJob.created_at >= start, ProcessingJob.kind != "link_batch").group_by(ProcessingJob.user_id, func.date(ProcessingJob.created_at), ProcessingJob.kind, ProcessingJob.state))).all()
+    link_usage = (await db.execute(select(TelegramFileLinkUsage.user_id, func.count(TelegramFileLinkUsage.id)).where(TelegramFileLinkUsage.created_at >= start).group_by(TelegramFileLinkUsage.user_id))).all()
+    current = {user_id: (int(count), int(size)) for user_id, count, size in current_files}
+    by_user = {user_id: {"user_id": user_id, "name": name or first_name or username or str(telegram_id), "telegram_id": telegram_id, "current_files": current.get(user_id, (0, 0))[0], "current_bytes": current.get(user_id, (0, 0))[1], "added_files": 0, "added_bytes": 0, "features": {}, "failed_jobs": 0} for user_id, name, first_name, username, telegram_id in users}
+    daily = {}
+    for user_id, day, count, size in added_files:
+        if user_id in by_user:
+            by_user[user_id]["added_files"] += int(count)
+            by_user[user_id]["added_bytes"] += int(size)
+        point = daily.setdefault(str(day), {"date": str(day), "files": 0, "bytes": 0, "jobs": 0, "errors": 0})
+        point["files"] += int(count)
+        point["bytes"] += int(size)
+    for user_id, day, kind, state, count in jobs:
+        if user_id in by_user:
+            features = by_user[user_id]["features"]
+            features[kind] = features.get(kind, 0) + int(count)
+            if state == "error":
+                by_user[user_id]["failed_jobs"] += int(count)
+        point = daily.setdefault(str(day), {"date": str(day), "files": 0, "bytes": 0, "jobs": 0, "errors": 0})
+        point["jobs"] += int(count)
+        if state == "error":
+            point["errors"] += int(count)
+    for user_id, count in link_usage:
+        if user_id in by_user:
+            by_user[user_id]["features"]["telegram_file_link"] = int(count)
+    for model, owner_column, feature in ((Folder, Folder.user_id, "folder_created"), (Playlist, Playlist.user_id, "playlist_created"), (Pack, Pack.user_id, "pack_created"), (SourceMonitor, SourceMonitor.user_id, "monitor_created"), (WatchRoom, WatchRoom.owner_user_id, "room_created")):
+        counts = (await db.execute(select(owner_column, func.count()).where(model.created_at >= start).group_by(owner_column))).all()
+        for user_id, count in counts:
+            if user_id in by_user:
+                by_user[user_id]["features"][feature] = int(count)
+    events = (await db.execute(select(SecurityEvent.user_id, SecurityEvent.event_type, func.count()).where(SecurityEvent.created_at >= start, SecurityEvent.user_id.is_not(None), SecurityEvent.event_type.in_(("login_success", "public_view", "public_link_created", "workspace_grant_updated"))).group_by(SecurityEvent.user_id, SecurityEvent.event_type))).all()
+    for user_id, event_type, count in events:
+        if user_id in by_user:
+            by_user[user_id]["features"][event_type] = int(count)
+    return {"days": days, "daily": sorted(daily.values(), key=lambda item: item["date"]), "users": sorted(by_user.values(), key=lambda item: (item["added_bytes"], item["added_files"]), reverse=True)}
 
 
 @router.get("/admin/health", response_model=AdminHealthResponse)

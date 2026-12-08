@@ -34,7 +34,7 @@ export default function ContextualTooltip() {
             current = button;
             const label = button.getAttribute('aria-label') || button.getAttribute('title') || '';
             const suppress = button.closest('.cabinet-command-bar') !== null;
-            const rich = !suppress && !button.textContent?.trim() && button.querySelector('svg') && usefulLabel.test(label);
+            const rich = !suppress && button.querySelector('svg') && (button.hasAttribute('data-contextual-tooltip') || (!button.textContent?.trim() && usefulLabel.test(label)));
             if (!button.textContent?.trim() && !button.hasAttribute('aria-label') && label) button.setAttribute('aria-label', label);
             if ((suppress || rich) && button.hasAttribute('title')) {
                 button.setAttribute('data-suppressed-title', button.getAttribute('title') || '');
@@ -44,7 +44,7 @@ export default function ContextualTooltip() {
             timer = window.setTimeout(() => {
                 const rect = button.getBoundingClientRect();
                 const below = rect.top < 56;
-                setHint({ text: label, x: Math.max(90, Math.min(window.innerWidth - 90, rect.left + rect.width / 2)), y: below ? rect.bottom + 8 : rect.top - 8, below });
+                setHint({ text: label, x: rect.left + rect.width / 2, y: below ? rect.bottom + 8 : rect.top - 8, below });
             }, 380);
         };
         const dismiss = () => clear();
@@ -56,5 +56,5 @@ export default function ContextualTooltip() {
         return () => { restoreTitle(current); clear(); document.removeEventListener('pointerover', enter); document.removeEventListener('pointerout', leave); document.removeEventListener('pointerdown', dismiss, true); document.removeEventListener('scroll', dismiss, true); window.removeEventListener('blur', dismiss); };
     }, []);
 
-    return hint && createPortal(<div role="tooltip" className={`pointer-events-none fixed z-[350] max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl ${hint.below ? '' : '-translate-y-full'}`} style={{left:hint.x,top:hint.y}}>{hint.text}</div>, document.body);
+    return hint && createPortal(<div role="tooltip" className={`pointer-events-none fixed z-[350] -translate-x-1/2 rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl ${hint.below ? '' : '-translate-y-full'}`} style={{left:hint.x,top:hint.y,maxWidth:Math.max(56,Math.min(256,2*Math.min(hint.x,window.innerWidth-hint.x)-12)),overflowWrap:'anywhere'}}>{hint.text}</div>, document.body);
 }

@@ -27,7 +27,7 @@ from .config import get_settings
 from .database import async_session
 from .models import AppSetting, File, Folder, TelegramDestination, User
 from .link_captions import render_link_caption
-from .processing_jobs import create_job, delete_finished_jobs, delete_job, load_jobs, update_job
+from .processing_jobs import create_job, delete_job, load_jobs, update_job
 from .services import sanitize_filename, select_best_thumbnail
 from . import telegram
 from .bot_messages import bot_message
@@ -488,6 +488,7 @@ class ImportJob:
     instagram_event_id: int | None = None
     title: str | None = None
     author: str | None = None
+    batch_id: str | None = None
     id: str = ""
 
 
@@ -628,7 +629,7 @@ class LinkImportService:
             logger.info("Background link importer started with %s Telegram account(s)", len(self.clients))
 
     async def _recover(self) -> None:
-        for payload, status in await load_jobs("link", recent_for=timedelta(seconds=45)):
+        for payload, status in await load_jobs("link", history_limit=500):
             if not payload or not status:
                 continue
             job_id = str(status.get("id") or payload.get("id") or "")
@@ -654,6 +655,7 @@ class LinkImportService:
                 instagram_event_id=payload.get("instagram_event_id"),
                 title=str(payload.get("title") or status.get("title") or "").strip() or None,
                 author=str(payload.get("author") or status.get("author") or "").strip() or None,
+                batch_id=payload.get("batch_id"),
             )
             status["visible_to_user"] = job.visible_to_user
             status.update(state="queued", message="ادامه پس از راه‌اندازی دوباره", progress=0)
@@ -678,7 +680,7 @@ class LinkImportService:
             await self.start()
         position = 1 + sum(1 for status in self.statuses.values() if status.get("state") not in {"done", "error", "cancelled"})
         job.id = job.id or uuid.uuid4().hex
-        self.statuses[job.id] = {"id": job.id, "user_id": job.user_id, "url": job.url, "title": (job.title or "")[:300], "author": (job.author or "")[:180], "quality": job.quality, "folder_id": job.folder_id, "state": "queued", "message": "در صف", "saved": 0, "progress": 0, "retry_count": job.retry_count, "visible_to_user": job.visible_to_user, "created_at": datetime.utcnow().isoformat()}
+        self.statuses[job.id] = {"id": job.id, "user_id": job.user_id, "url": job.url, "title": (job.title or "")[:300], "author": (job.author or "")[:180], "batch_id": job.batch_id, "quality": job.quality, "folder_id": job.folder_id, "state": "queued", "message": "در صف", "saved": 0, "progress": 0, "retry_count": job.retry_count, "visible_to_user": job.visible_to_user, "created_at": datetime.utcnow().isoformat()}
         self.controls[job.id] = {"paused": False, "cancelled": False}
         await create_job(
             job_id=job.id, user_id=job.user_id, kind="link", title=(job.title or job.url)[:300],
@@ -692,7 +694,7 @@ class LinkImportService:
                      "destination_ids": job.destination_ids,
                      "instagram_sender_id": job.instagram_sender_id,
                      "instagram_event_id": job.instagram_event_id,
-                     "title": job.title, "author": job.author},
+                     "title": job.title, "author": job.author, "batch_id": job.batch_id},
             status=self.statuses[job.id],
         )
         self.durable_job_ids.add(job.id)
@@ -732,13 +734,15 @@ class LinkImportService:
             except (TypeError, ValueError):
                 expired.append(job_id)
         for job_id in expired:
+            batch_id = self.statuses[job_id].get("batch_id")
             self.statuses.pop(job_id, None)
             self.controls.pop(job_id, None)
             self.durable_job_ids.discard(job_id)
-            try:
-                asyncio.get_running_loop().create_task(delete_job(job_id, user_id))
-            except RuntimeError:
-                pass
+            if not batch_id:
+                try:
+                    asyncio.get_running_loop().create_task(delete_job(job_id, user_id))
+                except RuntimeError:
+                    pass
         jobs = [dict(item) for item in self.statuses.values() if item["user_id"] == user_id and item.get("visible_to_user", True)]
         return sorted(jobs, key=lambda item: item.get("created_at", ""), reverse=True)[:100]
 
@@ -784,13 +788,15 @@ class LinkImportService:
             if status.get("user_id") == user_id and status.get("state") in {"done", "error", "cancelled"}
         ]
         for job_id in removable:
+            batch_id = self.statuses[job_id].get("batch_id")
             self.statuses.pop(job_id, None)
             self.controls.pop(job_id, None)
             self.durable_job_ids.discard(job_id)
-        try:
-            asyncio.get_running_loop().create_task(delete_finished_jobs("link", user_id))
-        except RuntimeError:
-            pass
+            if not batch_id:
+                try:
+                    asyncio.get_running_loop().create_task(delete_job(job_id, user_id))
+                except RuntimeError:
+                    pass
         return len(removable)
 
     async def _checkpoint(self, job: ImportJob) -> bool:
@@ -866,13 +872,19 @@ class LinkImportService:
                     destination = "در تلگرام فرستاده و در کمد ذخیره شد" if job.send_to_telegram and job.save_to_library else "در تلگرام فرستاده شد" if job.send_to_telegram else "به کمد اضافه شد"
                     context = "group" if (job.notification_chat_id or 0) < 0 else "private"
                     await self._notify(job, await bot_message(f"link_finished_{context}", count=count, destination=destination))
-                self.statuses[job.id].update(state="done", message="آماده شد", saved=len(saved), progress=100, finished_at=datetime.utcnow().isoformat())
+                self.statuses[job.id].update(state="done", message="آماده شد", saved=len(saved), saved_items=[{"title": file.file_name, "url": getattr(file, "_import_source_url", job.url)} for file in saved], progress=100, finished_at=datetime.utcnow().isoformat())
                 await self._persist_status(job.id)
+                if job.batch_id:
+                    from .link_batch_reports import finish_batch_if_ready
+                    await finish_batch_if_ready(job.batch_id)
             except asyncio.CancelledError:
                 raise
             except ImportCancelled:
                 self.statuses[job.id].update(state="cancelled", message="لغو شد", finished_at=datetime.utcnow().isoformat())
                 await self._persist_status(job.id)
+                if job.batch_id:
+                    from .link_batch_reports import finish_batch_if_ready
+                    await finish_batch_if_ready(job.batch_id)
             except Exception as error:
                 friendly_error = _friendly_import_error(error)
                 retryable = (
@@ -904,6 +916,9 @@ class LinkImportService:
                     await send_instagram_sender_notice(job.instagram_sender_id, "این بار دریافت پست به مشکل خورد. چند بار دوباره امتحان کردم، ولی آماده نشد؛ لطفاً کمی بعد دوباره همون لینک رو بفرست 🙏")
                 self.statuses[job.id].update(state="error", message=friendly_error, finished_at=datetime.utcnow().isoformat())
                 await self._persist_status(job.id)
+                if job.batch_id:
+                    from .link_batch_reports import finish_batch_if_ready
+                    await finish_batch_if_ready(job.batch_id)
             finally:
                 for directory in temporary_directories:
                     shutil.rmtree(directory, ignore_errors=True)
@@ -1265,6 +1280,7 @@ class LinkImportService:
                     height=getattr(media, "height", None),
                     thumbnail_file_id=(select_best_thumbnail(getattr(media, "thumbs", None)).file_id if select_best_thumbnail(getattr(media, "thumbs", None)) else media.file_id if item["type"] == "image" else None),
                 )
+                stored._import_source_url = item.get("source_url") or job.url
                 # Group deliveries are temporary transport objects. Persisting
                 # them even briefly made another member's links appear in the
                 # connected owner's library until cleanup finished (or forever

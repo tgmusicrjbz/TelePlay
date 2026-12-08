@@ -46,8 +46,6 @@
   const bootStatus = document.getElementById('komod-startup-status');
   let ready = false;
   let recovering = false;
-  let autoTimer;
-  let probeFailures = 0;
   const reloadKey = 'komod-auto-recovery-reloads';
   let rootObserver;
   const firstSuccessful = probes => new Promise((resolve, reject) => {
@@ -73,7 +71,6 @@
   const finishReady = () => {
     if (ready) return;
     ready = true;
-    clearTimeout(autoTimer);
     sessionStorage.removeItem(reloadKey);
     rootObserver?.disconnect();
     if (bootStatus) bootStatus.style.display = 'none';
@@ -84,10 +81,6 @@
     rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
     rootObserver.observe(root, { childList: true });
   }
-  const scheduleAutomaticRecovery = (delay = 15000) => {
-    clearTimeout(autoTimer);
-    if (!ready) autoTimer = setTimeout(() => void recoverApplication(true), delay);
-  };
   const recoverApplication = async (silent = false) => {
     if (recovering || ready) return;
     recovering = true;
@@ -129,11 +122,6 @@
     } catch {}
     if (!reachable) {
       recovering = false;
-      if (silent) {
-        probeFailures += 1;
-        scheduleAutomaticRecovery(Math.min(30000, 5000 * 2 ** Math.min(probeFailures, 3)));
-        return;
-      }
       if (recovery) {
         recovery.disabled = false;
         recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>تلاش دوباره</span>';
@@ -155,18 +143,17 @@
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
-  // Give slow connections time to finish the initial bundle. Probe and recover
-  // silently afterward; cap successful reloads so a broken bundle cannot loop.
+  // A slow first load only offers manual recovery. Version checks are handled
+  // by the service worker after the application has actually started.
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
     setBootStatus('در حال آماده‌سازی کمد…');
   }, 3000);
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    if (navigator.onLine) scheduleAutomaticRecovery(5000);
+    if (recovery) recovery.style.display = 'flex';
   }, 7000);
-  setTimeout(() => { if (!ready && !rootHasContent()) scheduleAutomaticRecovery(1000); }, 14000);
-  window.addEventListener('online', () => { if (!ready && !rootHasContent()) { probeFailures = 0; scheduleAutomaticRecovery(1000); } });
+  window.addEventListener('online', () => { if (!ready && !rootHasContent() && recovery) recovery.style.display = 'flex'; });
   recovery?.addEventListener('click', () => void recoverApplication());
   window.addEventListener('komod-app-ready', finishReady);
 })();

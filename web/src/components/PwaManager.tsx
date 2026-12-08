@@ -62,9 +62,14 @@ export default function PwaManager() {
                         if (worker.state === 'installed' && navigator.serviceWorker.controller) setWaitingWorker(worker);
                     });
                 });
-                const timer = window.setInterval(() => registration.update(), 60 * 60 * 1000);
+                // One lightweight check at launch catches deployments even if
+                // the cached shell was opened before the next hourly timer.
+                if (navigator.onLine) void registration.update().catch(() => undefined);
+                let lastCheck = Date.now();
+                const timer = window.setInterval(() => { lastCheck=Date.now(); void registration.update(); }, 60 * 60 * 1000);
                 const checkForUpdate = () => {
-                    if (document.visibilityState === 'visible' && navigator.onLine) {
+                    if (document.visibilityState === 'visible' && navigator.onLine && Date.now()-lastCheck>30*60*1000) {
+                        lastCheck=Date.now();
                         void registration.update();
                     }
                 };
@@ -84,8 +89,7 @@ export default function PwaManager() {
         let cleanup: (() => void) | undefined;
         register().then(result => { cleanup = result; });
         const controllerChanged = () => {
-            // The first worker can claim this page while media is playing. A
-            // reload is only appropriate after the user accepted an update.
+            // A new shell reloads only when playback is idle.
             if (!updateRequested.current) return;
             if (refreshing) return;
             refreshing = true;
@@ -97,6 +101,21 @@ export default function PwaManager() {
             navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);
         };
     }, [nativeApp]);
+
+    useEffect(() => {
+        if (!waitingWorker || updateRequested.current) return;
+        const applyWhenIdle = () => {
+            const playing = [...document.querySelectorAll('audio,video')].some(element => !(element as HTMLMediaElement).paused);
+            if (playing) return;
+            updateRequested.current = true;
+            waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+        };
+        applyWhenIdle();
+        document.addEventListener('pause', applyWhenIdle, true);
+        document.addEventListener('ended', applyWhenIdle, true);
+        document.addEventListener('visibilitychange', applyWhenIdle);
+        return () => { document.removeEventListener('pause', applyWhenIdle, true); document.removeEventListener('ended', applyWhenIdle, true); document.removeEventListener('visibilitychange', applyWhenIdle); };
+    }, [waitingWorker]);
 
     const install = async () => {
         if (installPrompt) {

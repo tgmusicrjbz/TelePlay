@@ -1090,7 +1090,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                                 <p dir="auto" className={`max-w-[80vw] truncate text-start font-bold text-white drop-shadow-md ${compactInline?'text-sm':'text-2xl'}`}>{cleanFileName}</p>
                                 {audioOnly && <p className="mb-2 text-sm text-dark-300">حالت فقط صدا فعاله</p>}
                                 {videoHidden && !audioOnly && <p className="mb-2 text-sm text-dark-300">تصویر خاموشه؛ صدای همین ویدیو پخش می‌شه</p>}
-                                <p className="text-primary-400 font-medium" dir="ltr">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</p>
+                                <p className="font-player text-primary-400 font-medium" dir="ltr">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</p>
                             </div>
                         )}
 
@@ -1146,7 +1146,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-dark-800">
                             {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
                         </span>
-                        <span className="min-w-0"><strong dir="auto" className="block truncate text-start text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="block text-start text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
+                        <span className="min-w-0"><strong dir="auto" className="block truncate text-start text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="font-player block text-start text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
                     </button>
                     <div dir="ltr" className="mini-bar-transport flex shrink-0 items-center gap-0.5 sm:gap-1">
                         <button onClick={playPrevious} className="btn-icon flex h-8 w-8" title="قبلی" aria-label="قبلی"><SkipBack className="h-4 w-4" /></button>
@@ -1166,9 +1166,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         <button onClick={onClose} className="btn-icon h-8 w-8 hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
                     </div>
                     </div>
-                    <div dir="ltr" className="absolute inset-x-3 top-0 h-0.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>
                 </div>
             )}
+            {isMinimized && miniPlayerMode === 'bar' && <div dir="ltr" className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>}
 
             {!isMinimized && controlsLocked && (
                 <button
@@ -1242,7 +1242,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                             {showSleepMenu&&<div data-player-sleep-menu className="absolute left-1/2 top-full z-[110] mt-2 w-52 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl bg-dark-900/95 shadow-xl shadow-black/50">{sleepMenuContent}</div>}
                         </div>}
                         {isVideo && <button onClick={() => void toggleVideoOrientation()} className={`rounded-lg p-2 transition-all ${videoOrientation !== 'auto' ? 'bg-primary-500/30 text-primary-300' : 'text-white/80 hover:bg-white/10'}`} title={videoOrientation === 'auto' ? 'چرخش خودکار؛ بعدی: افقی' : videoOrientation === 'landscape' ? 'قفل افقی؛ بعدی: عمودی' : 'قفل عمودی؛ بعدی: خودکار'}>{videoOrientation === 'landscape' ? <RectangleHorizontal className="h-5 w-5"/> : videoOrientation === 'portrait' ? <Smartphone className="h-5 w-5"/> : <MonitorSmartphone className="h-5 w-5"/>}</button>}
-                        {isVideo && <div className="relative"><button onClick={() => window.matchMedia('(pointer: coarse)').matches ? toggleMute() : setShowVolumePopover(open => !open)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="صدا">{isMuted || volume === 0 ? <VolumeX className="h-5 w-5"/> : <Volume2 className="h-5 w-5"/>}</button>{showVolumePopover && <div className="absolute left-1/2 top-full z-[110] mt-2 flex w-36 -translate-x-1/2 items-center rounded-xl border border-white/10 bg-dark-900/95 p-3 shadow-2xl"><input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={handleVolumeChange} className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/30" aria-label="شدت صدا"/></div>}</div>}
+                        {isVideo && <div className="relative"><button onClick={() => setShowVolumePopover(open => !open)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="صدا" aria-expanded={showVolumePopover}>{isMuted || volume === 0 ? <VolumeX className="h-5 w-5"/> : <Volume2 className="h-5 w-5"/>}</button>{showVolumePopover && <div className="absolute left-1/2 top-full z-[110] mt-2 flex w-36 -translate-x-1/2 items-center rounded-xl border border-white/10 bg-dark-900/95 p-3 shadow-2xl" onClick={event=>event.stopPropagation()}><input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={handleVolumeChange} className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/30 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary-300 [&::-moz-range-thumb]:h-3.5 [&::-moz-range-thumb]:w-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary-300" aria-label="شدت صدا"/></div>}</div>}
                         <button onClick={lockControls} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="قفل لمس"><LockKeyhole className="h-5 w-5"/></button>
                         <button onClick={toggleFullscreen} className="p-2 rounded-lg hover:bg-white/10 text-white/80" title={isFullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}>{isFullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}</button>
                     </div>
@@ -1260,7 +1260,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                     <div data-player-controls data-player-bottom className={`absolute z-30 rounded-2xl border border-white/[.08] bg-black/35 shadow-[0_10px_35px_rgba(0,0,0,.28)] backdrop-blur-xl ${compactInline?'bottom-2 left-2 right-2 px-2 py-2':'bottom-3 left-3 right-3 px-3 py-3 sm:bottom-4 sm:left-5 sm:right-5 sm:px-4 sm:py-3.5'}`}>
                         {/* Progress bar */}
                         <div className="group/progress mb-4 flex items-center gap-2.5 sm:gap-4">
-                            <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPlayerTime(safeCurrentTime)}</span>
+                            <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPersianMetaTime(safeCurrentTime)}</span>
                             <div className={`relative h-2 flex-1 cursor-pointer overflow-visible rounded-full bg-white/15 ${safeDuration<=0?'animate-pulse':''}`}>
                                 {/* Buffered progress can be added here */}
                                 <div
@@ -1277,7 +1277,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                 />
                             </div>
-                            <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPlayerTime(safeDuration)}</span>
+                            <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPersianMetaTime(safeDuration)}</span>
                         </div>
 
                         {/* Control buttons */}
@@ -1286,7 +1286,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                             <div className="flex items-center gap-3">
                             <div className="relative">
                                 <button
-                                    onClick={() => window.matchMedia('(pointer: coarse)').matches ? toggleMute() : setShowVolumePopover(open => !open)}
+                                    onClick={() => setShowVolumePopover(open => !open)}
                                     className="rounded-lg p-2 text-white/80 transition-all hover:bg-white/10 hover:text-white"
                                     title="تنظیم صدا"
                                     aria-expanded={showVolumePopover}
@@ -1302,7 +1302,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                                             step={0.05}
                                             value={isMuted ? 0 : volume}
                                             onChange={handleVolumeChange}
-                                            className="hidden h-1 w-24 cursor-pointer appearance-none rounded-full bg-white/30 sm:block [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
+                                            className="h-1 w-24 cursor-pointer appearance-none rounded-full bg-white/30 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
                                             aria-label="شدت صدا"
                                         />
                                     </div>

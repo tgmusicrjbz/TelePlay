@@ -4,6 +4,7 @@ import { api, useCurrentUser } from '../lib/api';
 import CustomSelect from './CustomSelect';
 
 type Destination = { id:number; name:string; chat_id:number; chat_type:string; is_default:boolean; enabled:boolean };
+type ApprovedGroup = { chat_id:number; title:string; registered:boolean };
 type Templates = { youtube:string; instagram:string; pinterest:string; telegram:string; drive:string; generic:string };
 type Monitor = { id:number; name:string; source_type:string; source_url:string; enabled:boolean; interval_minutes:number; run_at?:string|null; filters:Record<string,unknown>; actions:Record<string,unknown>; last_checked_at?:string|null; last_error?:string|null };
 type MonitorAccount = { index:number; telegram_id:number; name:string; username?:string|null };
@@ -19,6 +20,7 @@ export default function DeliverySettingsPanel({ section }:{ section?:DeliverySec
   const activeTab = section || tab;
   const isAdmin = Boolean(user?.is_admin);
   const [destinations,setDestinations] = useState<Destination[]>([]);
+  const [approvedGroups,setApprovedGroups] = useState<ApprovedGroup[]>([]);
   const [monitors,setMonitors] = useState<Monitor[]>([]);
   const [monitorAccounts,setMonitorAccounts] = useState<MonitorAccount[]>([]);
   const [monitorStatus,setMonitorStatus] = useState<MonitorStatus|null>(null);
@@ -44,7 +46,9 @@ export default function DeliverySettingsPanel({ section }:{ section?:DeliverySec
 
   const load = useCallback(async () => {
     if (activeTab === 'destinations') {
-      setDestinations((await api.get<Destination[]>('/delivery/destinations')).data);
+      const [destinationsResponse,groupsResponse]=await Promise.all([api.get<Destination[]>('/delivery/destinations'),api.get<ApprovedGroup[]>('/delivery/approved-groups')]);
+      setDestinations(destinationsResponse.data);
+      setApprovedGroups(groupsResponse.data);
       return;
     }
     if (activeTab === 'captions') {
@@ -82,6 +86,10 @@ export default function DeliverySettingsPanel({ section }:{ section?:DeliverySec
     try { await api.post('/delivery/destinations',{name:destinationName.trim(),chat_id:id,is_default:destinations.length===0}); setDestinationName(''); setChatId(''); await load(); notify('مقصد تلگرام اضافه شد.'); }
     catch(error:any) { notify(error?.response?.data?.detail || 'افزودن مقصد انجام نشد.'); }
   };
+  const registerApprovedGroup = async (group:ApprovedGroup) => {
+    try { await api.post('/delivery/destinations',{name:group.title,chat_id:group.chat_id,is_default:destinations.length===0}); await load(); notify('گروه به مقصدهای ارسال اضافه شد.'); }
+    catch(error:any) { notify(error?.response?.data?.detail || 'ثبت گروه انجام نشد.'); }
+  };
   const saveDestination = async () => { if(!editing)return; await api.patch(`/delivery/destinations/${editing.id}`,{name:editing.name,is_default:editing.is_default,enabled:editing.enabled}); setEditing(null); await load(); notify('تغییرات مقصد ذخیره شد.'); };
   const deleteDestination = async (id:number) => { await api.delete(`/delivery/destinations/${id}`); setSelectedDestinations(values=>values.filter(value=>value!==id)); await load(); notify('مقصد حذف شد.'); };
   const addMonitor = async () => {
@@ -113,7 +121,9 @@ export default function DeliverySettingsPanel({ section }:{ section?:DeliverySec
       {activeTab==='destinations'&&<>
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><input dir="rtl" value={destinationName} onChange={event=>setDestinationName(event.target.value)} className="input text-right" placeholder="نام مقصد؛ مثلاً کانال آرشیو"/><input dir="ltr" inputMode="numeric" value={chatId} onChange={event=>setChatId(event.target.value.replace(/[^\d-]/g,''))} className="input text-left" placeholder="-1001234567890"/><button onClick={()=>void addDestination()} className="btn-primary flex min-h-11 items-center justify-center gap-2 px-4"><Plus className="h-4 w-4"/>افزودن</button></div>
         <p className="mt-2 text-[11px] leading-5 text-dark-500">ربات را به گروه یا کانال اضافه کن و اجازه ارسال بده. در گروه می‌توانی دستور <code dir="ltr">/connect_here</code> را هم بفرستی.</p>
+        <h3 className="mt-5 text-sm font-bold">مقصدهای ثبت‌شدهٔ من</h3>
         <div className="mt-4 space-y-2">{destinations.map(item=><article key={item.id} className="rounded-2xl border border-white/[.06] bg-dark-800/45 p-3"><div className="flex items-center gap-3"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.enabled?'bg-emerald-400':'bg-dark-600'}`}/><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm">{item.name}</strong><div className="mt-1.5 flex flex-wrap items-center gap-1.5"><span className="rounded-lg bg-white/[.05] px-2 py-1 text-[10px] text-dark-300">{destinationTypeLabel(item.chat_type)}</span><span dir="ltr" className="rounded-lg bg-dark-950/40 px-2 py-1 font-player text-[9px] text-dark-500">{item.chat_id}</span>{item.is_default&&<span className="rounded-lg bg-primary-500/10 px-2 py-1 text-[10px] text-primary-200">پیش‌فرض</span>}</div></div><button className="btn-icon h-9 w-9" onClick={()=>setEditing({...item})} title="ویرایش مقصد"><Pencil className="h-4 w-4"/></button><button className="btn-icon h-9 w-9 text-red-300" onClick={()=>void deleteDestination(item.id)} title="حذف مقصد"><Trash2 className="h-4 w-4"/></button></div></article>)}{!destinations.length&&<p className="py-8 text-center text-sm text-dark-500">هنوز مقصدی اضافه نشده.</p>}</div>
+        <div className="mt-6 border-t border-white/[.07] pt-5"><h3 className="text-sm font-bold">گروه‌های مجاز ربات</h3><p className="mt-1 text-xs text-dark-400">این گروه‌ها جدا از مقصدهای شخصی هستند. هر کاربر می‌تواند آن‌ها را به مقصدهای خودش اضافه کند.</p><div className="mt-3 space-y-2">{approvedGroups.map(group=><div key={group.chat_id} className="flex items-center gap-2 rounded-xl border border-white/[.06] bg-dark-800/40 p-3"><span dir="auto" className="min-w-0 flex-1 truncate text-sm">{group.title}</span><button type="button" disabled={group.registered} onClick={()=>void registerApprovedGroup(group)} className="rounded-lg bg-primary-500/12 px-3 py-2 text-xs text-primary-200 disabled:bg-white/[.04] disabled:text-dark-500">{group.registered?'ثبت‌شده':'افزودن به مقصدها'}</button></div>)}{!approvedGroups.length&&<p className="py-3 text-xs text-dark-500">هنوز گروه مجازی ثبت نشده است.</p>}</div></div>
       </>}
       {activeTab==='monitors'&&<>
         {isAdmin&&monitorStatus&&<div className={`mb-4 rounded-2xl border p-3 ${monitorStatus.state==='connected'?'border-emerald-400/20 bg-emerald-500/[.07] text-emerald-100':['partial','shared_session'].includes(monitorStatus.state)?'border-amber-400/20 bg-amber-500/[.07] text-amber-100':'border-red-400/20 bg-red-500/[.07] text-red-100'}`}><div className="flex items-start gap-3">{monitorStatus.state==='connected'?<CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0"/>:<RadioTower className="mt-0.5 h-5 w-5 shrink-0"/>}<div className="min-w-0 flex-1"><strong className="block text-xs">وضعیت حساب پایش تلگرام</strong><p className="mt-1 text-[11px] leading-5 opacity-80">{monitorStatus.message}</p>{monitorStatus.configured_count>0&&<small className="mt-1 block opacity-60">تنظیم‌شده: {monitorStatus.configured_count.toLocaleString('fa-IR')} · متصل: {monitorStatus.connected_count.toLocaleString('fa-IR')}</small>}</div><button className="rounded-lg bg-white/[.07] px-2 py-1 text-[10px]" onClick={()=>void load()}>بررسی دوباره</button></div></div>}

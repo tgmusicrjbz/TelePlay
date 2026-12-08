@@ -1347,7 +1347,7 @@ export const useDisableTwoFactor = () => {
 };
 
 export const useImportLink = () => useMutation({
-    mutationFn: async (payload: { url: string; folder_id?: number | null; new_folder_name?: string; quality?: 'auto' | 'audio' | '480' | '720' | '1080'; save_to_library?:boolean; send_to_telegram?:boolean; destination_ids?:number[]; title?:string; author?:string }) =>
+    mutationFn: async (payload: { url: string; folder_id?: number | null; new_folder_name?: string; quality?: 'auto' | 'audio' | '480' | '720' | '1080'; save_to_library?:boolean; send_to_telegram?:boolean; destination_ids?:number[]; title?:string; author?:string; batch_id?:string }) =>
         (await api.post<{ message: string; queue_position: number; job_id: string; title?:string }>('/files/import-link', payload)).data,
 });
 

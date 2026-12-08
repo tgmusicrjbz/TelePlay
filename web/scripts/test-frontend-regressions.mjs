@@ -72,7 +72,7 @@ try {
     assert.equal(fileCardSource.includes('!selectionMode && <div className="relative z-30">'), true, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');
     assert.equal(contentPreviewSource.includes('data-minimized-reader-badge'), true, 'a minimized text reader must render as a floating badge');
-    assert.equal(contentPreviewSource.includes('h-14 w-[8.5rem] items-center rounded-full'), true, 'the minimized text badge must match the compact media badge');
+    assert.equal(contentPreviewSource.includes('h-14 w-[8.5rem] touch-none select-none items-center rounded-full'), true, 'the minimized text badge must match the compact media badge and remain draggable');
     assert.equal(contentPreviewSource.includes('if(isContentPreviewMinimized&&minimizedMediaPresent)return null'), true, 'the standalone text badge must defer to the unified media tray when both items are minimized');
     assert.equal(contentPreviewSource.includes('document.activeElement instanceof HTMLElement)document.activeElement.blur()'), true, 'restoring text must clear the temporary focus ring');
     assert.equal(contentPreviewSource.includes('absolute -right-1 -top-1 flex h-5 w-5'), true, 'the minimized text badge must have a small corner close button');
@@ -86,11 +86,11 @@ try {
     assert.equal(speechSource.includes('تبدیل مستقل به صف اضافه شد'), false, 'STT enqueue feedback must not describe jobs as independent');
     assert.ok(speechSource.indexOf("label:'تنظیمات'") < speechSource.indexOf("sttPanel==='settings'&&<ModelUsageCard"), 'the STT model card must render below the panel tabs');
     assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the landscape-only secondary action row');
-    assert.equal(mediaPlayerSource.includes('data-player-loading-status'), true, 'player loading copy must have a lane separate from transport controls');
-    assert.equal(stylesSource.includes('top: calc(50% + 5rem);'), true, 'player loading copy must sit below the center transport controls');
+    assert.equal(mediaPlayerSource.includes('data-player-loading-spinner'), true, 'player loading must use the visual spinner without redundant status copy');
+    assert.equal(stylesSource.includes('bottom: 11rem;'), true, 'audio loading animation must sit below the cover art');
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
     assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue && queueSource === 'playlist'"), true, 'track counter must only appear for playlist playback');
-    assert.equal(mediaPlayerSource.includes("showVideoMoreMenu && !target.closest('[data-video-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
+    assert.equal(mediaPlayerSource.includes("showMoreMenu && !target.closest('[data-player-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
     assert.equal(mediaPlayerSource.includes("hasMinimizedReader ? 'w-[17rem]' : 'w-[8.5rem]'"), true, 'the compact tray must grow only when it contains both minimized items');
     assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMinimized'), true, 'minimized media must render directly as a badge');
     assert.equal(mediaPlayerSource.includes('aria-label="نمایش نوار پخش پایین"'), true, 'the compact badge must be able to open the full bottom mini-player');

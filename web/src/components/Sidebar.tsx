@@ -35,7 +35,7 @@ export default function Sidebar() {
         if (section === 'speech') {
             localStorage.setItem('komod-settings-target', 'tts');
             const url = new URL(window.location.href);
-            url.pathname = '/';
+            url.pathname = '/settings';
             url.searchParams.set('settings','tts');
             url.searchParams.delete('section');
             window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
@@ -46,7 +46,7 @@ export default function Sidebar() {
         }
         if (section === 'settings') localStorage.setItem('komod-settings-target', 'home');
         setActiveSection(section);
-        const path = section === 'playlists' ? '/playlists' : section === 'rooms' ? '/rooms' : section === 'downloads' ? '/downloads' : '/';
+        const path = section === 'playlists' ? '/playlists' : section === 'rooms' ? '/rooms' : section === 'downloads' ? '/downloads' : section === 'settings' ? '/settings' : section === 'activity' ? '/activity' : '/';
         if (window.location.pathname !== path) window.history.pushState({}, '', path);
         window.dispatchEvent(new PopStateEvent('popstate'));
         if (section === 'settings') window.dispatchEvent(new Event('komod-open-settings-home'));

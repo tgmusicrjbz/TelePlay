@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 
 from ..database import async_session, get_db
 from ..json_fields import bounded_int, load_json_object
-from ..models import File, User, WatchProgress, Folder, Playlist, PlaylistItem, Pack, PackItem, TelegramDestination
+from ..models import File, User, WatchProgress, Folder, Playlist, PlaylistItem, Pack, PackItem, TelegramDestination, ProcessingJob
 from ..schemas import ActivityResponse, BatchFileUpdate, FileDescriptionUpdate, FileResponse, FileListResponse, FileUpdate, PlayerStateResponse, PlayerStateUpdate, PublicShareCreate, WatchProgressUpdate
 from ..auth import get_current_user, has_vault_access, require_scoped_folder, require_vault_access, workspace_scope
 from ..telegram import delete_from_storage_channel, get_message_from_channel
@@ -451,6 +451,19 @@ class LinkImportRequest(BaseModel):
     destination_ids: list[int] = Field(default_factory=list, max_length=20)
     title: Optional[str] = Field(default=None, max_length=300)
     author: Optional[str] = Field(default=None, max_length=180)
+    batch_id: Optional[str] = Field(default=None, pattern="^[a-f0-9]{32}$")
+
+
+class LinkBatchRejected(BaseModel):
+    url: str = Field(max_length=2048)
+    title: str = Field(max_length=300)
+    message: str = Field(max_length=300)
+
+
+class LinkBatchFinalize(BaseModel):
+    batch_id: str = Field(pattern="^[a-f0-9]{32}$")
+    job_ids: list[str] = Field(default_factory=list, max_length=100)
+    rejected: list[LinkBatchRejected] = Field(default_factory=list, max_length=100)
 
 
 class LinkMetadataRequest(BaseModel):
@@ -691,13 +704,33 @@ async def import_link(
     quality = "auto" if platform in {"instagram", "pinterest"} else (payload.quality or "480")
     job = ImportJob(
         url=source_url, user_id=current_user.id, telegram_id=current_user.telegram_id,
-        folder_id=folder_id, quality=quality, notify=True,
+        folder_id=folder_id, quality=quality, notify=not bool(payload.batch_id), batch_id=payload.batch_id,
         save_to_library=payload.save_to_library, send_to_telegram=payload.send_to_telegram,
         destination_ids=payload.destination_ids,
         title=(payload.title or "").strip() or None, author=(payload.author or "").strip() or None,
     )
     position = await link_importer.enqueue(job)
     return {"message": "لینک رفت توی صف؛ وضعیتش همین‌جا هم به‌روز می‌شه.", "queue_position": position, "job_id": job.id, "title": job.title}
+
+
+@router.post("/import-link/batch/finalize", status_code=202)
+async def finalize_link_batch(payload: LinkBatchFinalize, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    rows = (await db.execute(select(ProcessingJob).where(ProcessingJob.id.in_(payload.job_ids), ProcessingJob.user_id == current_user.id, ProcessingJob.kind == "link"))).scalars().all() if payload.job_ids else []
+    if len(rows) != len(payload.job_ids) or any(load_json_object(row.result_json).get("batch_id") != payload.batch_id for row in rows):
+        raise HTTPException(status_code=400, detail="فهرست لینک‌های این گزارش معتبر نیست.")
+    if await db.get(ProcessingJob, payload.batch_id):
+        raise HTTPException(status_code=409, detail="این گزارش قبلاً ثبت شده است.")
+    user_id, telegram_id = current_user.id, current_user.telegram_id
+    await db.rollback()
+    from ..link_batch_reports import create_batch_report
+    await create_batch_report(payload.batch_id, user_id, telegram_id, payload.job_ids, [item.model_dump() for item in payload.rejected])
+    return {"message": "گزارش ثبت شد و پس از پایان دریافت‌ها در ربات فرستاده می‌شود."}
+
+
+@router.get("/import-link/batch/reports")
+async def link_batch_reports(current_user: User = Depends(get_current_user)):
+    from ..link_batch_reports import list_batch_reports
+    return await list_batch_reports(current_user.id)
 
 
 @router.get("/import-link/status/{job_id}")

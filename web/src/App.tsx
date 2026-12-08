@@ -645,7 +645,7 @@ function StorageChannelOnboarding({visible}:{visible:boolean}){
         sessionStorage.setItem('komod-storage-onboarding-dismissed','1');
         localStorage.setItem('komod-settings-target','storage');
         useAppStore.getState().setActiveSection('settings');
-        window.history.pushState({},'', '/');
+        window.history.pushState({},'', '/settings');
         window.dispatchEvent(new PopStateEvent('popstate'));
         setDismissed(true);
     };
