@@ -55,12 +55,12 @@ describe('inline text formatting',()=>{
         const start=source.indexOf('سلام'),end=start+'سلام'.length;
         const updated=updateInlineStyle(source,{start,end,text:'سلام',...sourceStyleAt(source,start,end)},{kind:'italic'});
         const {container}=render(<MarkdownContent content={updated!}/>);
-        expect(container.querySelector('[data-inline-style-start] em')).toHaveClass('italic');
+        expect(container.querySelector('em [data-inline-style-start]')).toBeTruthy();
         const styled=container.querySelector('[data-inline-style-start]')!;
         const range=document.createRange();range.selectNodeContents(styled);
         const selection=resolveInlineSelection(updated!,range);
-        expect(selection?.text).toBe('*سلام*');
-        expect(updateInlineStyle(updated!,selection!,{kind:'highlight',value:'pink'})).toBe('[*سلام*](komod-style://highlight/pink)');
+        expect(selection?.text).toBe('سلام');
+        expect(updateInlineStyle(updated!,selection!,{kind:'highlight',value:'pink'})).toBe('*[سلام](komod-style://highlight/pink)*');
     });
 
     it('keeps highlight while adding a text color to the same selection',()=>{
@@ -258,5 +258,118 @@ describe('inline text formatting',()=>{
         expect(styled.find(item=>item.textContent?.startsWith('رنگی'))!.style.color).toBe('rgb(96, 165, 250)');
         expect(styled.find(item=>item.textContent?.startsWith('رنگی'))!.style.backgroundColor).toBe('rgb(134, 239, 172)');
         expect(styled.find(item=>item.textContent?.includes('زیبا'))!.style.backgroundColor).toBe('');
+    });
+
+    it('toggles bold, italic and strike on the same mixed selection',()=>{
+        for(const [kind,tag] of [['bold','strong'],['italic','em'],['strike','del']] as const){
+            const source='[رنگی](komod-style://color/purple) و ساده';
+            const {container,rerender,unmount}=render(<MarkdownContent content={source}/>);
+            const paragraph=container.querySelector('p')!;
+            const range=document.createRange();range.setStart(paragraph.querySelector('[data-inline-style-start]')!.firstChild!,0);range.setEnd(paragraph.lastChild!,paragraph.lastChild!.textContent!.length);
+            const visible=range.toString();
+            const first=applyInlineStyleChange(source,resolveInlineSelection(source,range)!,{kind})!;
+            rerender(<MarkdownContent content={first.content}/>);
+            expect(container.querySelector(tag)?.textContent).toContain('رنگی');
+            const restored=rangeForInlineSelection(container,first.content,first.selection,visible)!;
+            const second=applyInlineStyleChange(first.content,resolveInlineSelection(first.content,restored)!,{kind})!;
+            rerender(<MarkdownContent content={second.content}/>);
+            expect(container.querySelector(tag)).toBeNull();
+            expect(container.querySelector<HTMLElement>('[data-inline-style-start]')?.style.color).toBe('rgb(192, 132, 252)');
+            unmount();
+        }
+    });
+
+    it('applies consecutive mixed formatting changes before the preview rerenders',()=>{
+        const source='[رنگی](komod-style://color/purple) و ساده';
+        const {container}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const range=document.createRange();range.setStart(paragraph.querySelector('[data-inline-style-start]')!.firstChild!,0);range.setEnd(paragraph.lastChild!,paragraph.lastChild!.textContent!.length);
+        const selected=resolveInlineSelection(source,range)!;
+        const first=applyInlineStyleChange(source,selected,{kind:'highlight',value:'yellow'})!;
+        const second=applyInlineStyleChange(first.content,first.selection,{kind:'bold'})!;
+        const third=applyInlineStyleChange(second.content,second.selection,{kind:'bold'})!;
+        expect(third.content).toContain('[رنگی](komod-style://highlight/yellow,color/purple)');
+        expect(third.content).not.toContain('**');
+    });
+
+    it('turns an already bold mixed selection off and back on',()=>{
+        const source='**[رنگی](komod-style://color/purple) و ساده**';
+        const {container}=render(<MarkdownContent content={source}/>);
+        const strong=container.querySelector('strong')!;
+        const range=document.createRange();range.selectNodeContents(strong);
+        const first=applyInlineStyleChange(source,resolveInlineSelection(source,range)!,{kind:'bold'})!;
+        expect(first.content).toBe('[رنگی](komod-style://color/purple) و ساده');
+        const second=applyInlineStyleChange(first.content,first.selection,{kind:'bold'})!;
+        expect(second.content).toBe(source);
+    });
+
+    it('toggles formatting on part of a styled span without changing its neighbors',()=>{
+        for(const [kind,marker,tag] of [['bold','**','strong'],['italic','*','em'],['strike','~~','del']] as const){
+            const source=`${marker}پیش انتخاب پس${marker}`;
+            const {container,rerender,unmount}=render(<MarkdownContent content={source}/>);
+            const text=container.querySelector(tag)!.firstChild!;
+            const start=text.textContent!.indexOf('انتخاب');
+            const range=document.createRange();range.setStart(text,start);range.setEnd(text,start+'انتخاب'.length);
+            const first=applyInlineStyleChange(source,resolveInlineSelection(source,range)!,{kind})!;
+            rerender(<MarkdownContent content={first.content}/>);
+            expect(container.querySelector('p')?.textContent).toBe('پیش انتخاب پس');
+            expect(Array.from(container.querySelectorAll(tag)).map(node=>node.textContent)).toEqual(['پیش ',' پس']);
+            const restored=rangeForInlineSelection(container,first.content,first.selection,'انتخاب')!;
+            const second=applyInlineStyleChange(first.content,resolveInlineSelection(first.content,restored)!,{kind})!;
+            expect(second.content).toBe(source);
+            unmount();
+        }
+    });
+
+    it('removes bold from a colored phrase inside a longer bold span',()=>{
+        const source='**پیش [رنگی](komod-style://color/purple) پس**';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const styled=container.querySelector('[data-inline-style-start]')!;
+        const range=document.createRange();range.selectNodeContents(styled);
+        const first=applyInlineStyleChange(source,resolveInlineSelection(source,range)!,{kind:'bold'})!;
+        rerender(<MarkdownContent content={first.content}/>);
+        expect(container.querySelector('p')?.textContent).toBe('پیش رنگی پس');
+        expect(Array.from(container.querySelectorAll('strong')).map(node=>node.textContent)).toEqual(['پیش ',' پس']);
+        expect(container.querySelector<HTMLElement>('[data-inline-style-start]')?.style.color).toBe('rgb(192, 132, 252)');
+        const restored=rangeForInlineSelection(container,first.content,first.selection,'رنگی')!;
+        const second=applyInlineStyleChange(first.content,resolveInlineSelection(first.content,restored)!,{kind:'bold'})!;
+        expect(second.content).toBe(source);
+    });
+
+    it('removes all selected formatting while preserving text outside the selection',()=>{
+        const source='**پیش [رنگی](komod-style://highlight/yellow,color/blue,underline) و ادامه پس**';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const styled=paragraph.querySelector('[data-inline-style-start]')!;
+        const range=document.createRange();range.setStart(styled.firstChild!,0);range.setEnd(paragraph.querySelector('strong')!.lastChild!, ' و ادامه'.length);
+        const selected=resolveInlineSelection(source,range)!;
+        const visible=range.toString();
+        const changed=applyInlineStyleChange(source,selected,{kind:'resetFormatting'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        expect(container.querySelector('p')?.textContent).toBe('پیش رنگی و ادامه پس');
+        expect(container.querySelector('[data-inline-style-start]')).toBeNull();
+        expect(changed.content).toContain('**پیش ');
+        expect(changed.content).toContain(' پس**');
+        expect(rangeForInlineSelection(container,changed.content,changed.selection,visible)).not.toBeNull();
+    });
+
+    it('clears formatting around an ordinary link without deleting the link',()=>{
+        const source='**[رنگی](komod-style://color/purple) و [لینک](https://example.com) متن**';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const range=document.createRange();range.setStart(paragraph.querySelector('[data-inline-style-start]')!.firstChild!,0);range.setEnd(paragraph.querySelector('strong')!.lastChild!, ' متن'.length);
+        const changed=applyInlineStyleChange(source,resolveInlineSelection(source,range)!,{kind:'resetFormatting'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
+        expect(container.querySelector('[data-inline-style-start]')).toBeNull();
+        expect(container.querySelector('strong')?.textContent).toBeUndefined();
+    });
+
+    it('clears inline code and formula delimiters from a fully selected value',()=>{
+        for(const kind of ['code','equation'] as const){
+            const first=applyInlineStyleChange('x*y',{start:0,end:3,text:'x*y'},{kind})!;
+            const cleared=applyInlineStyleChange(first.content,first.selection,{kind:'resetFormatting'})!;
+            expect(cleared.content).toBe('x*y');
+        }
     });
 });

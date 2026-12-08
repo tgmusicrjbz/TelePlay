@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useState } from 'react';
+import { Children, createElement, Fragment, isValidElement, memo, useEffect, useMemo, useState } from 'react';
 import { Copy, FileText } from 'lucide-react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -12,6 +12,23 @@ import {highlightColors,parseInlineStyleUrl,textColors} from '../lib/inlineTextS
 
 type ReaderTone = string;
 type MarkdownNode = { type:string; value?:string; lang?:string; children?:MarkdownNode[] };
+
+function renderToggledEmphasis(tag:'strong'|'em'|'del',children:React.ReactNode):React.ReactNode {
+    const parts=Children.toArray(children);
+    // A nested marker represents a selected subrange toggled off inside an
+    // existing Markdown span; render its siblings with emphasis instead.
+    const same=(part:React.ReactNode)=>isValidElement(part)&&(part.type===tag||part.type===emphasisRenderers[tag]);
+    if(!parts.some(same))return createElement(tag,null,children);
+    return parts.map((part,index)=>same(part)&&isValidElement<{children?:React.ReactNode}>(part)
+        ?<Fragment key={index}>{part.props.children}</Fragment>
+        :createElement(tag,{key:index},part));
+}
+
+const emphasisRenderers={
+    strong:({children}:{children?:React.ReactNode})=>renderToggledEmphasis('strong',children),
+    em:({children}:{children?:React.ReactNode})=>renderToggledEmphasis('em',children),
+    del:({children}:{children?:React.ReactNode})=>renderToggledEmphasis('del',children),
+};
 
 // Math support only needs to turn text nodes into code nodes that our renderer
 // already controls. Keeping this tiny transform local avoids shipping a second
@@ -187,7 +204,9 @@ function MarkdownContent({ content, fontSize = 15, lineHeight = 2, theme = 'dark
                     h4:({node,children})=><h4 data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="mb-2 mt-7 break-words border-b border-white/[.05] pb-2 text-lg font-black leading-tight text-emerald-200">{children}</h4>,
                     p:({node,children})=><p data-md-block data-md-start={node?.position?.start.offset} data-md-end={node?.position?.end.offset} className="my-2 whitespace-pre-wrap break-words">{children}</p>,
                     a:({node,href='',children})=>{const style=parseInlineStyleUrl(href);if(style){const background=highlightColors.find(item=>item.id===style.highlight)?.background;const foreground=textColors.find(item=>item.id===style.color)?.foreground;return <span data-inline-style-start={node?.position?.start.offset} data-inline-style-end={node?.position?.end.offset} className={`rounded px-0.5 ${style.underline?'underline decoration-2 underline-offset-4':''}`} style={{backgroundColor:background,color:foreground||(background?'#0f172a':undefined)}}>{children}</span>}const internal=href.match(/^komod:\/\/file\/(\d+)$/i);return internal?<button type="button" onClick={()=>void openInternalFile(Number(internal[1]))} className="my-1 inline-flex max-w-full items-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.07] px-3 py-2 text-right text-sm font-medium text-primary-200 transition hover:bg-primary-500/[.14]"><FileText className="h-4 w-4 shrink-0"/><span className="min-w-0 break-words">{children}</span></button>:<a href={href} target="_blank" rel="noreferrer" className="break-all font-medium text-sky-300 underline decoration-sky-500/40 underline-offset-4">{children}</a>},
-                    em:({children})=><em className="italic">{children}</em>,
+                    strong:emphasisRenderers.strong,
+                    em:emphasisRenderers.em,
+                    del:emphasisRenderers.del,
                     img:({src='',alt=''})=>{const token=localStorage.getItem('access_token')||'';const source=src.startsWith('/api/')?`${src}${src.includes('?')?'&':'?'}token=${encodeURIComponent(token)}`:src;return <img src={source} alt={alt} loading="lazy" decoding="async" className="my-4 max-h-[70vh] max-w-full rounded-2xl border border-white/[.07] object-contain shadow-xl"/>},
                     pre:({children})=><>{children}</>,
                     code:({className,children})=>{const raw=String(children).replace(/\n$/,'');const language=className?.replace(/^language-/,'');const displayPrefix='komod-math-display:',inlinePrefix='komod-math:';if(!className&&(raw.startsWith(displayPrefix)||raw.startsWith(inlinePrefix))){const display=raw.startsWith(displayPrefix),prefix=display?displayPrefix:inlinePrefix;try{return <MathFormula source={decodeURIComponent(raw.slice(prefix.length))} displayMode={display}/> }catch{return <code>{raw}</code>}}if(className||raw.includes('\n'))return <MarkdownCodeBlock code={raw} language={language}/>;return <code dir="ltr" className="mx-0.5 break-all rounded-md border border-cyan-400/15 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[.9em] text-cyan-200">{children}</code>},

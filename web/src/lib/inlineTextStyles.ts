@@ -25,7 +25,7 @@ export const textColors = [
 export type InlineStyle = {highlight?:string;color?:string;underline?:boolean};
 type MixedSelectionPosition = {startBlock:number;endBlock:number;startOffset:number;endOffset:number};
 export type InlineSourceSelection = {start:number;end:number;text:string;styleStart?:number;styleEnd?:number;mixed?:MixedSelectionPosition};
-export type InlineStyleChange = {kind:'highlight'|'color'|'resetColors'|'underline'|'bold'|'italic'|'strike'|'code'|'equation';value?:string};
+export type InlineStyleChange = {kind:'highlight'|'color'|'resetColors'|'resetFormatting'|'underline'|'bold'|'italic'|'strike'|'code'|'equation';value?:string};
 export type InlineStyleResult = {content:string;selection:InlineSourceSelection};
 
 export function sourceStyleAt(source:string,start:number,end:number):{styleStart:number;styleEnd:number}|null {
@@ -288,49 +288,136 @@ function markdownMarkerActive(source:string,offset:number,kind:'bold'|'italic'|'
     return active;
 }
 
-function applyMixedStyleChange(source:string,selection:InlineSourceSelection,change:InlineStyleChange):InlineStyleResult|null {
-    if(!['highlight','color','resetColors','underline','bold','italic','strike'].includes(change.kind))return null;
+function applyMarkerChange(source:string,selection:InlineSourceSelection,kind:'bold'|'italic'|'strike',remove=false):InlineStyleResult|null {
     if(source.slice(selection.start,selection.end)!==selection.text)return null;
+    const marker=kind==='bold'?'**':kind==='italic'?'*':'~~';
+    if(selection.styleStart!==undefined&&selection.text.startsWith(marker)&&selection.text.endsWith(marker)&&selection.text.length>marker.length*2){
+        const start=selection.start+marker.length,end=selection.end-marker.length;
+        selection={...selection,start,end,text:source.slice(start,end)};
+    }
+    const segments=mixedStyleSegments(source,selection.start,selection.end);
+    if(!segments.length)return null;
+    const target=remove?false:!segments.every(segment=>markdownMarkerActive(source,segment.start,kind));
+    const tokens=Array.from(source.matchAll(/(?<!\\)(?:\*\*|~~|\*)/g)).filter(token=>token[0]===marker);
+    const boundaryPosition=(offset:number,edge:'start'|'end')=>{
+        const styled=sourceStyleAt(source,offset,offset);
+        if(!styled)return offset;
+        const raw=source.slice(styled.styleStart,styled.styleEnd);
+        const label=/^\[([^\]\n]*)\]\(komod-style:\/\/[^)]+\)$/.exec(raw);
+        if(!label)return offset;
+        if(edge==='start'&&offset===styled.styleStart+1)return styled.styleStart;
+        if(edge==='end'&&offset===styled.styleStart+1+label[1].length)return styled.styleEnd;
+        return offset;
+    };
+    const edits:{start:number;end:number;value:string}[]=[];
+    for(const token of tokens){
+        if(token.index>=selection.start&&token.index+marker.length<=selection.end)edits.push({start:token.index,end:token.index+marker.length,value:''});
+    }
+    if(markdownMarkerActive(source,selection.start,kind)!==target){
+        const position=boundaryPosition(selection.start,'start');
+        const adjacent=tokens.find(token=>token.index+marker.length===position);
+        edits.push(adjacent?{start:adjacent.index,end:position,value:''}:{start:position,end:position,value:marker});
+    }
+    if(markdownMarkerActive(source,selection.end,kind)!==target){
+        const position=boundaryPosition(selection.end,'end');
+        const adjacent=tokens.find(token=>token.index===position);
+        edits.push(adjacent?{start:position,end:position+marker.length,value:''}:{start:position,end:position,value:marker});
+    }
+    if(!edits.length)return {content:source,selection};
+    edits.sort((a,b)=>a.start-b.start||a.end-b.end);
+    const mapOffset=(offset:number,side:'start'|'end')=>{
+        let shift=0;
+        for(const edit of edits){
+            if(offset<edit.start||offset===edit.start&&side==='end')break;
+            if(offset>edit.end||offset===edit.end&&edit.start!==edit.end){shift+=edit.value.length-(edit.end-edit.start);continue}
+            return edit.start+shift+(side==='start'?edit.value.length:0);
+        }
+        return offset+shift;
+    };
+    const start=mapOffset(selection.start,'start'),end=mapOffset(selection.end,'end');
+    let content=source;
+    for(const edit of edits.reverse())content=content.slice(0,edit.start)+edit.value+content.slice(edit.end);
+    return {content,selection:{start,end,text:content.slice(start,end),...(selection.mixed?{mixed:selection.mixed}:sourceStyleAt(content,start,end)||{})}};
+}
+
+function removeEnclosingCodeOrFormula(result:InlineStyleResult):InlineStyleResult {
+    const {content,selection}=result;
+    for(const marker of ['`','$']){
+        if(content.slice(selection.start-marker.length,selection.start)!==marker||content.slice(selection.end,selection.end+marker.length)!==marker)continue;
+        const start=selection.start-marker.length,end=selection.end-marker.length;
+        const next=content.slice(0,start)+selection.text+content.slice(selection.end+marker.length);
+        return {content:next,selection:{start,end,text:selection.text,...(selection.mixed?{mixed:selection.mixed}:sourceStyleAt(next,start,end)||{})}};
+    }
+    return result;
+}
+
+function applyMixedStyleChange(source:string,selection:InlineSourceSelection,change:InlineStyleChange):InlineStyleResult|null {
+    if(!['highlight','color','resetColors','resetFormatting','underline','bold','italic','strike'].includes(change.kind))return null;
+    if(source.slice(selection.start,selection.end)!==selection.text)return null;
+    if(change.kind==='bold'||change.kind==='italic'||change.kind==='strike')return applyMarkerChange(source,selection,change.kind);
+    if(change.kind==='resetFormatting'){
+        let result:InlineStyleResult={content:source,selection};
+        const unwrapped=removeEnclosingCodeOrFormula(result);
+        if(unwrapped.content!==source)return applyMixedStyleChange(unwrapped.content,unwrapped.selection,{kind:'resetColors',value:'all'});
+        for(const kind of ['bold','italic','strike'] as const){
+            const changed=applyMarkerChange(result.content,result.selection,kind,true);
+            if(!changed)return null;
+            result=changed;
+        }
+        result=removeEnclosingCodeOrFormula(result);
+        return applyMixedStyleChange(result.content,result.selection,{kind:'resetColors',value:'all'});
+    }
     // A Markdown link cannot contain another link. Preserve ordinary links
     // rather than rewriting their label into an invalid nested color link.
     for(const link of source.matchAll(/\[([^\]\n]*)\]\(([^)]+)\)/g)){
         if(parseInlineStyleUrl(link[2]))continue;
-        if(link.index<selection.end&&link.index+link[0].length>selection.start)return null;
+        if(change.kind!=='resetColors'&&link.index<selection.end&&link.index+link[0].length>selection.start)return null;
     }
     const segments=mixedStyleSegments(source,selection.start,selection.end);
     if(!segments.length)return null;
     const underlineTarget=change.kind==='underline'?!segments.every(segment=>segment.style.underline):undefined;
-    let content=source;
+    let content=source,startOffset=selection.start,endOffset=selection.end;
     for(const segment of segments.reverse()){
-        const markerKind=change.kind==='bold'||change.kind==='italic'||change.kind==='strike'?change.kind:null;
-        const raw=source.slice(segment.start,segment.end);
-        const leading=markerKind?(raw.match(/^\s*/)?.[0].length||0):0;
-        const trailing=markerKind?(raw.match(/\s*$/)?.[0].length||0):0;
-        const start=segment.start+leading,end=segment.end-trailing;
-        if(start>=end||markerKind&&markdownMarkerActive(source,start,markerKind))continue;
-        const part={start,end,text:source.slice(start,end),styleStart:segment.styleStart,styleEnd:segment.styleEnd};
+        const part={start:segment.start,end:segment.end,text:source.slice(segment.start,segment.end),styleStart:segment.styleStart,styleEnd:segment.styleEnd};
         const changed=applyInlineStyleChange(content,part,change,{forceSet:true,underlineTarget});
         if(!changed)return null;
+        if(content!==changed.content){
+            const oldStart=part.styleStart??part.start,oldEnd=part.styleEnd??part.end;
+            const delta=changed.content.length-content.length;
+            const rebase=(offset:number,edge:'start'|'end')=>offset===part[edge]?changed.selection[edge]:offset>=oldEnd?offset+delta:offset<=oldStart?offset:changed.selection[edge];
+            startOffset=rebase(startOffset,'start');endOffset=rebase(endOffset,'end');
+        }
         content=changed.content;
     }
-    return {content,selection};
+    return {content,selection:{start:startOffset,end:endOffset,text:content.slice(startOffset,endOffset),mixed:selection.mixed}};
 }
 
 export function applyInlineStyleChange(source:string,selection:InlineSourceSelection,change:InlineStyleChange,options?:{forceSet?:boolean;underlineTarget?:boolean}):InlineStyleResult|null {
     if(selection.mixed)return applyMixedStyleChange(source,selection,change);
     const {start,end,text}=selection;
     if(start<0||end>source.length||start>=end||source.slice(start,end)!==text)return null;
+    if(change.kind==='bold'||change.kind==='italic'||change.kind==='strike')return applyMarkerChange(source,selection,change.kind);
+    if(change.kind==='resetFormatting'){
+        let result:InlineStyleResult={content:source,selection};
+        const unwrapped=removeEnclosingCodeOrFormula(result);
+        if(unwrapped.content!==source)return applyInlineStyleChange(unwrapped.content,unwrapped.selection,{kind:'resetColors',value:'all'});
+        for(const kind of ['bold','italic','strike'] as const){
+            const changed=applyMarkerChange(result.content,result.selection,kind,true);
+            if(!changed)return null;
+            result=changed;
+        }
+        result=removeEnclosingCodeOrFormula(result);
+        return applyInlineStyleChange(result.content,result.selection,{kind:'resetColors',value:'all'});
+    }
     const styleStart=selection.styleStart,styleEnd=selection.styleEnd;
     const result=(content:string,nextStart:number):InlineStyleResult=>{
         const nextEnd=nextStart+text.length;
         return {content,selection:{start:nextStart,end:nextEnd,text,...(sourceStyleAt(content,nextStart,nextEnd)||{})}};
     };
-    if(['bold','italic','strike','code','equation'].includes(change.kind)){
-        const marker=change.kind==='bold'?'**':change.kind==='italic'?'*':change.kind==='strike'?'~~':change.kind==='code'?'`':'$';
+    if(['code','equation'].includes(change.kind)){
+        const marker=change.kind==='code'?'`':'$';
         if((change.kind==='code'&&text.includes('`'))||(change.kind==='equation'&&text.includes('$')))return null;
-        const left=source.slice(0,start).match(/\*+$/)?.[0].length||0;
-        const right=source.slice(end).match(/^\*+/)?.[0].length||0;
-        const wrapped=change.kind==='bold'?left>=2&&right>=2:change.kind==='italic'?Math.min(left,right)%2===1:source.slice(start-marker.length,start)===marker&&source.slice(end,end+marker.length)===marker;
+        const wrapped=source.slice(start-marker.length,start)===marker&&source.slice(end,end+marker.length)===marker;
         return wrapped
             ?result(`${source.slice(0,start-marker.length)}${text}${source.slice(end+marker.length)}`,start-marker.length)
             :result(`${source.slice(0,start)}${marker}${text}${marker}${source.slice(end)}`,start+marker.length);
@@ -350,7 +437,7 @@ export function applyInlineStyleChange(source:string,selection:InlineSourceSelec
     }
     const nextStyle={...style};
     if(change.kind==='underline')nextStyle.underline=options?.underlineTarget??!style.underline;
-    else if(change.kind==='resetColors'){nextStyle.highlight=undefined;nextStyle.color=undefined}
+    else if(change.kind==='resetColors'){nextStyle.highlight=undefined;nextStyle.color=undefined;if(change.value==='all')nextStyle.underline=undefined}
     else if(change.kind==='highlight'||change.kind==='color'){
         const value=change.value;
         if(!value&&!style[change.kind])return {content:source,selection};
