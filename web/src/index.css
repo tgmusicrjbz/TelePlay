@@ -1131,6 +1131,10 @@ a,
   letter-spacing: .015em;
 }
 
+.image-description-text {
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif !important;
+}
+
 :lang(en), [dir="ltr"], code, pre {
   font-family: "Segoe UI Variable", Inter, "SF Pro Text", Roboto, system-ui, sans-serif;
 }
