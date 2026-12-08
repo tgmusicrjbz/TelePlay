@@ -389,7 +389,18 @@ export default function FileBrowser() {
     const noteAttachmentInput=useRef<HTMLInputElement>(null);
     const noteEditorRef=useRef<HTMLTextAreaElement>(null);
     useEffect(()=>{try{if(textContent||textFileName!=='یادداشت تازه')localStorage.setItem('komod-new-note-draft',JSON.stringify({name:textFileName,content:textContent,folder:textFolder}));else localStorage.removeItem('komod-new-note-draft')}catch{/* Storage may be full. */}},[textContent,textFileName,textFolder]);
-    const [contentScope, setContentScope] = useState<'all' | 'files' | 'folders'>('all');
+    const [contentScope, setContentScope] = useState<'all' | 'files' | 'folders'>(()=>fileTypeFilter.some(type=>type!=='pack')?'files':'all');
+    useEffect(()=>{
+        const sync=()=>{
+            if(window.location.pathname!=='/')return;
+            const allowed=new Set(['video','audio','image','document','text','pack']);
+            const types=(new URLSearchParams(window.location.search).get('type')||'').split(',').filter(type=>allowed.has(type));
+            setFileTypeFilter(types);
+            setContentScope(types.some(type=>type!=='pack')?'files':'all');
+        };
+        window.addEventListener('popstate',sync);
+        return()=>window.removeEventListener('popstate',sync);
+    },[setFileTypeFilter]);
     const {data:savedFilters=[]} = useSavedFilters();
     const updateSavedFilters = useUpdateSavedFilters();
     const [activeSavedFilterId, setActiveSavedFilterId] = useState<string|null>(null);
@@ -407,6 +418,57 @@ export default function FileBrowser() {
     const {data:incomingPreferences}=useAccountPreferences();
     const { data: rootFolders } = useFolders(null, folderSortValue, false, showHidden);
     const { data: folderTree, isLoading: folderTreeLoading, error: folderTreeError } = useFolderTree(showHidden);
+    const [routeFolderId,setRouteFolderId]=useState<number|null>(()=>{
+        const raw=window.location.pathname==='/'?new URLSearchParams(window.location.search).get('folder'):null;
+        const id=raw?Number(raw):NaN;
+        return Number.isSafeInteger(id)&&id>0?id:null;
+    });
+    useEffect(()=>{
+        const sync=()=>{
+            const raw=window.location.pathname==='/'?new URLSearchParams(window.location.search).get('folder'):null;
+            const id=raw?Number(raw):NaN;
+            setRouteFolderId(Number.isSafeInteger(id)&&id>0?id:null);
+        };
+        window.addEventListener('popstate',sync);
+        return()=>window.removeEventListener('popstate',sync);
+    },[]);
+    useEffect(()=>{
+        if(activeSection!=='files'||window.location.pathname!=='/'||!folderTree)return;
+        if(routeFolderId===null){
+            if(currentFolderId!==null)setCurrentFolderId(null);
+            if(breadcrumbs.length!==1)setBreadcrumbs([{id:null,name:'کمد من'}]);
+            return;
+        }
+        const find=(folders:Folder[],trail:Array<{id:number|null;name:string}>):Array<{id:number|null;name:string}>|null=>{
+            for(const folder of folders){
+                const next=[...trail,{id:folder.id,name:folder.name}];
+                if(folder.id===routeFolderId)return next;
+                const nested=find(folder.children||[],next);
+                if(nested)return nested;
+            }
+            return null;
+        };
+        const trail=find(folderTree,[{id:null,name:'کمد من'}]);
+        if(currentFolderId!==routeFolderId)setCurrentFolderId(routeFolderId);
+        if(trail&&breadcrumbs.map(item=>item.id).join(',')!==trail.map(item=>item.id).join(','))setBreadcrumbs(trail);
+    },[activeSection,breadcrumbs,currentFolderId,folderTree,routeFolderId,setBreadcrumbs,setCurrentFolderId]);
+    useEffect(()=>{
+        const raw=new URLSearchParams(window.location.search).get('preview');
+        const id=raw?Number(raw):NaN;
+        if(!Number.isSafeInteger(id)||id<=0)return;
+        let cancelled=false;
+        void api.get<TelegramFile>(`/files/${id}`).then(({data})=>{
+            if(!cancelled&&new URLSearchParams(window.location.search).get('preview')===String(id))setContentPreviewFile(data);
+        }).catch(()=>{
+            if(cancelled)return;
+            const url=new URL(window.location.href);
+            if(url.searchParams.get('preview')===String(id)){
+                url.searchParams.delete('preview');
+                window.history.replaceState(window.history.state,'',`${url.pathname}${url.search}${url.hash}`);
+            }
+        });
+        return()=>{cancelled=true};
+    },[setContentPreviewFile]);
     const importFolderOptions = useMemo(() => {
         const result:{value:string;label:string}[]=[];
         const walk=(items:Folder[]|undefined,depth=0)=>items?.forEach(folder=>{result.push({value:String(folder.id),label:folderTreeLabel(folder.name,depth)});walk(folder.children,depth+1)});
@@ -786,14 +848,25 @@ export default function FileBrowser() {
     }, [sortCriteria]);
 
     // Navigate to folder
+    const updateFolderRoute=(id:number|null)=>{
+        const url=new URL(window.location.href);
+        url.pathname='/';
+        if(id===null)url.searchParams.delete('folder');
+        else url.searchParams.set('folder',String(id));
+        url.searchParams.delete('preview');
+        const target=`${url.pathname}${url.search}${url.hash}`;
+        if(`${window.location.pathname}${window.location.search}${window.location.hash}`!==target)window.history.pushState({komodFolder:true},'',target);
+        setRouteFolderId(id);
+    };
     const navigateToFolder = useCallback((folder: Folder | null) => {
         if (folder === null) {
             setCurrentFolderId(null);
             setBreadcrumbs([{ id: null, name: 'کمد من' }]);
+            updateFolderRoute(null);
         } else {
             setCurrentFolderId(folder.id);
             setBreadcrumbs([...breadcrumbs, { id: folder.id, name: folder.name }]);
-            window.history.pushState({ komodFolder: true }, '');
+            updateFolderRoute(folder.id);
         }
         clearSelection();
     }, [breadcrumbs, clearSelection, setBreadcrumbs, setCurrentFolderId]);
@@ -803,20 +876,13 @@ export default function FileBrowser() {
         const target = breadcrumbs[index];
         setCurrentFolderId(target.id);
         setBreadcrumbs(breadcrumbs.slice(0, index + 1));
+        updateFolderRoute(target.id);
         clearSelection();
     }, [breadcrumbs, clearSelection, setBreadcrumbs, setCurrentFolderId]);
 
     const navigateToParentFolder = useCallback(() => {
         if (breadcrumbs.length > 1) navigateToBreadcrumb(breadcrumbs.length - 2);
     }, [breadcrumbs.length, navigateToBreadcrumb]);
-
-    useEffect(() => {
-        const handleBrowserBack = () => {
-            if (activeSection === 'files' && breadcrumbs.length > 1) navigateToBreadcrumb(breadcrumbs.length - 2);
-        };
-        window.addEventListener('popstate', handleBrowserBack);
-        return () => window.removeEventListener('popstate', handleBrowserBack);
-    }, [activeSection, breadcrumbs.length, navigateToBreadcrumb]);
 
     useEffect(() => {
         if (activeSection === 'playlists') return;
@@ -1353,7 +1419,12 @@ export default function FileBrowser() {
     const shownFileCount = showFiles ? displayFiles?.length || 0 : 0;
     const toggleFileType = (type: string | null) => {
         setActiveSavedFilterId(null);
-        setContentScope(type === null || type === 'pack' ? 'all' : 'files');
+        const next=type===null?[]:fileTypeFilter.includes(type)?fileTypeFilter.filter(value=>value!==type):[...fileTypeFilter,type];
+        setContentScope(next.some(value=>value!=='pack')?'files':'all');
+        const url=new URL(window.location.href);
+        if(next.length)url.searchParams.set('type',next.join(','));
+        else url.searchParams.delete('type');
+        window.history.replaceState(window.history.state,'',`${url.pathname}${url.search}${url.hash}`);
         setFileTypeFilter(type);
         clearSelection();
         setSelectedPackIds(new Set());
@@ -1368,6 +1439,11 @@ export default function FileBrowser() {
         const direction=rawDirection==='asc'?'asc':'desc';
         setCurrentFolderId(null);
         setBreadcrumbs([{id:null,name:'کمد من'}]);
+        updateFolderRoute(null);
+        const url=new URL(window.location.href);
+        if(filter.file_types.length)url.searchParams.set('type',filter.file_types.join(','));
+        else url.searchParams.delete('type');
+        window.history.replaceState(window.history.state,'',`${url.pathname}${url.search}${url.hash}`);
         setContentScope('files');
         setSearchQuery(filter.query);
         setFileTypeFilter(filter.file_types);

@@ -130,15 +130,22 @@ export default function ContentPreview() {
             if(timer!==null){window.clearTimeout(timer);timer=null}
             if(selectingTextRef.current)return;
             const selection=window.getSelection();
-            if(!selection||selection.isCollapsed)return;
+            if(!selection||selection.isCollapsed){inlineSelectionRef.current=null;setInlineSelection(null);return}
             if(window.matchMedia('(pointer: coarse)').matches){
                 const selectedText=selection.toString();
                 setInlineSelection(current=>current?.visibleText===selectedText?current:null);
             }
-            timer=window.setTimeout(()=>{timer=null;if(!selectingTextRef.current)captureInlineSelectionRef.current()},window.matchMedia('(pointer: coarse)').matches?260:50);
+            timer=window.setTimeout(()=>{timer=null;if(!selectingTextRef.current)captureInlineSelectionRef.current()},window.matchMedia('(pointer: coarse)').matches?260:40);
+        };
+        const pointerFinished=()=>{
+            if(!selectingTextRef.current)return;
+            selectingTextRef.current=false;
+            window.requestAnimationFrame(()=>captureInlineSelectionRef.current());
         };
         document.addEventListener('selectionchange',changed);
-        return()=>{document.removeEventListener('selectionchange',changed);if(timer!==null)window.clearTimeout(timer)};
+        document.addEventListener('pointerup',pointerFinished,true);
+        document.addEventListener('pointercancel',pointerFinished,true);
+        return()=>{document.removeEventListener('selectionchange',changed);document.removeEventListener('pointerup',pointerFinished,true);document.removeEventListener('pointercancel',pointerFinished,true);if(timer!==null)window.clearTimeout(timer)};
     },[]);
     useEffect(()=>{const retry=()=>{for(const [id,job] of inlineSaveJobs.current){if(job.latest!==null){job.retries=0;void inlineFlushRef.current(id)}}};window.addEventListener('online',retry);return()=>window.removeEventListener('online',retry)},[]);
     useEffect(()=>{const listener=(event:KeyboardEvent)=>shortcutHandler.current?.(event);document.addEventListener('keydown',listener,true);return()=>document.removeEventListener('keydown',listener,true)},[]);
@@ -546,7 +553,7 @@ export default function ContentPreview() {
         const range=selection.getRangeAt(0);
         const source=resolveInlineSelection(inlineContentRef.current,range);
         if(!source){setInlineSelection(null);return}
-        if(inlineRestoreRef.current)return;
+        if(inlineRestoreRef.current&&(source.start!==inlineRestoreRef.current.selection.start||source.end!==inlineRestoreRef.current.selection.end))inlineRestoreRef.current=null;
         if(inlineSelection&&source.start===inlineSelection.start&&source.end===inlineSelection.end&&source.text===inlineSelection.text)return;
         const rect=range.getBoundingClientRect();
         setInlineMenu('format');
@@ -561,8 +568,42 @@ export default function ContentPreview() {
         setInlineSelection(nextSelection);
     };
     captureInlineSelectionRef.current=captureInlineSelection;
+    const openInlineContextMenu=(event:React.MouseEvent<HTMLDivElement>)=>{
+        if(editing||!textReader||loading)return;
+        const article=event.currentTarget.querySelector('.markdown-article');
+        if(!article||!article.contains(event.target as Node))return;
+        const selection=window.getSelection();
+        if(!selection)return;
+        if(!isTouchSelection){
+            const selectedRect=selection.rangeCount&&!selection.isCollapsed&&Array.from(selection.getRangeAt(0).getClientRects()).some(rect=>event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom);
+            if(!selectedRect){
+                const caret=document.caretRangeFromPoint?.(event.clientX,event.clientY);
+                const node=caret?.startContainer;
+                if(node?.nodeType===Node.TEXT_NODE&&article.contains(node)){
+                    const value=node.textContent||'';
+                    let start=caret!.startOffset,end=start;
+                    const wordChar=(character:string)=>/[\p{L}\p{N}_]/u.test(character);
+                    while(start>0&&wordChar(value[start-1]))start--;
+                    while(end<value.length&&wordChar(value[end]))end++;
+                    if(start<end){const word=document.createRange();word.setStart(node,start);word.setEnd(node,end);selection.removeAllRanges();selection.addRange(word)}
+                }
+            }
+        }
+        if(selection.isCollapsed||!selection.anchorNode||!article.contains(selection.anchorNode))return;
+        event.preventDefault();
+        selectingTextRef.current=false;
+        window.requestAnimationFrame(()=>captureInlineSelectionRef.current());
+    };
     shortcutHandler.current=(event:KeyboardEvent)=>{
             if(!show||!textReader||!previewRef.current)return;
+            if(!editing&&(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')){
+                const selection=window.getSelection();
+                if(selection&&!selection.isCollapsed&&selection.anchorNode&&previewRef.current.querySelector('.markdown-article')?.contains(selection.anchorNode)){
+                    event.preventDefault();event.stopPropagation();
+                    captureInlineSelection();
+                }
+                return;
+            }
             const action=shortcutAction(event,'text');if(!action)return;
             if(!editing&&(!inlineSelection||inlineSelection.all||['saveText','previewText','codeBlock','heading1','heading2','heading3','heading4','heading5','heading6','normalText','quote','bulletedList','numberedList','checkList','webLink','cabinetLink','attachment','variable','divider','table'].includes(action)))return;
             event.preventDefault();event.stopPropagation();
@@ -685,7 +726,7 @@ export default function ContentPreview() {
                             </div>
                         </div>}
                         {editing&&<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-dark-900 px-4 py-2"><button className="btn-icon h-9 w-9" disabled={uploadAttachment.isPending} title="افزودن تصویر یا فایل" aria-label="افزودن تصویر یا فایل" onClick={()=>attachmentInput.current?.click()}><ImageIcon className="h-4 w-4"/></button><button className="btn-secondary min-h-9 text-xs" onClick={()=>setEditorPreview(value=>!value)}>{editorPreview?'بستن پیش‌نمایش':'پیش‌نمایش خواندن'}</button><button className="btn-icon h-8 w-8" title="هایلایت زرد" onClick={()=>applyEditorStyle({kind:'highlight',value:'yellow'})}><span className="rounded bg-yellow-300/70 px-1 text-slate-950">A</span></button><button className="btn-icon h-8 w-8" title="رنگ متن بنفش" onClick={()=>applyEditorStyle({kind:'color',value:'purple'})}><span className="text-purple-300">A</span></button><div className="mr-auto flex gap-1 sm:hidden"><button className="btn-icon h-8 w-8" title="لغو ویرایش" aria-label="لغو ویرایش" onClick={()=>{setDraft(savedDraft);setEditing(false)}}><X className="h-4 w-4"/></button><button className="btn-icon h-8 w-8 text-primary-200" title="ذخیره متن" aria-label="ذخیره متن" disabled={saving||draft===savedDraft} onClick={()=>void saveText()}><Check className="h-4 w-4"/></button></div></div>}
-                        <div onPointerDown={()=>{selectingTextRef.current=true;if(isTouchSelection)setInlineSelection(null)}} onPointerUp={()=>{selectingTextRef.current=false;window.setTimeout(()=>captureInlineSelectionRef.current(),isTouchSelection?240:30)}} onPointerCancel={()=>{selectingTextRef.current=false}} onTouchEnd={()=>window.setTimeout(()=>captureInlineSelectionRef.current(),240)} onKeyUp={captureInlineSelection} onContextMenu={event=>{if(isTouchSelection&&window.getSelection()?.toString().trim()){event.preventDefault();window.setTimeout(()=>{if(!selectingTextRef.current)captureInlineSelectionRef.current()},240)}}} className={`markdown-reader-surface markdown-reader-surface--${readerTone} komod-custom-selection min-h-0 flex-1 overflow-auto p-4 transition-colors sm:p-8 ${readerChromeHidden?'pt-12 sm:pt-12':''} ${editing&&editorPreview?'sm:grid sm:grid-cols-2 sm:items-start sm:gap-4':''}`}>
+                        <div onPointerDown={()=>{selectingTextRef.current=true;if(isTouchSelection)setInlineSelection(null)}} onPointerUp={()=>{selectingTextRef.current=false;window.setTimeout(()=>captureInlineSelectionRef.current(),isTouchSelection?240:30)}} onPointerCancel={()=>{selectingTextRef.current=false}} onTouchEnd={()=>window.setTimeout(()=>captureInlineSelectionRef.current(),240)} onKeyUp={captureInlineSelection} onContextMenu={openInlineContextMenu} className={`markdown-reader-surface markdown-reader-surface--${readerTone} komod-custom-selection min-h-0 flex-1 overflow-auto p-4 transition-colors sm:p-8 ${readerChromeHidden?'pt-12 sm:pt-12':''} ${editing&&editorPreview?'sm:grid sm:grid-cols-2 sm:items-start sm:gap-4':''}`}>
                             {loading ? <p className="text-dark-400">در حال بارگذاری متن…</p> : error ? <p className="text-red-400">{error}</p> : editing ? <div className={`mx-auto ${readerWide?'max-w-none':'max-w-5xl'}`}><div className="markdown-editor-toolbar mb-2 grid grid-cols-6 gap-1 rounded-2xl border p-1.5 sm:flex sm:flex-wrap"><EditorTool title="سرتیتر" onClick={()=>insertMarkdown('# ','','عنوان',true)}><Heading1/></EditorTool><EditorTool title="بولد" onClick={()=>insertMarkdown('**','**')}><Bold/></EditorTool><EditorTool title="ایتالیک" onClick={()=>insertMarkdown('*','*')}><Italic/></EditorTool><EditorTool title="زیرخط" onClick={()=>insertMarkdown('<u>','</u>')}><Underline/></EditorTool><EditorTool title="خط‌خورده" onClick={()=>insertMarkdown('~~','~~')}><Strikethrough/></EditorTool><EditorTool title="کد کوتاه" onClick={()=>insertMarkdown('`','`','code')}><Code2/></EditorTool><EditorTool title="کدبلاک" onClick={()=>insertMarkdown('```\n','\n```','code',true)}><Code2/></EditorTool><EditorTool title="فرمول ریاضی" onClick={()=>insertMarkdown('$','$','x^2 + y^2')}><Sigma/></EditorTool><EditorTool title="متغیر" onClick={()=>insertMarkdown('{{','}}','نام_متغیر')}><Braces/></EditorTool><EditorTool title="لینک وب" onClick={()=>insertMarkdown('[','](https://)','عنوان لینک')}><Link/></EditorTool><EditorTool title="لینک به فایل کمد" onClick={()=>setShowInternalLinkPicker(true)}><Link2/></EditorTool><EditorTool title="تصویر" onClick={()=>insertMarkdown('![','](https://)','توضیح تصویر')}><ImageIcon/></EditorTool><EditorTool title="نقل‌قول" onClick={()=>insertMarkdown('> ','','متن نقل‌قول',true)}><Quote/></EditorTool><EditorTool title="فهرست" onClick={()=>insertMarkdown('- ','','مورد',true)}><List/></EditorTool><EditorTool title="فهرست شماره‌ای" onClick={()=>insertMarkdown('1. ','','مورد',true)}><ListOrdered/></EditorTool><EditorTool title="چک‌لیست" onClick={()=>insertMarkdown('- [ ] ','','کار',true)}><ListChecks/></EditorTool><EditorTool title="خط جداکننده" onClick={()=>insertTemplate('---\n')}><Minus/></EditorTool><EditorTool title="جدول" onClick={()=>insertTemplate('| ستون ۱ | ستون ۲ |\n| --- | --- |\n| مقدار ۱ | مقدار ۲ |\n')}><Table2/></EditorTool></div><div className="sm:hidden"><EmbeddedImageStrip content={draft}/></div><textarea ref={editorRef} dir="auto" value={draft} onChange={event => setDraft(event.target.value)} onPaste={pasteEditorImage} onContextMenu={event=>{if(isTouchSelection&&event.currentTarget.selectionStart!==event.currentTarget.selectionEnd){event.preventDefault();window.setTimeout(()=>captureEditorSelection(),80)}}} onMouseUp={event=>captureEditorSelection(event.clientX,event.clientY)} onKeyUp={()=>captureEditorSelection()} onSelect={()=>captureEditorSelection()} className={`markdown-editor markdown-font--${readerFont} min-h-[65vh] w-full resize-y rounded-2xl border p-4 caret-primary-300 outline-none selection:bg-primary-500/30 focus:border-primary-400`} style={{ fontSize: readerFontSize, lineHeight: readerLineHeight }}/><div className="mt-3 flex justify-end gap-2"><button className="btn-secondary" onClick={() => { setDraft(savedDraft); setEditing(false); }}>لغو</button><button disabled={saving||draft===savedDraft} className={`flex items-center gap-2 ${draft===savedDraft?'btn-secondary cursor-default text-dark-500':'btn-primary'} disabled:opacity-60`} onClick={() => void saveText()}><Check className="h-4 w-4"/> {saving ? 'در حال ذخیره…' : draft===savedDraft ? 'بدون تغییر' : 'ذخیره متن'}</button></div></div> : <MarkdownContent content={content} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection} />}
                             {editing&&editorPreview&&<div className="mt-5 min-w-0 border-t border-white/10 pt-5 sm:sticky sm:top-0 sm:mt-0 sm:max-h-[75dvh] sm:overflow-y-auto sm:border-t-0 sm:pt-0"><p className="mb-3 text-xs text-dark-400">پیش‌نمایش با ظاهر مطالعه</p><MarkdownContent content={draft} fontSize={readerFontSize} lineHeight={readerLineHeight} theme={readerTone} fontFamily={readerFont} wrap={readerWrap} wide={readerWide} align={readerAlign} direction={readerDirection}/></div>}
                         </div>

@@ -27,9 +27,29 @@ def _file_response(file: File) -> FileResponse:
     return FileResponse(**add_urls_to_file(file))
 
 
+def _cover_candidates(playlist: Playlist) -> list[int]:
+    ordered = sorted((item for item in playlist.items if not item.file.is_hidden), key=lambda item: (item.position, item.id))
+    return list(dict.fromkeys(item.file_id for item in ordered if item.file.thumbnail_file_id))
+
+
+def _selected_cover_ids(playlist: Playlist) -> list[int]:
+    candidates = _cover_candidates(playlist)
+    available = set(candidates)
+    selected = list(dict.fromkeys(file_id for file_id in (playlist.cover_media_ids or []) if file_id in available))[:4]
+    if not playlist.cover_is_manual:
+        selected.extend(file_id for file_id in candidates if file_id not in selected)
+    return selected[:4]
+
+
+def _refresh_auto_covers(playlist: Playlist) -> None:
+    if not playlist.cover_is_manual:
+        playlist.cover_media_ids = _selected_cover_ids(playlist)
+
+
 def _playlist_response(playlist: Playlist) -> PlaylistResponse:
     ordered = sorted((item for item in playlist.items if not item.file.is_hidden), key=lambda item: (item.position, item.id))
-    covers = [f"/api/stream/{item.file.id}/thumbnail?quality=best&workspace={playlist.user_id}" for item in ordered if item.file.thumbnail_file_id][:4]
+    selected_cover_ids = _selected_cover_ids(playlist)
+    covers = [f"/api/stream/{file_id}/thumbnail?quality=best&workspace={playlist.user_id}" for file_id in selected_cover_ids]
     custom_cover_id = playlist.cover_file_id if playlist.cover_file and not playlist.cover_file.is_hidden else None
     cover_url = f"/api/stream/{custom_cover_id}?workspace={playlist.user_id}" if custom_cover_id else (covers[0] if covers else None)
     return PlaylistResponse(
@@ -40,7 +60,9 @@ def _playlist_response(playlist: Playlist) -> PlaylistResponse:
         total_duration=sum(item.file.duration or 0 for item in ordered),
         cover_url=cover_url,
         cover_file_id=custom_cover_id,
-        cover_urls=([cover_url] + covers)[:4] if cover_url else covers,
+        cover_media_ids=selected_cover_ids,
+        cover_is_manual=playlist.cover_is_manual,
+        cover_urls=covers,
         audio_count=sum(item.file.file_type == "audio" for item in ordered),
         video_count=sum(item.file.file_type == "video" for item in ordered),
         preview_names=[item.file.file_name for item in ordered[:2]],
@@ -129,6 +151,17 @@ async def update_playlist(playlist_id: int, payload: PlaylistUpdate, db: AsyncSe
             if cover is None:
                 raise HTTPException(status_code=400, detail="Cover must be one of your image files")
         playlist.cover_file_id = cover_id
+    if "cover_media_ids" in changes:
+        requested = changes["cover_media_ids"]
+        if requested is None:
+            playlist.cover_is_manual = False
+            playlist.cover_media_ids = _cover_candidates(playlist)[:4]
+        else:
+            candidates = set(_cover_candidates(playlist))
+            if not requested or len(requested) != len(set(requested)) or any(file_id not in candidates for file_id in requested):
+                raise HTTPException(status_code=400, detail="Choose one to four different covers from this playlist")
+            playlist.cover_is_manual = True
+            playlist.cover_media_ids = requested
     await db.commit()
     return _playlist_response(await _owned_playlist(db, playlist_id, current_user.id))
 
@@ -156,6 +189,8 @@ async def add_playlist_items(playlist_id: int, payload: PlaylistAddItems, db: As
         if payload.allow_duplicates or file_id not in existing:
             db.add(PlaylistItem(playlist_id=playlist.id, file_id=file_id, position=position))
             position += 1
+    await db.flush()
+    _refresh_auto_covers(await _owned_playlist(db, playlist_id, current_user.id))
     await db.commit()
     return _playlist_response(await _owned_playlist(db, playlist_id, current_user.id))
 
@@ -168,6 +203,7 @@ async def remove_playlist_item(playlist_id: int, file_id: int, db: AsyncSession 
     await db.execute(delete(PlaylistItem).where(PlaylistItem.playlist_id == playlist.id, PlaylistItem.file_id == file_id))
     await db.flush()
     await _normalize_positions(db, playlist.id)
+    _refresh_auto_covers(await _owned_playlist(db, playlist_id, current_user.id))
     await db.commit()
     return _playlist_response(await _owned_playlist(db, playlist_id, current_user.id))
 
@@ -216,6 +252,7 @@ async def remove_playlist_item_by_id(playlist_id: int, item_id: int, db: AsyncSe
     await db.delete(item)
     await db.flush()
     await _normalize_positions(db, playlist.id)
+    _refresh_auto_covers(await _owned_playlist(db, playlist_id, current_user.id))
     await db.commit()
     return _playlist_response(await _owned_playlist(db, playlist_id, current_user.id))
 

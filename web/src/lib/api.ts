@@ -205,6 +205,8 @@ export interface PlaylistSummary {
     total_duration: number;
     cover_url: string | null;
     cover_file_id: number | null;
+    cover_media_ids: number[];
+    cover_is_manual: boolean;
     cover_urls: string[];
     audio_count: number;
     video_count: number;
@@ -1395,10 +1397,10 @@ const usePlaylistMutation = <TVariables>(request: (variables: TVariables) => Pro
 export const useCreatePlaylist = () => usePlaylistMutation(async (payload: { name: string; description?: string }) =>
     (await api.post<Playlist>('/playlists', payload)).data,
     payload=>({entity:'playlist',method:'post',url:'/playlists',payload,tempId:offlineTempId(payload)}),
-    payload=>{const now=new Date().toISOString();return{id:offlineTempId(payload),name:payload.name,description:payload.description||null,item_count:0,total_duration:0,cover_url:null,cover_file_id:null,cover_urls:[],audio_count:0,video_count:0,preview_names:[],created_at:now,updated_at:now,items:[]}}
+    payload=>{const now=new Date().toISOString();return{id:offlineTempId(payload),name:payload.name,description:payload.description||null,item_count:0,total_duration:0,cover_url:null,cover_file_id:null,cover_media_ids:[],cover_is_manual:false,cover_urls:[],audio_count:0,video_count:0,preview_names:[],created_at:now,updated_at:now,items:[]}}
 );
 
-export const useUpdatePlaylist = () => usePlaylistMutation(async ({ id, ...payload }: { id: number; name?: string; description?: string; cover_file_id?: number | null }) =>
+export const useUpdatePlaylist = () => usePlaylistMutation(async ({ id, ...payload }: { id: number; name?: string; description?: string; cover_file_id?: number | null; cover_media_ids?: number[] | null }) =>
     (await api.patch<Playlist>(`/playlists/${id}`, payload)).data,
     ({id,...payload},current)=>({entity:'playlist',method:'patch',url:`/playlists/${id}`,payload,baseUpdatedAt:current?.updated_at}),
     ({id,...payload},current)=>({...current,id,...payload,updated_at:new Date().toISOString()} as Playlist)

@@ -68,9 +68,9 @@ from app.routers.files import (
 from app.routers.folders import delete_folder_contents, list_folders, update_folder
 from app.routers.delivery import MonitorPayload, _require_monitor_access, _validate_monitor_payload
 from app.routers.streaming import public_share_info, stored_message_response, unlock_public_share
-from app.routers.playlists import add_playlist_items, create_playlist, reorder_playlist, shuffle_playlist
+from app.routers.playlists import add_playlist_items, create_playlist, reorder_playlist, shuffle_playlist, update_playlist
 from app.routers.packs import create_pack, get_pack, remove_pack_item, reorder_pack
-from app.schemas import BatchFileUpdate, CredentialsUpdate, FileDescriptionUpdate, FileUpdate, FolderUpdate, PackCreate, PackReorder, PasswordLoginRequest, PasswordRegisterRequest, PlayerStateUpdate, PlaylistAddItems, PlaylistCreate, PlaylistReorder, PublicShareCreate, PublicShareUnlock, SavedFilter, SavedFiltersUpdate, TagBatchDelete, TagDefinition, TagSettingsUpdate
+from app.schemas import BatchFileUpdate, CredentialsUpdate, FileDescriptionUpdate, FileUpdate, FolderUpdate, PackCreate, PackReorder, PasswordLoginRequest, PasswordRegisterRequest, PlayerStateUpdate, PlaylistAddItems, PlaylistCreate, PlaylistReorder, PlaylistUpdate, PublicShareCreate, PublicShareUnlock, SavedFilter, SavedFiltersUpdate, TagBatchDelete, TagDefinition, TagSettingsUpdate
 from app.telegram import configure_main_client, start_one_client
 from app import telegram
 
@@ -1347,6 +1347,37 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 select(PlaylistItem).where(PlaylistItem.playlist_id == playlist.id).order_by(PlaylistItem.position)
             )).scalars().all()
             self.assertEqual([item.id for item in stored], requested)
+
+    async def test_playlist_collage_has_four_distinct_stable_and_selectable_covers(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            files = []
+            for message_id in range(321, 326):
+                file = self.make_file(user.id, None, message_id)
+                file.file_type = "audio"
+                file.thumbnail_file_id = f"thumb-{message_id}"
+                files.append(file)
+            db.add_all(files)
+            await db.commit()
+            playlist = await create_playlist(PlaylistCreate(name="کاورهای انتخابی"), db, user)
+            created = await add_playlist_items(playlist.id, PlaylistAddItems(file_ids=[file.id for file in files]), db, user)
+            self.assertEqual(created.cover_media_ids, [file.id for file in files[:4]])
+            self.assertEqual(len(set(created.cover_urls)), 4)
+
+            reversed_ids = [file.id for file in reversed(files)]
+            reordered = await reorder_playlist(playlist.id, PlaylistReorder(file_ids=reversed_ids), db, user)
+            self.assertEqual(reordered.cover_media_ids, created.cover_media_ids)
+
+            chosen = [files[4].id, files[2].id, files[0].id, files[1].id]
+            updated = await update_playlist(playlist.id, PlaylistUpdate(cover_media_ids=chosen), db, user)
+            self.assertEqual(updated.cover_media_ids, chosen)
+            self.assertTrue(updated.cover_is_manual)
+            self.assertEqual(len(set(updated.cover_urls)), 4)
+            reordered_again = await reorder_playlist(playlist.id, PlaylistReorder(file_ids=[file.id for file in files]), db, user)
+            self.assertEqual(reordered_again.cover_media_ids, chosen)
+
+            with self.assertRaises(HTTPException):
+                await update_playlist(playlist.id, PlaylistUpdate(cover_media_ids=[files[0].id, files[0].id]), db, user)
 
     async def test_playlist_rejects_non_media_file(self):
         async with async_session() as db:

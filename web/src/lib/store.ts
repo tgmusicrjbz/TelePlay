@@ -27,6 +27,7 @@ type SavedPlayerState = {
     repeatMode: 'off' | 'all' | 'one';
     autoAdvance: boolean;
     queueSource?: QueueSource;
+    minimized?: boolean;
 };
 
 function playerStorageKey() {
@@ -63,13 +64,33 @@ function loadPlayerState(): SavedPlayerState {
         // the same track appears more than once and one occurrence is reordered.
         const current = queue[queueIndex] || (restorableMedia(raw.current) ? createQueueEntry(raw.current) : null);
         const repeatMode = ['off', 'all', 'one'].includes(String(raw.repeatMode)) ? raw.repeatMode as SavedPlayerState['repeatMode'] : 'off';
-        return { version: 1, queue, queueIndex, current, repeatMode, autoAdvance: raw.autoAdvance !== false, queueSource: raw.queueSource === 'playlist' ? 'playlist' : 'other' };
+        return { version: 1, queue, queueIndex, current, repeatMode, autoAdvance: raw.autoAdvance !== false, queueSource: raw.queueSource === 'playlist' ? 'playlist' : 'other', minimized: raw.minimized !== false };
     } catch {
         return empty;
     }
 }
 
 const restoredPlayer = loadPlayerState();
+
+function folderIdFromLocation(): number | null {
+    if (window.location.pathname !== '/') return null;
+    const raw = new URLSearchParams(window.location.search).get('folder');
+    const id = raw ? Number(raw) : NaN;
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+function fileTypesFromLocation(): string[] {
+    if (window.location.pathname !== '/') return [];
+    const allowed = new Set(['video', 'audio', 'image', 'document', 'text', 'pack']);
+    return (new URLSearchParams(window.location.search).get('type') || '').split(',').filter(type => allowed.has(type));
+}
+
+function syncPreviewUrl(file: TelegramFile | null) {
+    const url = new URL(window.location.href);
+    if (file) url.searchParams.set('preview', String(file.id));
+    else url.searchParams.delete('preview');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
 
 interface AppState {
     // Current navigation
@@ -134,6 +155,7 @@ interface AppState {
 
     // Player state
     isPlayerMinimized: boolean;
+    playerRestoredFromStorage: boolean;
     setPlayerMinimized: (minimized: boolean) => void;
     playQueue: TelegramFile[];
     queueIndex: number;
@@ -187,7 +209,7 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
     // Navigation
-    currentFolderId: null,
+    currentFolderId: folderIdFromLocation(),
     setCurrentFolderId: (id) => set({ currentFolderId: id }),
 
     // Breadcrumbs
@@ -253,23 +275,24 @@ export const useAppStore = create<AppState>((set) => ({
     // state restored during app bootstrap is assigned above and stays paused
     // and minimized until the user presses play.
     setPreviewFile: (file) => set(file
-        ? { previewFile: file, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false }
+        ? { previewFile: file, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false }
         : { previewFile: null }),
     contentPreviewFile: null,
     isContentPreviewMinimized: false,
     contentPreviewHistory: [],
-    setContentPreviewFile: (file) => { if(!file)sessionStorage.removeItem('komod-pack-preview-origin'); set(file ? { contentPreviewFile: file, isContentPreviewMinimized: false } : { contentPreviewFile: null, contentPreviewHistory: [], isContentPreviewMinimized: false }); },
+    setContentPreviewFile: (file) => { if(!file)sessionStorage.removeItem('komod-pack-preview-origin'); syncPreviewUrl(file); set(file ? { contentPreviewFile: file, isContentPreviewMinimized: false } : { contentPreviewFile: null, contentPreviewHistory: [], isContentPreviewMinimized: false }); },
     setContentPreviewMinimized: (isContentPreviewMinimized) => set({isContentPreviewMinimized}),
-    openLinkedContentFile: (file) => set((state) => ({
+    openLinkedContentFile: (file) => { syncPreviewUrl(file); set((state) => ({
         contentPreviewFile: file,
         isContentPreviewMinimized: false,
         contentPreviewHistory: state.contentPreviewFile
             ? [...state.contentPreviewHistory, state.contentPreviewFile].slice(-20)
             : state.contentPreviewHistory,
-    })),
+    })); },
     goBackContentPreview: () => set((state) => {
         const previous = state.contentPreviewHistory.at(-1);
         if (!previous) return state;
+        syncPreviewUrl(previous);
         return { contentPreviewFile: previous, contentPreviewHistory: state.contentPreviewHistory.slice(0, -1) };
     }),
     detailsFile: null,
@@ -307,7 +330,8 @@ export const useAppStore = create<AppState>((set) => ({
     setClipboard: (clipboard) => set({ clipboard }),
 
     // Player state
-    isPlayerMinimized: Boolean(restoredPlayer.current),
+    isPlayerMinimized: Boolean(restoredPlayer.current) && restoredPlayer.minimized !== false,
+    playerRestoredFromStorage: Boolean(restoredPlayer.current),
     setPlayerMinimized: (minimized) => set({ isPlayerMinimized: minimized }),
     playQueue: restoredPlayer.queue,
     queueIndex: restoredPlayer.queueIndex,
@@ -317,11 +341,11 @@ export const useAppStore = create<AppState>((set) => ({
     startQueue: (files, index = 0, queueSource = 'other') => set((state) => {
         const queue = normalizeQueueEntries(files);
         const safeIndex = queue.length ? Math.min(Math.max(index, 0), queue.length - 1) : -1;
-        return { playQueue: queue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: false, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
+        return { playQueue: queue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: false, playerRestoredFromStorage: false, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
     }),
     playQueueItem: (index) => set((state) => {
         if (index < 0 || index >= state.playQueue.length) return state;
-        return { queueIndex: index, previewFile: state.playQueue[index] };
+        return { queueIndex: index, previewFile: state.playQueue[index], playerRestoredFromStorage: false };
     }),
     playNext: () => {
         let changed = false;
@@ -329,7 +353,7 @@ export const useAppStore = create<AppState>((set) => ({
             const next = nextQueueIndex(state.playQueue.length, state.queueIndex, state.repeatMode);
             if (next === null) return state;
             changed = true;
-            return { queueIndex: next, previewFile: state.playQueue[next] };
+            return { queueIndex: next, previewFile: state.playQueue[next], playerRestoredFromStorage: false };
         });
         return changed;
     },
@@ -339,7 +363,7 @@ export const useAppStore = create<AppState>((set) => ({
             const previous = previousQueueIndex(state.playQueue.length, state.queueIndex, state.repeatMode);
             if (previous === null) return state;
             changed = true;
-            return { queueIndex: previous, previewFile: state.playQueue[previous] };
+            return { queueIndex: previous, previewFile: state.playQueue[previous], playerRestoredFromStorage: false };
         });
         return changed;
     },
@@ -379,7 +403,7 @@ export const useAppStore = create<AppState>((set) => ({
     setSearchQuery: (query) => set({ searchQuery: query }),
 
     // Filter
-    fileTypeFilter: [],
+    fileTypeFilter: fileTypesFromLocation(),
     setFileTypeFilter: (type) => set((state) => {
         if (type === null) return { fileTypeFilter: [] };
         if (Array.isArray(type)) return { fileTypeFilter: type.filter(Boolean) };
@@ -423,6 +447,7 @@ useAppStore.subscribe((state) => {
             repeatMode: state.repeatMode,
             autoAdvance: state.autoAdvance,
             queueSource: state.queueSource,
+            minimized: state.isPlayerMinimized,
         };
         const serialized = JSON.stringify(payload);
         if (serialized === lastSavedPlayerState) return;

@@ -19,7 +19,7 @@ const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as c
 const playbackSpeedLabel = (speed: number) => `${speed === 1 ? '1.0' : speed}x`;
 
 export default function MediaPlayer() {
-    const { previewFile, playQueue, queueIndex, setPreviewFile, isPlayerMinimized, setPlayerMinimized, clearQueue, contentPreviewFile, isContentPreviewMinimized, setContentPreviewMinimized, setContentPreviewFile } = useAppStore(useShallow(state=>({previewFile:state.previewFile,playQueue:state.playQueue,queueIndex:state.queueIndex,setPreviewFile:state.setPreviewFile,isPlayerMinimized:state.isPlayerMinimized,setPlayerMinimized:state.setPlayerMinimized,clearQueue:state.clearQueue,contentPreviewFile:state.contentPreviewFile,isContentPreviewMinimized:state.isContentPreviewMinimized,setContentPreviewMinimized:state.setContentPreviewMinimized,setContentPreviewFile:state.setContentPreviewFile})));
+    const { previewFile, playQueue, queueIndex, setPreviewFile, isPlayerMinimized, playerRestoredFromStorage, setPlayerMinimized, clearQueue, contentPreviewFile, isContentPreviewMinimized, setContentPreviewMinimized, setContentPreviewFile } = useAppStore(useShallow(state=>({previewFile:state.previewFile,playQueue:state.playQueue,queueIndex:state.queueIndex,setPreviewFile:state.setPreviewFile,isPlayerMinimized:state.isPlayerMinimized,playerRestoredFromStorage:state.playerRestoredFromStorage,setPlayerMinimized:state.setPlayerMinimized,clearQueue:state.clearQueue,contentPreviewFile:state.contentPreviewFile,isContentPreviewMinimized:state.isContentPreviewMinimized,setContentPreviewMinimized:state.setContentPreviewMinimized,setContentPreviewFile:state.setContentPreviewFile})));
     // The queue index is the playback source of truth. Keeping the compact bar
     // tied only to previewFile allowed it to show the previous item while the
     // queue had already advanced.
@@ -44,13 +44,14 @@ export default function MediaPlayer() {
         setContentPreviewMinimized(false);
     };
 
-    return <MediaPlayerContent file={file} onClose={() => { sessionStorage.removeItem('komod-pack-preview-origin'); setPreviewFile(null); clearQueue(); }} isMinimized={isPlayerMinimized} setMinimized={setPlayerMinimized} minimizedReader={minimizedReader} onRestoreReader={restoreReader} onCloseReader={()=>setContentPreviewFile(null)} />;
+    return <MediaPlayerContent file={file} onClose={() => { sessionStorage.removeItem('komod-pack-preview-origin'); setPreviewFile(null); clearQueue(); }} isMinimized={isPlayerMinimized} restored={playerRestoredFromStorage} setMinimized={setPlayerMinimized} minimizedReader={minimizedReader} onRestoreReader={restoreReader} onCloseReader={()=>setContentPreviewFile(null)} />;
 }
 
 interface MediaPlayerContentProps {
     file: TelegramFile;
     onClose: () => void;
     isMinimized: boolean;
+    restored?: boolean;
     setMinimized: (minimized: boolean) => void;
     inline?: boolean;
     inlineExpanded?: boolean;
@@ -63,7 +64,7 @@ export function InlineMediaPlayer({ file, expanded = false }: { file: TelegramFi
     return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline inlineExpanded={expanded} />;
 }
 
-function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline = false, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
+function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setMinimized, inline = false, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
     const deleteFile = useDeleteFile();
     const [deleteTarget, setDeleteTarget] = useState<TelegramFile|null>(null);
@@ -138,7 +139,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
     const singleTapTimeout = useRef<ReturnType<typeof setTimeout>>();
     const feedbackTimeout = useRef<ReturnType<typeof setTimeout>>();
     const backgroundPlaybackRequested = useRef(false);
-    const restoredPausedSession = useRef(isMinimized);
+    const restoredPausedSession = useRef(restored);
+    useEffect(()=>{if(!restored)restoredPausedSession.current=false},[restored]);
     const lastTap = useRef<{ at: number; side: 'left' | 'right' } | null>(null);
     const [publicUrl, setPublicUrl] = useState<string | null>(null);
     const [showSpeedMenu, setShowSpeedMenu] = useState(false);
@@ -1005,7 +1007,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                 isMinimized
                     ? compactMiniPlayer
                         ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17rem]' : 'w-[8.5rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
-                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] overflow-hidden rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-0 md:left-0 md:right-0 md:h-20 md:rounded-none md:border-x-0 md:border-b-0'
+                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] overflow-hidden rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl lg:bottom-3 lg:left-1/2 lg:right-auto lg:h-[4.5rem] lg:w-[min(64rem,calc(100vw-2rem))] lg:-translate-x-1/2 lg:rounded-2xl'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-media-kind={isVideo ? 'video' : 'audio'}
@@ -1097,9 +1099,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                         {MediaElement}
 
                         {/* Loading Spinner */}
-                        {isLoading && showLoadingStatus && !error && !isMinimized && (
+                        {isLoading && showLoadingStatus && !error && !isMinimized && isVideo && !audioOnly && !videoHidden && (
                             <div data-player-loading className="pointer-events-none absolute inset-0 z-20 bg-black/20">
-                                <div data-player-loading-spinner data-player-loading-video={isVideo&&!audioOnly&&!videoHidden?'':undefined} aria-label={isVideo&&!audioOnly&&!videoHidden?'در حال بارگذاری ویدیو':'در حال بارگذاری صدا'} role="status"><span/><span/><span/><span/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>
+                                <div data-player-loading-spinner data-player-loading-video aria-label="در حال بارگذاری ویدیو" role="status"><span/><span/><span/><span/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>
                             </div>
                         )}
                         {skipFeedback && !isMinimized && (
@@ -1184,8 +1186,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
             {/* Fullscreen Controls overlay */}
             {!error && !isMinimized && !controlsLocked && (
                 <div
-                    className={`absolute inset-0 transition-opacity duration-300 ${showControls ? 'opacity-100' : 'opacity-0 cursor-none'}`}
-                    style={{ pointerEvents: showControls ? 'auto' : 'none' }}
+                    className={`absolute inset-0 transition-opacity duration-300 ${showControls||isLoading&&(!isVideo||audioOnly||videoHidden) ? 'opacity-100' : 'opacity-0 cursor-none'}`}
+                    style={{ pointerEvents: showControls||isLoading&&(!isVideo||audioOnly||videoHidden) ? 'auto' : 'none' }}
                     onPointerDown={isVideo ? undefined : revealControls}
                 >
                     {/* Top bar */}
@@ -1260,6 +1262,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, setMinimized, inline =
                     <div data-player-controls data-player-bottom className={`absolute z-30 rounded-2xl border border-white/[.08] bg-black/35 shadow-[0_10px_35px_rgba(0,0,0,.28)] backdrop-blur-xl ${compactInline?'bottom-2 left-2 right-2 px-2 py-2':'bottom-3 left-3 right-3 px-3 py-3 sm:bottom-4 sm:left-5 sm:right-5 sm:px-4 sm:py-3.5'}`}>
                         {/* Progress bar */}
                         <div className="group/progress mb-4 flex items-center gap-2.5 sm:gap-4">
+                            {isLoading&&showLoadingStatus&&!error&&(!isVideo||audioOnly||videoHidden)&&<span data-player-loading-inline role="status" aria-label="در حال بارگذاری صدا" className="pointer-events-none flex h-5 shrink-0 items-center gap-0.5"><i/><i/><i/><i/></span>}
                             <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPersianMetaTime(safeCurrentTime)}</span>
                             <div className={`relative h-2 flex-1 cursor-pointer overflow-visible rounded-full bg-white/15 ${safeDuration<=0?'animate-pulse':''}`}>
                                 {/* Buffered progress can be added here */}

@@ -254,6 +254,7 @@ class PlaylistUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=255)
     description: Optional[str] = Field(default=None, max_length=1024)
     cover_file_id: Optional[int] = None
+    cover_media_ids: Optional[List[int]] = Field(default=None, max_length=4)
 
 
 class PlaylistAddItems(BaseModel):
@@ -278,6 +279,8 @@ class PlaylistSummary(BaseModel):
     total_duration: int = 0
     cover_url: Optional[str] = None
     cover_file_id: Optional[int] = None
+    cover_media_ids: List[int] = Field(default_factory=list)
+    cover_is_manual: bool = False
     cover_urls: List[str] = Field(default_factory=list)
     audio_count: int = 0
     video_count: int = 0
