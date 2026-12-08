@@ -117,7 +117,7 @@ export default function ContentPreview() {
         inlineRestoreRef.current=null;
         const range=rangeForInlineSelection(previewRef.current,content,pending.selection,pending.visibleText);
         const selection=window.getSelection();
-        if(range&&selection){selection.removeAllRanges();selection.addRange(range)}
+        if(range&&selection){selection.removeAllRanges();selection.addRange(range);if(pending.selection.mixed){const refreshed=resolveInlineSelection(content,range);if(refreshed)setInlineSelection(current=>current?{...refreshed,top:current.top,left:current.left,visibleText:pending.visibleText}:current)}}
     },[content]);
     useEffect(()=>{
         let timer:number|null=null;
@@ -497,7 +497,7 @@ export default function ContentPreview() {
     const redoInline=()=>{const next=inlineRedo.current.pop();if(next===undefined)return;inlineUndo.current.push(inlineContentRef.current);setInlineSelection(null);persistInline(next)};
     const copyInlineSelection=()=>{if(inlineSelection)void writeSelectedText(inlineSelection.visibleText)};
     const cutInlineSelection=async()=>{
-        if(!inlineSelection||!await writeSelectedText(inlineSelection.visibleText))return;
+        if(!inlineSelection||inlineSelection.mixed||!await writeSelectedText(inlineSelection.visibleText))return;
         const current=inlineContentRef.current;
         const next=inlineSelection.all?'\n':removeInlineSelection(current,inlineSelection);
         if(next===null){addToast('برای برش این انتخاب از حالت ویرایش استفاده کن.','info');return}
@@ -522,7 +522,7 @@ export default function ContentPreview() {
         if(!anchor||!previewRef.current?.contains(anchor))return;
         const range=selection.getRangeAt(0);
         const source=resolveInlineSelection(inlineContentRef.current,range);
-        if(!source)return;
+        if(!source){setInlineSelection(null);return}
         if(inlineRestoreRef.current)return;
         if(inlineSelection&&source.start===inlineSelection.start&&source.end===inlineSelection.end&&source.text===inlineSelection.text)return;
         const rect=range.getBoundingClientRect();
@@ -689,19 +689,19 @@ export default function ContentPreview() {
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="ایتالیک" onClick={()=>applyInlineStyle({kind:'italic'})}><Italic className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="زیرخط" onClick={()=>applyInlineStyle({kind:'underline'})}><Underline className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="خط‌خورده" onClick={()=>applyInlineStyle({kind:'strike'})}><Strikethrough className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="علامت‌گذاری به‌صورت کد" onClick={()=>applyInlineStyle({kind:'code'})}><Code2 className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="علامت‌گذاری به‌صورت فرمول" onClick={()=>applyInlineStyle({kind:'equation'})}><Sigma className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all||Boolean(inlineSelection.mixed)} title="علامت‌گذاری به‌صورت کد" onClick={()=>applyInlineStyle({kind:'code'})}><Code2 className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all||Boolean(inlineSelection.mixed)} title="علامت‌گذاری به‌صورت فرمول" onClick={()=>applyInlineStyle({kind:'equation'})}><Sigma className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={inlineSelection.all} title="رنگ متن و هایلایت" onClick={()=>setInlineMenu(value=>value==='color'?'format':'color')}><span className="font-bold underline decoration-amber-300 decoration-2 underline-offset-4">A</span></button>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-1 border-t border-white/10 pt-1">
                     <button className="btn-icon h-8 w-8" title="کپی" aria-label="کپی" onClick={copyInlineSelection}><Copy className="h-4 w-4"/></button>
-                    <button className="btn-icon h-8 w-8" title="برش" aria-label="برش" onClick={()=>void cutInlineSelection()}><Scissors className="h-4 w-4"/></button>
+                    <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={Boolean(inlineSelection.mixed)} title="برش" aria-label="برش" onClick={()=>void cutInlineSelection()}><Scissors className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8" title="انتخاب همه" aria-label="انتخاب همه" onClick={selectAllInline}><ScanText className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineUndo.current.length} title="لغو تغییر" onClick={undoInline}><Undo2 className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8 disabled:opacity-30" disabled={!inlineRedo.current.length} title="بازانجام" onClick={redoInline}><Redo2 className="h-4 w-4"/></button>
                     <button className="btn-icon h-8 w-8" title="بستن ابزار" onClick={()=>setInlineSelection(null)}><X className="h-4 w-4"/></button>
                 </div>
-                {inlineMenu==='color'&&<div className="max-h-64 overflow-y-auto border-t border-white/10 p-2 text-[11px]"><p className="mb-1.5 text-dark-400">رنگ متن</p><div className="grid grid-cols-5 gap-1"><button className="flex h-6 items-center justify-center rounded-md border border-white/10 bg-white/[.04] text-dark-200" title="رنگ اصلی متن" aria-label="رنگ اصلی متن" onClick={()=>applyInlineStyle({kind:'color'})}><RemoveFormatting className="h-4 w-4"/></button>{textColors.map(color=><button key={color.id} className="h-6 rounded-md border border-white/10 bg-white/[.04] text-sm font-bold" style={{color:color.foreground}} title={`رنگ متن ${color.label}`} onClick={()=>applyInlineStyle({kind:'color',value:color.id})}>A</button>)}</div><p className="mb-1.5 mt-3 text-dark-400">هایلایت</p><div className="grid grid-cols-5 gap-1"><button className="flex h-6 items-center justify-center rounded-md border border-white/10 bg-white/[.04] text-dark-200" title="بدون هایلایت" aria-label="بدون هایلایت" onClick={()=>applyInlineStyle({kind:'highlight'})}><Eraser className="h-4 w-4"/></button>{highlightColors.map(color=><button key={color.id} className="h-6 rounded-md border border-white/10" style={{backgroundColor:color.background}} title={`هایلایت ${color.label}`} onClick={()=>applyInlineStyle({kind:'highlight',value:color.id})}/>)}</div></div>}
+                {inlineMenu==='color'&&<div className="max-h-64 overflow-y-auto border-t border-white/10 p-2 text-[11px]"><p className="mb-1.5 text-dark-400">رنگ متن</p><div className="grid grid-cols-5 gap-1"><button className="flex h-6 items-center justify-center rounded-md border border-white/10 bg-white/[.04] text-dark-200" title="رنگ اصلی متن" aria-label="رنگ اصلی متن" onClick={()=>applyInlineStyle({kind:'color'})}><RemoveFormatting className="h-4 w-4"/></button>{textColors.map(color=><button key={color.id} className="h-6 rounded-md border border-white/10 bg-white/[.04] text-sm font-bold" style={{color:color.foreground}} title={`رنگ متن ${color.label}`} onClick={()=>applyInlineStyle({kind:'color',value:color.id})}>A</button>)}</div><p className="mb-1.5 mt-3 text-dark-400">هایلایت</p><div className="grid grid-cols-5 gap-1"><button className="flex h-6 items-center justify-center rounded-md border border-white/10 bg-white/[.04] text-dark-200" title="بدون هایلایت" aria-label="بدون هایلایت" onClick={()=>applyInlineStyle({kind:'highlight'})}><Eraser className="h-4 w-4"/></button>{highlightColors.map(color=><button key={color.id} className="h-6 rounded-md border border-white/10" style={{backgroundColor:color.background}} title={`هایلایت ${color.label}`} onClick={()=>applyInlineStyle({kind:'highlight',value:color.id})}/>)}</div><button type="button" className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 px-2 py-1.5 text-dark-300 hover:bg-white/[.06]" onClick={()=>applyInlineStyle({kind:'resetColors'})}><Eraser className="h-3.5 w-3.5"/>پاک‌کردن رنگ و هایلایت انتخاب</button></div>}
                 {inlineSaving&&<span role="status" className="block px-2 py-1 text-[10px] text-dark-500">ذخیره در پس‌زمینه…</span>}
             </div>}
             {editing&&editorSelection&&<div dir="rtl" role="toolbar" aria-label="قالب‌بندی متن انتخاب‌شده" onMouseDown={event=>event.preventDefault()} onClick={event=>event.stopPropagation()} className="note-selection-toolbar fixed z-[305] w-max max-h-[calc(100dvh-5rem)] max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-white/15 bg-dark-800 p-1.5 text-dark-100 shadow-2xl" style={{top:Math.max(8,Math.min(editorSelection.top,window.innerHeight-(editorMenu==='format'?120:310))),left:editorSelection.left}}>

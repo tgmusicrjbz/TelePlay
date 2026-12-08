@@ -143,4 +143,120 @@ describe('inline text formatting',()=>{
             unmount();
         }
     });
+
+    it('highlights a mixed selection while keeping bold and text colors',()=>{
+        const source='[آغاز](komod-style://highlight/orange) و **متن بولد** [رنگی](komod-style://color/purple) پایان';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const range=document.createRange();
+        range.setStart(paragraph.querySelector('[data-inline-style-start]')!.firstChild!,0);
+        range.setEnd(paragraph.lastChild!,paragraph.lastChild!.textContent!.length);
+        const visibleText=range.toString();
+        const selection=resolveInlineSelection(source,range);
+        expect(selection?.mixed).toBeDefined();
+        const first=applyInlineStyleChange(source,selection!,{kind:'highlight',value:'yellow'})!;
+        rerender(<MarkdownContent content={first.content}/>);
+        expect(container.querySelector('strong')).toHaveTextContent('متن بولد');
+        const purple=Array.from(container.querySelectorAll<HTMLElement>('[data-inline-style-start]')).find(item=>item.textContent==='رنگی')!;
+        expect(purple.style.backgroundColor).toBe('rgb(253, 230, 138)');
+        expect(purple.style.color).toBe('rgb(192, 132, 252)');
+        const restored=rangeForInlineSelection(container,first.content,first.selection,visibleText);
+        expect(restored?.toString()).toBe(visibleText);
+        const secondSelection=resolveInlineSelection(first.content,restored!)!;
+        const second=applyInlineStyleChange(first.content,secondSelection,{kind:'highlight'})!;
+        rerender(<MarkdownContent content={second.content}/>);
+        expect(container.querySelector('strong')).toHaveTextContent('متن بولد');
+        const stillColored=Array.from(container.querySelectorAll<HTMLElement>('[data-inline-style-start]')).find(item=>item.textContent==='رنگی')!;
+        expect(stillColored.style.backgroundColor).toBe('');
+        expect(stillColored.style.color).toBe('rgb(192, 132, 252)');
+    });
+
+    it('formats a selection across paragraphs without combining the paragraphs',()=>{
+        const source='[اول](komod-style://color/blue) ساده\n\n**دوم** پایان';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraphs=container.querySelectorAll('p');
+        const range=document.createRange();
+        range.setStart(paragraphs[0].querySelector('[data-inline-style-start]')!.firstChild!,0);
+        range.setEnd(paragraphs[1].lastChild!,paragraphs[1].lastChild!.textContent!.length);
+        const visibleText=range.toString();
+        const selection=resolveInlineSelection(source,range);
+        expect(selection?.mixed).toBeDefined();
+        const changed=applyInlineStyleChange(source,selection!,{kind:'highlight',value:'green'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        expect(container.querySelectorAll('p')).toHaveLength(2);
+        expect(container.querySelector('strong')).toHaveTextContent('دوم');
+        expect(rangeForInlineSelection(container,changed.content,changed.selection,visibleText)?.toString()).toBe(visibleText);
+    });
+
+    it('keeps bold spanning a colored phrase while highlighting the whole range',()=>{
+        const source='**متن [رنگی](komod-style://color/purple) بولد**';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const strong=container.querySelector('strong')!;
+        const range=document.createRange();range.selectNodeContents(strong);
+        const selection=resolveInlineSelection(source,range);
+        expect(selection?.mixed).toBeDefined();
+        const changed=applyInlineStyleChange(source,selection!,{kind:'highlight',value:'green'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        expect(container.querySelector('strong')).toHaveTextContent('متن رنگی بولد');
+        const color=Array.from(container.querySelectorAll<HTMLElement>('[data-inline-style-start]')).find(item=>item.textContent==='رنگی')!;
+        expect(color.style.color).toBe('rgb(192, 132, 252)');
+        expect(color.style.backgroundColor).toBe('rgb(134, 239, 172)');
+    });
+
+    it('sets one text color across plain, highlighted and already colored words',()=>{
+        const source='ساده [روشن](komod-style://highlight/yellow) [رنگی](komod-style://color/purple)';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const range=document.createRange();range.setStart(paragraph.firstChild!,0);
+        const last=paragraph.querySelectorAll('[data-inline-style-start]')[1];
+        range.setEnd(last.firstChild!,last.firstChild!.textContent!.length);
+        const visibleText=range.toString();
+        const selection=resolveInlineSelection(source,range)!;
+        expect(selection.mixed).toBeDefined();
+        const changed=applyInlineStyleChange(source,selection,{kind:'color',value:'blue'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        const styles=Array.from(container.querySelectorAll<HTMLElement>('[data-inline-style-start]'));
+        expect(styles.filter(item=>item.style.color==='rgb(96, 165, 250)').map(item=>item.textContent).join('')).toContain('ساده');
+        expect(styles.find(item=>item.textContent==='روشن')!.style.backgroundColor).toBe('rgb(253, 230, 138)');
+        expect(styles.find(item=>item.textContent==='رنگی')!.style.color).toBe('rgb(96, 165, 250)');
+        const restored=rangeForInlineSelection(container,changed.content,changed.selection,visibleText)!;
+        const cleared=applyInlineStyleChange(changed.content,resolveInlineSelection(changed.content,restored)!,{kind:'resetColors'})!;
+        rerender(<MarkdownContent content={cleared.content}/>);
+        expect(container.querySelectorAll('[data-inline-style-start]')).toHaveLength(0);
+    });
+
+    it('can make mixed plain and colored text bold without removing its color',()=>{
+        const source='ساده [رنگی](komod-style://color/purple) **بولد**';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const paragraph=container.querySelector('p')!;
+        const range=document.createRange();range.setStart(paragraph.firstChild!,0);
+        const last=paragraph.querySelector('strong')!.firstChild!;
+        range.setEnd(last,last.textContent!.length);
+        const selection=resolveInlineSelection(source,range)!;
+        const changed=applyInlineStyleChange(source,selection,{kind:'bold'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        const boldText=Array.from(container.querySelectorAll('strong')).map(item=>item.textContent).join(' ');
+        expect(boldText).toContain('ساده');
+        expect(boldText).toContain('رنگی');
+        expect(boldText).toContain('بولد');
+        const purple=Array.from(container.querySelectorAll<HTMLElement>('[data-inline-style-start]')).find(item=>item.textContent==='رنگی')!;
+        expect(purple.style.color).toBe('rgb(192, 132, 252)');
+    });
+
+    it('changes only the selected portions of differently styled spans',()=>{
+        const source='پیش [سلام دنیا](komod-style://highlight/yellow) و [رنگی زیبا](komod-style://color/blue) پس';
+        const {container,rerender}=render(<MarkdownContent content={source}/>);
+        const spans=container.querySelectorAll('[data-inline-style-start]');
+        const range=document.createRange();range.setStart(spans[0].firstChild!,5);range.setEnd(spans[1].firstChild!,5);
+        const selection=resolveInlineSelection(source,range)!;
+        expect(selection.mixed).toBeDefined();
+        const changed=applyInlineStyleChange(source,selection,{kind:'highlight',value:'green'})!;
+        rerender(<MarkdownContent content={changed.content}/>);
+        const styled=Array.from(container.querySelectorAll<HTMLElement>('[data-inline-style-start]'));
+        expect(styled.find(item=>item.textContent==='سلام ')!.style.backgroundColor).toBe('rgb(253, 230, 138)');
+        expect(styled.find(item=>item.textContent==='دنیا')!.style.backgroundColor).toBe('rgb(134, 239, 172)');
+        expect(styled.find(item=>item.textContent?.startsWith('رنگی'))!.style.color).toBe('rgb(96, 165, 250)');
+        expect(styled.find(item=>item.textContent?.startsWith('رنگی'))!.style.backgroundColor).toBe('rgb(134, 239, 172)');
+        expect(styled.find(item=>item.textContent?.includes('زیبا'))!.style.backgroundColor).toBe('');
+    });
 });
