@@ -4,6 +4,7 @@ import { AdminUser, Folder, PublicShareItem, TelegramFile, TwoFactorSetup, User,
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
 import QuickAccessSettings from './QuickAccessSettings';
+import AdminVersionCard from './AdminVersionCard';
 import QuickAppearanceMenu from './QuickAppearanceMenu';
 import CustomSelect from './CustomSelect';
 import LinkAutomationSettings from './LinkAutomationSettings';
@@ -604,6 +605,7 @@ export default function SettingsPage() {
         </div>}
 
         {view === 'admin' && user?.is_admin && <div className="space-y-4">
+            <AdminVersionCard/>
             {selectedSubsection==='admin-summary'&&<section id="admin-summary" className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary-500/10 text-primary-300"><Gauge className="h-5 w-5"/></span><div><h2 className="font-bold">گزارش کلی</h2><p className="mt-1 text-xs text-dark-400">نمای سریع کاربران، فایل‌ها و مصرف ابزارهای هوش مصنوعی</p></div></div><div className="mt-4 grid gap-3 md:grid-cols-2"><div className="rounded-2xl bg-gradient-to-br from-primary-500/15 to-dark-800/60 p-4"><p className="text-xs text-dark-400">فضای کاربران</p><strong className="mt-2 block text-2xl text-primary-100">{adminStatsLoading?'…':formatFileSize(adminStats?.total_size||0)}</strong><div className="mt-4 grid grid-cols-2 gap-2"><AdminStat label="کاربر فعال" value={adminStatsLoading?'…':(adminStats?.active_users||0).toLocaleString('fa-IR')} icon={<Users/>}/><AdminStat label="کل فایل‌ها" value={adminStatsLoading?'…':(adminStats?.total_files||0).toLocaleString('fa-IR')} icon={<FileStack/>}/></div></div><div className="rounded-2xl border border-white/[.06] bg-dark-800/45 p-4"><p className="text-xs text-dark-400">مصرف متن و صدا</p><div className="mt-3 grid grid-cols-2 gap-2"><AdminStat label="TTS امروز" value={adminStatsLoading?'…':(adminStats?.tts_jobs_today||0).toLocaleString('fa-IR')} icon={<AudioLines/>}/><AdminStat label="STT امروز" value={adminStatsLoading?'…':(adminStats?.stt_jobs_today||0).toLocaleString('fa-IR')} icon={<FileText/>}/><AdminStat label="کل TTS" value={adminStatsLoading?'…':(adminStats?.tts_total_jobs||0).toLocaleString('fa-IR')} icon={<Gauge/>}/><AdminStat label="کل STT" value={adminStatsLoading?'…':(adminStats?.stt_total_jobs||0).toLocaleString('fa-IR')} icon={<FileStack/>}/></div></div></div></section>}
             {selectedSubsection==='admin-summary'&&<SettingsLazy><AdminAnalyticsDashboard/></SettingsLazy>}
             {selectedSubsection==='admin-health'&&<section id="admin-health" className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5">

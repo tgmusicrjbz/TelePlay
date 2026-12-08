@@ -73,6 +73,9 @@ function injectOfflineBuildAssets() {
                 .update(assets.join('\n'))
                 .digest('hex')
                 .slice(0, 12)
+            const packageInfo = JSON.parse(await readFile(path.resolve(__dirname, 'package.json'), 'utf8')) as {version:string}
+            await writeFile(indexPath, indexHtml.replace('</head>', `    <meta name="komod-build-id" content="${buildId}" />\n  </head>`), 'utf8')
+            await writeFile(path.join(outputDirectory, 'build-info.json'), JSON.stringify({version:packageInfo.version, build_id:buildId}), 'utf8')
             await writeFile(
                 workerPath,
                 worker

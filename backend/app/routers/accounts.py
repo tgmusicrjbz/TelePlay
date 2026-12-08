@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, File as FormFile, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from passlib.context import CryptContext
 from pyrogram.enums import ChatMemberStatus, ChatType
 from slowapi import Limiter
@@ -23,6 +24,7 @@ from ..models import AuthSession, File, Folder, Pack, PackItem, Playlist, Playli
 from ..schemas import AccountPreferences, AccountPreferencesUpdate, AdminHealthResponse, AdminStatsResponse, AdminUserCreate, AdminUserResponse, AdminUserUpdate, SavedFilter, SavedFiltersUpdate, ServiceHealthItem, StorageChannelItem, StorageChannelResponse, StorageChannelUpdate, StuckJobResponse, TagBatchDelete, TagDefinitionResponse, TagSettingsResponse, TagSettingsUpdate, VaultPasswordRequest, VaultStatus, VaultTokenResponse, WorkspaceGrantCreate, WorkspaceResponse
 from .. import telegram
 from ..audit import add_security_event
+from ..build_info import get_build_info
 from ..services import sanitize_filename
 
 router = APIRouter(tags=["Accounts"])
@@ -886,6 +888,11 @@ async def admin_analytics(days: int = Query(30, ge=1, le=90), _: User = Depends(
         if user_id in by_user:
             by_user[user_id]["features"][event_type] = int(count)
     return {"days": days, "daily": sorted(daily.values(), key=lambda item: item["date"]), "users": sorted(by_user.values(), key=lambda item: (item["added_bytes"], item["added_files"]), reverse=True)}
+
+
+@router.get("/admin/version")
+async def admin_version(_: User = Depends(require_admin)):
+    return JSONResponse(get_build_info(), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/admin/health", response_model=AdminHealthResponse)

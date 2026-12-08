@@ -4,6 +4,7 @@ import path from 'node:path';
 const root = path.resolve(process.cwd(), 'dist');
 const worker = await readFile(path.join(root, 'sw.js'), 'utf8');
 const indexHtml = await readFile(path.join(root, 'index.html'), 'utf8');
+const buildInfo = JSON.parse(await readFile(path.join(root, 'build-info.json'), 'utf8'));
 const bootSource = await readFile(path.join(root, 'boot.js'), 'utf8');
 const appSource = await readFile(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
 const recoverySource = await readFile(path.resolve(process.cwd(), 'src/lib/appRecovery.ts'), 'utf8');
@@ -23,6 +24,9 @@ async function walk(directory) {
 
 if (worker.includes('__KOMOD_BUILD_ID__') || worker.includes('__KOMOD_CORE_BUILD_ASSETS__') || worker.includes('__KOMOD_OPTIONAL_BUILD_ASSETS__')) {
     throw new Error('Offline asset placeholder was not replaced.');
+}
+if (!/^[a-f0-9]{12}$/.test(buildInfo.build_id) || !indexHtml.includes(`<meta name="komod-build-id" content="${buildInfo.build_id}"`) || !worker.includes(`const BUILD_ID = '${buildInfo.build_id}'`)) {
+    throw new Error('Displayed, published and offline build identifiers differ.');
 }
 if (!indexHtml.includes('<script src="/boot.js"></script>')) {
     throw new Error('The external boot script is missing from the application shell.');
