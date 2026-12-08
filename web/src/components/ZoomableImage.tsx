@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 
 type Point = { x: number; y: number };
 
-export default function ZoomableImage({src,previewSrc='',alt='',scale,onScaleChange,className=''}:{src:string;previewSrc?:string;alt?:string;scale:number;onScaleChange:(scale:number)=>void;className?:string}) {
+export default function ZoomableImage({src,previewSrc='',alt='',scale,onScaleChange,onSwipe,className=''}:{src:string;previewSrc?:string;alt?:string;scale:number;onScaleChange:(scale:number)=>void;onSwipe?:(direction:'left'|'right')=>void;className?:string}) {
     const frameRef=useRef<HTMLDivElement>(null);
     const imageRef=useRef<HTMLImageElement>(null);
     const pointers=useRef(new Map<number,Point>());
     const gesture=useRef<{distance:number;scale:number;position:Point;center:Point}|null>(null);
     const drag=useRef<{pointerId:number;start:Point;position:Point}|null>(null);
+    const swipe=useRef<{pointerId:number;start:Point}|null>(null);
     const [position,setPosition]=useState<Point>({x:0,y:0});
     const [loaded,setLoaded]=useState(false);
     const [failed,setFailed]=useState(false);
     const [moving,setMoving]=useState(false);
 
-    useEffect(()=>{setLoaded(false);setFailed(false);setPosition({x:0,y:0});pointers.current.clear();gesture.current=null;drag.current=null},[src]);
+    useEffect(()=>{setLoaded(false);setFailed(false);setPosition({x:0,y:0});pointers.current.clear();gesture.current=null;drag.current=null;swipe.current=null},[src]);
     useEffect(()=>{if(scale<=1)setPosition({x:0,y:0})},[scale]);
 
     const clamp=(next:Point,nextScale=scale):Point=>{
@@ -37,7 +38,8 @@ export default function ZoomableImage({src,previewSrc='',alt='',scale,onScaleCha
     const onPointerDown=(event:React.PointerEvent<HTMLDivElement>)=>{
         event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);
         pointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});setMoving(true);
-        if(pointers.current.size===2){gesture.current={distance:pointerDistance(),scale,position,center:pointerCenter()};drag.current=null}
+        if(pointers.current.size===2){gesture.current={distance:pointerDistance(),scale,position,center:pointerCenter()};drag.current=null;swipe.current=null}
+        else if(scale<=1&&event.pointerType==='touch')swipe.current={pointerId:event.pointerId,start:{x:event.clientX,y:event.clientY}};
         else if(scale>1)drag.current={pointerId:event.pointerId,start:{x:event.clientX,y:event.clientY},position};
     };
     const onPointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
@@ -49,9 +51,9 @@ export default function ZoomableImage({src,previewSrc='',alt='',scale,onScaleCha
         }
         if(drag.current?.pointerId===event.pointerId&&scale>1)setPosition(clamp({x:drag.current.position.x+event.clientX-drag.current.start.x,y:drag.current.position.y+event.clientY-drag.current.start.y}));
     };
-    const release=(event:React.PointerEvent<HTMLDivElement>)=>{event.stopPropagation();pointers.current.delete(event.pointerId);if(pointers.current.size<2)gesture.current=null;if(drag.current?.pointerId===event.pointerId)drag.current=null;setMoving(pointers.current.size>0)};
+    const release=(event:React.PointerEvent<HTMLDivElement>,cancelled=false)=>{event.stopPropagation();const start=swipe.current;if(!cancelled&&start?.pointerId===event.pointerId&&scale<=1){const dx=event.clientX-start.start.x,dy=event.clientY-start.start.y;if(Math.abs(dx)>=60&&Math.abs(dx)>Math.abs(dy)*1.3)onSwipe?.(dx<0?'left':'right')}swipe.current=null;pointers.current.delete(event.pointerId);if(pointers.current.size<2)gesture.current=null;if(drag.current?.pointerId===event.pointerId)drag.current=null;setMoving(pointers.current.size>0)};
     return <div ref={frameRef} data-zoomable-image="true" data-zoomed={scale>1?'true':'false'} className={`relative flex h-full w-full select-none items-center justify-center overflow-hidden ${scale>1?'cursor-grab active:cursor-grabbing':''} ${className}`} style={{touchAction:'none'}}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={release} onPointerCancel={release}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={event=>release(event)} onPointerCancel={event=>release(event,true)}
         onWheel={event=>{event.preventDefault();zoomAt(scale*(event.deltaY<0?1.16:.86),event.clientX,event.clientY)}}
         onDoubleClick={event=>{event.stopPropagation();if(scale>1){onScaleChange(1);setPosition({x:0,y:0})}else zoomAt(2.25,event.clientX,event.clientY)}}>
         {previewSrc&&!loaded&&<img src={previewSrc} alt="" aria-hidden draggable={false} className="absolute inset-0 h-full w-full object-contain blur-[0.5px]"/>}

@@ -1897,6 +1897,38 @@ async def get_file(
     return FileResponse(**add_urls_to_file(file))
 
 
+@router.get("/{file_id}/image-neighbors")
+async def image_neighbors(
+    file_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return a small, permission-scoped strip around an image."""
+    current = (await db.execute(select(File).where(File.id == file_id).options(selectinload(File.watch_progress)))).scalar_one_or_none()
+    if current is None or current.user_id != current_user.id or current.file_type != "image" or current.is_embedded:
+        raise HTTPException(status_code=404, detail="عکس پیدا نشد.")
+    if current.is_hidden:
+        require_vault_access(request, current_user)
+    scope = workspace_scope(request)
+    conditions = [File.user_id == current_user.id, File.file_type == "image", File.is_embedded.is_(False), File.is_hidden.is_(current.is_hidden)]
+    if scope and (scope["folder_ids"] or scope["file_ids"]):
+        allowed_folders = getattr(request.state, "workspace_allowed_folder_ids", set())
+        if current.id not in scope["file_ids"] and current.folder_id not in allowed_folders:
+            raise HTTPException(status_code=404, detail="عکس پیدا نشد.")
+        clauses = []
+        if scope["file_ids"]:
+            clauses.append(File.id.in_(scope["file_ids"]))
+        if allowed_folders:
+            clauses.append(File.folder_id.in_(allowed_folders))
+        conditions.append(or_(*clauses))
+    base = select(File).where(*conditions).options(selectinload(File.watch_progress))
+    newer = (await db.execute(base.where(or_(File.created_at > current.created_at, and_(File.created_at == current.created_at, File.id > current.id))).order_by(File.created_at.asc(), File.id.asc()).limit(2))).scalars().all()
+    older = (await db.execute(base.where(or_(File.created_at < current.created_at, and_(File.created_at == current.created_at, File.id < current.id))).order_by(File.created_at.desc(), File.id.desc()).limit(2))).scalars().all()
+    items = [*reversed(newer), current, *older]
+    return {"items": [FileResponse(**add_urls_to_file(item)) for item in items]}
+
+
 @router.put("/{file_id}/description", response_model=FileResponse)
 async def update_file_description(
     file_id: int,

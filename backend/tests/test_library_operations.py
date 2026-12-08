@@ -53,6 +53,7 @@ from app.routers.files import (
     PublicShareRevokeBatch,
     get_storage_stats,
     get_text_preview,
+    image_neighbors,
     list_files,
     send_files_to_telegram,
     update_file,
@@ -1114,6 +1115,32 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             file_name=f"file-{message_id}.txt", file_size=5,
             mime_type="text/plain", file_type="document",
         )
+
+    async def test_image_neighbors_respect_order_visibility_and_workspace_scope(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            images = []
+            for index in range(6):
+                image = self.make_file(user.id, self.folder_id, 300 + index)
+                image.file_type = "image"
+                image.mime_type = "image/jpeg"
+                image.file_name = f"photo-{index}.jpg"
+                image.created_at = datetime(2026, 1, index + 1)
+                images.append(image)
+            images[5].is_hidden = True
+            db.add_all(images)
+            await db.flush()
+            request = self.auth_request()
+            result = await image_neighbors(images[2].id, request, db, user)
+            self.assertEqual([item.id for item in result["items"]], [image.id for image in reversed(images[:5])])
+
+            request.state.workspace_scope = {"folder_ids": [], "file_ids": [images[1].id, images[2].id, images[3].id]}
+            request.state.workspace_allowed_folder_ids = set()
+            result = await image_neighbors(images[2].id, request, db, user)
+            self.assertEqual([item.id for item in result["items"]], [image.id for image in reversed(images[1:4])])
+            with self.assertRaises(HTTPException) as error:
+                await image_neighbors(images[0].id, request, db, user)
+            self.assertEqual(error.exception.status_code, 404)
 
     async def test_keep_contents_moves_direct_files_and_children_up(self):
         async with async_session() as db:
