@@ -31,4 +31,13 @@ describe('ContextualTooltip', () => {
         act(() => vi.advanceTimersByTime(400));
         expect(screen.getByRole('tooltip')).toHaveClass('-translate-y-full');
     });
+
+    it('shows queue button hints for a mouse in a hybrid WebView', () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('matchMedia', () => ({ matches: false }));
+        render(<><ContextualTooltip/><button data-contextual-tooltip title="معکوس کردن ترتیب صف" aria-label="معکوس کردن ترتیب صف"><svg/></button></>);
+        fireEvent.pointerOver(screen.getByRole('button', { name: 'معکوس کردن ترتیب صف' }), { pointerType: 'mouse' });
+        act(() => vi.advanceTimersByTime(400));
+        expect(screen.getByRole('tooltip')).toHaveTextContent('معکوس کردن ترتیب صف');
+    });
 });

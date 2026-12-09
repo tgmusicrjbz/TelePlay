@@ -26,7 +26,7 @@ export default function ContextualTooltip() {
             clear();
         };
         const enter = (event: PointerEvent) => {
-            if (event.pointerType === 'touch' || !window.matchMedia('(hover: hover) and (pointer: fine)').matches || !(event.target instanceof Element)) return;
+            if (event.pointerType === 'touch' || !(event.target instanceof Element)) return;
             const button = event.target.closest('button');
             if (!(button instanceof HTMLButtonElement) || button === current) return;
             restoreTitle(current);
