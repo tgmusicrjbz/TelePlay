@@ -4,7 +4,7 @@ import hashlib
 import re
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, time as datetime_time, timedelta
 
 from fastapi import APIRouter, Body, Depends, File as FormFile, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
@@ -847,21 +847,32 @@ async def admin_stats(_: User = Depends(require_admin), db: AsyncSession = Depen
 
 
 @router.get("/admin/analytics")
-async def admin_analytics(days: int = Query(30, ge=1, le=90), _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def admin_analytics(days: int = Query(30, ge=1, le=90), start_date: date | None = None, end_date: date | None = None, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     """Bounded aggregates; one request covers charts and each user's retained additions."""
-    start = datetime.utcnow() - timedelta(days=days)
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(status_code=422, detail="تاریخ شروع و پایان باید با هم مشخص شوند.")
+    if start_date is None:
+        end_date = datetime.utcnow().date()
+        start_date = end_date - timedelta(days=days - 1)
+    if end_date < start_date or (end_date - start_date).days >= 366:
+        raise HTTPException(status_code=422, detail="بازهٔ تاریخ باید بین ۱ تا ۳۶۶ روز باشد.")
+    start = datetime.combine(start_date, datetime_time.min)
+    end = datetime.combine(end_date + timedelta(days=1), datetime_time.min)
+    days = (end_date - start_date).days + 1
     users = (await db.execute(select(User.id, User.display_name, User.first_name, User.username, User.telegram_id).order_by(User.id))).all()
     current_files = (await db.execute(select(File.user_id, func.count(File.id), func.coalesce(func.sum(File.file_size), 0)).group_by(File.user_id))).all()
-    added_files = (await db.execute(select(File.user_id, func.date(File.created_at), func.count(File.id), func.coalesce(func.sum(File.file_size), 0)).where(File.created_at >= start).group_by(File.user_id, func.date(File.created_at)))).all()
-    jobs = (await db.execute(select(ProcessingJob.user_id, func.date(ProcessingJob.created_at), ProcessingJob.kind, ProcessingJob.state, func.count(ProcessingJob.id)).where(ProcessingJob.created_at >= start, ProcessingJob.kind != "link_batch").group_by(ProcessingJob.user_id, func.date(ProcessingJob.created_at), ProcessingJob.kind, ProcessingJob.state))).all()
-    link_usage = (await db.execute(select(TelegramFileLinkUsage.user_id, func.count(TelegramFileLinkUsage.id)).where(TelegramFileLinkUsage.created_at >= start).group_by(TelegramFileLinkUsage.user_id))).all()
+    added_files = (await db.execute(select(File.user_id, func.date(File.created_at), File.file_type, func.count(File.id), func.coalesce(func.sum(File.file_size), 0)).where(File.created_at >= start, File.created_at < end).group_by(File.user_id, func.date(File.created_at), File.file_type))).all()
+    jobs = (await db.execute(select(ProcessingJob.user_id, func.date(ProcessingJob.created_at), ProcessingJob.kind, ProcessingJob.state, func.count(ProcessingJob.id)).where(ProcessingJob.created_at >= start, ProcessingJob.created_at < end, ProcessingJob.kind != "link_batch").group_by(ProcessingJob.user_id, func.date(ProcessingJob.created_at), ProcessingJob.kind, ProcessingJob.state))).all()
+    link_usage = (await db.execute(select(TelegramFileLinkUsage.user_id, func.count(TelegramFileLinkUsage.id)).where(TelegramFileLinkUsage.created_at >= start, TelegramFileLinkUsage.created_at < end).group_by(TelegramFileLinkUsage.user_id))).all()
     current = {user_id: (int(count), int(size)) for user_id, count, size in current_files}
-    by_user = {user_id: {"user_id": user_id, "name": name or first_name or username or str(telegram_id), "telegram_id": telegram_id, "current_files": current.get(user_id, (0, 0))[0], "current_bytes": current.get(user_id, (0, 0))[1], "added_files": 0, "added_bytes": 0, "features": {}, "failed_jobs": 0} for user_id, name, first_name, username, telegram_id in users}
+    by_user = {user_id: {"user_id": user_id, "name": name or first_name or username or str(telegram_id), "telegram_id": telegram_id, "current_files": current.get(user_id, (0, 0))[0], "current_bytes": current.get(user_id, (0, 0))[1], "added_files": 0, "added_bytes": 0, "file_types": {}, "features": {}, "failed_jobs": 0} for user_id, name, first_name, username, telegram_id in users}
     daily = {}
-    for user_id, day, count, size in added_files:
+    for user_id, day, file_type, count, size in added_files:
         if user_id in by_user:
             by_user[user_id]["added_files"] += int(count)
             by_user[user_id]["added_bytes"] += int(size)
+            types = by_user[user_id]["file_types"]
+            types[file_type] = types.get(file_type, 0) + int(count)
         point = daily.setdefault(str(day), {"date": str(day), "files": 0, "bytes": 0, "jobs": 0, "errors": 0})
         point["files"] += int(count)
         point["bytes"] += int(size)
@@ -879,15 +890,15 @@ async def admin_analytics(days: int = Query(30, ge=1, le=90), _: User = Depends(
         if user_id in by_user:
             by_user[user_id]["features"]["telegram_file_link"] = int(count)
     for model, owner_column, feature in ((Folder, Folder.user_id, "folder_created"), (Playlist, Playlist.user_id, "playlist_created"), (Pack, Pack.user_id, "pack_created"), (SourceMonitor, SourceMonitor.user_id, "monitor_created"), (WatchRoom, WatchRoom.owner_user_id, "room_created")):
-        counts = (await db.execute(select(owner_column, func.count()).where(model.created_at >= start).group_by(owner_column))).all()
+        counts = (await db.execute(select(owner_column, func.count()).where(model.created_at >= start, model.created_at < end).group_by(owner_column))).all()
         for user_id, count in counts:
             if user_id in by_user:
                 by_user[user_id]["features"][feature] = int(count)
-    events = (await db.execute(select(SecurityEvent.user_id, SecurityEvent.event_type, func.count()).where(SecurityEvent.created_at >= start, SecurityEvent.user_id.is_not(None), SecurityEvent.event_type.in_(("login_success", "public_view", "public_link_created", "workspace_grant_updated"))).group_by(SecurityEvent.user_id, SecurityEvent.event_type))).all()
+    events = (await db.execute(select(SecurityEvent.user_id, SecurityEvent.event_type, func.count()).where(SecurityEvent.created_at >= start, SecurityEvent.created_at < end, SecurityEvent.user_id.is_not(None), SecurityEvent.event_type.in_(("login_success", "public_view", "public_link_created", "workspace_grant_updated"))).group_by(SecurityEvent.user_id, SecurityEvent.event_type))).all()
     for user_id, event_type, count in events:
         if user_id in by_user:
             by_user[user_id]["features"][event_type] = int(count)
-    return {"days": days, "daily": sorted(daily.values(), key=lambda item: item["date"]), "users": sorted(by_user.values(), key=lambda item: (item["added_bytes"], item["added_files"]), reverse=True)}
+    return {"days": days, "start_date": start_date.isoformat(), "end_date": end_date.isoformat(), "daily": sorted(daily.values(), key=lambda item: item["date"]), "users": sorted(by_user.values(), key=lambda item: (item["added_bytes"], item["added_files"]), reverse=True)}
 
 
 @router.get("/admin/version")

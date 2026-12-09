@@ -26,7 +26,7 @@ try {
     const stylesSource = await readFile(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
     assert.equal(indexSource.includes('data-komod-boot'), false, 'the application shell must not block first paint with a boot splash');
     assert.equal(indexSource.includes('در حال باز کردن کمد…'), false, 'the old cabinet boot message must not be rendered before React');
-    assert.equal(bootSource.includes('recoverApplication(true)'), false, 'slow startup must not automatically clear caches and reload');
+    assert.equal(bootSource.includes('void recoverApplication(true);'), true, 'stalled startup must attempt bounded automatic recovery');
     assert.equal(bootSource.includes('}, 3000);'), true, 'startup status must not flash during a normal sub-three-second boot');
     assert.equal(indexSource.includes('@keyframes komod-spin'), true, 'recovery loading feedback must not depend on the main application stylesheet');
     assert.equal(indexSource.includes('data-komod-startup-copy'), true, 'the boot spinner must remain visible while startup copy changes');

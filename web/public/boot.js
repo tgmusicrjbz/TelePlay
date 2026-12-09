@@ -143,17 +143,20 @@
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
-  // A slow first load only offers manual recovery. Version checks are handled
-  // by the service worker after the application has actually started.
+  // Recover a stalled boot automatically, with a bounded reload count. Keep
+  // the manual button for a server that cannot be reached yet.
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
     setBootStatus('در حال آماده‌سازی کمد…');
   }, 3000);
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    if (recovery) recovery.style.display = 'flex';
+    void recoverApplication(true);
   }, 7000);
-  window.addEventListener('online', () => { if (!ready && !rootHasContent() && recovery) recovery.style.display = 'flex'; });
+  setTimeout(() => {
+    if (!ready && !rootHasContent() && !recovering && recovery) recovery.style.display = 'flex';
+  }, 12000);
+  window.addEventListener('online', () => { if (!ready && !rootHasContent()) void recoverApplication(true); });
   recovery?.addEventListener('click', () => void recoverApplication());
   window.addEventListener('komod-app-ready', finishReady);
 })();
