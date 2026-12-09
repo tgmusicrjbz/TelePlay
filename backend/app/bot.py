@@ -75,6 +75,7 @@ pending_private_stt_prompts: dict[int, tuple[int, str, datetime]] = {}
 pending_group_actions: dict[tuple[int, int], tuple[str, datetime] | tuple[str, datetime, int]] = {}
 pending_private_deliveries: dict[int, tuple[str, int, str, str, str, datetime]] = {}
 pending_link_quality: dict[str, dict] = {}
+pending_save_edits: dict[tuple[int, int], tuple[int, str, int, int, datetime]] = {}
 claimed_link_retries: set[str] = set()
 claimed_stt_messages: set[tuple[int, int]] = set()
 loaded_ui_state_users: set[int] = set()
@@ -1407,9 +1408,30 @@ def file_detail_keyboard_for_user(file: File, telegram_id: int) -> InlineKeyboar
 
 
 def post_upload_keyboard(file: File, telegram_id: int) -> InlineKeyboardMarkup | None:
-    if not show_file_actions.get(telegram_id, True):
-        return None
-    return file_detail_keyboard_for_user(file, telegram_id)
+    return save_editor_keyboard(file.id)
+
+
+def save_editor_keyboard(file_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🗃️ انتخاب کشو", callback_data=f"saveedit:folder:{file_id}:0")],
+        [InlineKeyboardButton("🏷️ تنظیم تگ‌ها", callback_data=f"saveedit:tags:{file_id}"),
+         InlineKeyboardButton("📝 توضیحات", callback_data=f"saveedit:description:{file_id}")],
+        [InlineKeyboardButton("✅ تمام", callback_data=f"saveedit:done:{file_id}")],
+    ])
+
+
+async def save_editor_text(file: File, db) -> str:
+    folder = await db.get(Folder, file.folder_id) if file.folder_id else None
+    try:
+        tags = json.loads(file.tags_json or "[]")
+    except (ValueError, TypeError):
+        tags = []
+    tag_line = "، ".join(f"#{tag}" for tag in tags) if tags else "بدون تگ"
+    return (f"✅ **در کمد خودت ذخیره شد**\n{FILE_ICONS.get(file.file_type, '📎')} {display_filename(file.file_name)}"
+            f"\n🗃️ کشو: {escape_markdown(folder.name) if folder else 'ریشهٔ کمد'}"
+            f"\n🏷️ تگ‌ها: {escape_markdown(tag_line)}"
+            f"\n📝 توضیحات: {escape_markdown(truncate_description(file.description)) if file.description else 'بدون توضیح'}"
+            "\n\nاز دکمه‌ها برای تنظیم همین مورد استفاده کن.")
 
 
 def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
@@ -3457,16 +3479,17 @@ async def create_text_first_companion(db, media_file: File, clean_caption: str |
     await db.flush()
     return media_file
 
-async def _handle_file_impl(client, message: Message, status_msg: Message):
+async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
+    saving_user = saving_user or message.from_user
     user = await get_or_create_user(
-        message.from_user.id,
-        message.from_user.username,
-        message.from_user.first_name,
-        message.from_user.last_name,
+        saving_user.id,
+        saving_user.username,
+        saving_user.first_name,
+        saving_user.last_name,
     )
-    active_drawer_id = await get_active_drawer_id(message.from_user.id)
+    active_drawer_id = await get_active_drawer_id(saving_user.id)
     caption_meta = parse_file_caption(message.caption, user_tag_exclusions(user))
     requested_folder = str(caption_meta.get("folder") or "").strip()
     unresolved_folder = False
@@ -3559,10 +3582,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message):
                 await db.refresh(shortcut)
                 destination_warning = f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد." if unresolved_folder else ""
                 await status_msg.edit(
-                    f"✅ **رفت توی کمد**\n🔗 {display_filename(shortcut.file_name)}\nنسخهٔ اصلی از قبل بود؛ این یکی به همون فایل وصله.{destination_warning}",
-                    reply_markup=post_upload_keyboard(shortcut, message.from_user.id),
+                    (await save_editor_text(shortcut, db)) + destination_warning,
+                    reply_markup=post_upload_keyboard(shortcut, saving_user.id),
                 )
-                return
+                return shortcut
 
         # Forward to storage channel
         target_channel_id = user.storage_channel_id or settings.telegram_storage_channel_id
@@ -3632,27 +3655,18 @@ async def _handle_file_impl(client, message: Message, status_msg: Message):
             await db.commit()
             await db.refresh(file)
         
-        # Build response
-        emoji = {"video": "🎬", "audio": "🎵", "document": "📄", "image": "🖼"}.get(file_type, "📎")
-        
-        response = f"✅ **رفت توی کمد**\n{emoji} {display_filename(file_info['file_name'])}"
-        if active_drawer_id:
-            async with async_session() as db:
-                drawer = await db.get(Folder, active_drawer_id)
-            if drawer:
-                response += f"\n🗃️ در کشوی «{escape_markdown(drawer.name)}»"
+        async with async_session() as db:
+            response = await save_editor_text(file, db)
         if unresolved_folder:
             response += f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد؛ مقصد فعلی استفاده شد."
-        detail_back_targets[message.from_user.id] = "files:0"
-        await status_msg.edit(response, reply_markup=post_upload_keyboard(file, message.from_user.id))
-        chat_id = getattr(getattr(status_msg, "chat", None), "id", None) or getattr(getattr(message, "chat", None), "id", message.from_user.id)
-        status_message_id = getattr(status_msg, "id", None)
-        if status_message_id is not None:
-            asyncio.create_task(delete_preview_later(client, chat_id, status_message_id, 30))
+        detail_back_targets[saving_user.id] = "files:0"
+        await status_msg.edit(response, reply_markup=post_upload_keyboard(file, saving_user.id))
+        return file
         
     except Exception as e:
-        logger.exception("Telegram upload failed for user %s: %s", message.from_user.id, e)
+        logger.exception("Telegram upload failed for user %s: %s", saving_user.id, e)
         await status_msg.edit("❌ فایل ذخیره نشد؛ دوباره تلاش کن.")
+        return None
 
 
 @tg_client.on_message(filters.private & (filters.video | filters.audio | filters.voice | filters.document | filters.photo | filters.animation | filters.video_note), group=1)
@@ -3670,6 +3684,70 @@ async def handle_file(client, message: Message):
     worker = upload_workers.get(user_id)
     if worker is None or worker.done():
         upload_workers[user_id] = asyncio.create_task(_process_upload_queue(user_id))
+
+
+@tg_client.on_message(filters.command("save") & (filters.group | filters.private), group=-1)
+async def save_replied_to_cabinet(client, message: Message):
+    """Copy a replied-to message into the requester's personal cabinet."""
+    if not message.from_user:
+        return
+    async with async_session() as db:
+        known_user = (await db.execute(select(User).where(User.telegram_id == message.from_user.id))).scalar_one_or_none()
+    if ((known_user is not None and not known_user.is_active) or
+            (settings.restrict_users and message.from_user.id not in settings.bootstrap_users and known_user is None)):
+        await reply_to_request(message, "اجازهٔ استفاده از این ربات را نداری.")
+        return
+    source = message.reply_to_message
+    if source is None:
+        await reply_to_request(message, "روی پیام موردنظر ریپلای کن و `/save` را بفرست.")
+        return
+    media_fields = ("video", "audio", "voice", "animation", "video_note", "document", "photo")
+    if any(getattr(source, field, None) for field in media_fields):
+        status = await reply_to_request(message, "⏳ دارم پیام را به کمد خودت اضافه می‌کنم…")
+        file = await _handle_file_impl(client, source, status, saving_user=message.from_user)
+        if file:
+            async with async_session() as db:
+                saved = await db.get(File, file.id)
+                await safe_edit(status, await save_editor_text(saved, db), reply_markup=save_editor_keyboard(saved.id))
+        return
+    content = telegram_text_with_links(source.text or source.caption)
+    if not content or not content.strip():
+        await reply_to_request(message, "این نوع پیام قابل ذخیره نیست.")
+        return
+    status = await reply_to_request(message, "⏳ دارم متن را به کمد خودت اضافه می‌کنم…")
+    try:
+        user = await get_or_create_user(message.from_user.id, message.from_user.username,
+                                        message.from_user.first_name, message.from_user.last_name)
+        target_channel = user.storage_channel_id or settings.telegram_storage_channel_id
+        stored = await forward_to_storage_channel(source, target_channel)
+        caption_meta = parse_file_caption(source.text or source.caption, user_tag_exclusions(user))
+        clean_content = str(caption_meta.get("clean_caption") or content).strip()
+        active_drawer_id = await get_active_drawer_id(message.from_user.id)
+        async with async_session() as db:
+            if active_drawer_id is None:
+                active_drawer_id = (await resolve_incoming_folder(db, user, "text")).id
+            requested_folder = str(caption_meta.get("folder") or "").strip()
+            if requested_folder:
+                requested = await resolve_caption_folder(user.id, requested_folder)
+                if requested:
+                    active_drawer_id = requested.id
+            title = sanitize_filename(str(caption_meta.get("title") or clean_content.splitlines()[0])[:80])
+            file = File(
+                user_id=user.id, folder_id=active_drawer_id,
+                channel_message_id=stored.id, storage_channel_id=target_channel,
+                file_id=f"text:{stored.id}", file_unique_id=f"text:{stored.id}",
+                file_name=title, description=caption_meta.get("description"),
+                file_size=len(clean_content.encode("utf-8")), search_text=clean_content,
+                tags_json=json.dumps(caption_meta.get("tags") or [], ensure_ascii=False),
+                mime_type="text/plain; charset=utf-8", file_type="text",
+            )
+            db.add(file)
+            await db.commit()
+            await db.refresh(file)
+            await safe_edit(status, await save_editor_text(file, db), reply_markup=save_editor_keyboard(file.id))
+    except Exception:
+        logger.exception("Reply save failed chat=%s user=%s", message.chat.id, message.from_user.id)
+        await safe_edit(status, "❌ ذخیره انجام نشد؛ دوباره تلاش کن.")
 
 
 async def _process_upload_queue(user_id: int) -> None:
@@ -4045,11 +4123,12 @@ async def handle_text_note(client, message: Message):
             await db.commit()
             await db.refresh(note)
         detail_back_targets[message.from_user.id] = "files:0"
-        management_message = await reply_to_request(message,
-            f"✅ **رفت توی کمد**\n📝 {escape_markdown(title)}",
+        async with async_session() as db:
+            panel_text = await save_editor_text(note, db)
+        await reply_to_request(message,
+            panel_text,
             reply_markup=post_upload_keyboard(note, message.from_user.id),
         )
-        asyncio.create_task(delete_preview_later(client, management_message.chat.id, management_message.id, 30))
     except Exception as error:
         logger.exception("Telegram text upload failed for user %s: %s", message.from_user.id, error)
         await reply_to_request(message, "❌ متن ذخیره نشد؛ دوباره تلاش کن.")
@@ -4057,10 +4136,110 @@ async def handle_text_note(client, message: Message):
 
 # ============== Callback Query Handlers ==============
 
+@tg_client.on_message((filters.group | filters.private) & filters.text & ~filters.regex(r"^/"), group=-4)
+async def handle_save_editor_input(client, message: Message):
+    if not message.from_user:
+        return
+    key = (message.chat.id, message.from_user.id)
+    pending = pending_save_edits.get(key)
+    if pending is None:
+        return
+    file_id, field, prompt_id, panel_id, expires_at = pending
+    if message.chat.id != message.from_user.id and getattr(message.reply_to_message, "id", None) != prompt_id:
+        return
+    pending_save_edits.pop(key, None)
+    if datetime.now(timezone.utc) >= expires_at:
+        await reply_to_request(message, "⏱ زمان ویرایش تمام شد؛ دوباره دکمه را بزن.")
+        message.stop_propagation()
+        return
+    value = (message.text or "").strip()
+    if field == "tags":
+        tags = [] if value in {"-", "—"} else [tag.lstrip("#").strip() for tag in re.split(r"[,،\s]+", value)]
+        tags = list(dict.fromkeys(tag for tag in tags if tag))[:20]
+        if any(len(tag) > 64 for tag in tags):
+            await reply_to_request(message, "هر تگ باید حداکثر ۶۴ نویسه باشد.")
+            message.stop_propagation()
+            return
+    else:
+        if len(value) > 1024:
+            await reply_to_request(message, "توضیح باید حداکثر ۱۰۲۴ نویسه باشد.")
+            message.stop_propagation()
+            return
+    async with async_session() as db:
+        file = (await db.execute(owned_file(file_id, message.from_user.id))).scalar_one_or_none()
+        if file:
+            if field == "tags":
+                file.tags_json = json.dumps(tags, ensure_ascii=False)
+            else:
+                file.description = None if value in {"-", "—"} else value
+            await db.commit()
+            await db.refresh(file)
+            panel_text = await save_editor_text(file, db)
+        else:
+            panel_text = None
+    if panel_text:
+        with contextlib.suppress(Exception):
+            await client.edit_message_text(message.chat.id, panel_id, panel_text, reply_markup=save_editor_keyboard(file_id))
+        await reply_to_request(message, "✅ تغییر ذخیره شد.")
+    message.stop_propagation()
+
 @tg_client.on_callback_query()
 async def handle_callback(client, callback: CallbackQuery):
     """Handle inline button callbacks."""
     data = callback.data
+    if data.startswith("saveedit:"):
+        parts = data.split(":")
+        action, file_id = parts[1], int(parts[2])
+        async with async_session() as db:
+            file = (await db.execute(owned_file(file_id, callback.from_user.id))).scalar_one_or_none()
+            if not file:
+                await callback.answer("این مورد در کمد شما نیست.", show_alert=True)
+                return
+            owner = await db.get(User, file.user_id)
+            if owner is None or not owner.is_active:
+                await callback.answer("اجازهٔ ویرایش این مورد را نداری.", show_alert=True)
+                return
+            if action in {"folder", "to", "panel", "done"}:
+                pending_save_edits.pop((callback.message.chat.id, callback.from_user.id), None)
+            if action == "folder":
+                page = int(parts[3]) if len(parts) > 3 else 0
+                folders = (await db.execute(select(Folder).where(
+                    Folder.user_id == owner.id, Folder.is_hidden.is_(False)
+                ).order_by(Folder.name, Folder.id))).scalars().all()
+                page = min(max(page, 0), max(0, (len(folders) - 1) // PAGE_SIZE))
+                rows = [[InlineKeyboardButton(f"{'✅ ' if folder.id == file.folder_id else '🗃️ '}{folder.name[:35]}",
+                                             callback_data=f"saveedit:to:{file_id}:{folder.id}")]
+                        for folder in folders[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+                if len(folders) > PAGE_SIZE:
+                    rows.append(pagination_row(f"saveedit:folder:{file_id}", page, len(folders)))
+                rows.append([InlineKeyboardButton("📦 ریشهٔ کمد", callback_data=f"saveedit:to:{file_id}:0")])
+                rows.append([InlineKeyboardButton("↩️ بازگشت", callback_data=f"saveedit:panel:{file_id}")])
+                await safe_edit(callback.message, "🗃️ **کجا ذخیره شود؟**\nکشوی دلخواهت را انتخاب کن.", reply_markup=InlineKeyboardMarkup(rows))
+            elif action == "to":
+                folder_id = int(parts[3])
+                if folder_id:
+                    folder = (await db.execute(owned_folder(folder_id, callback.from_user.id))).scalar_one_or_none()
+                    if not folder:
+                        await callback.answer("کشو پیدا نشد.", show_alert=True)
+                        return
+                file.folder_id = folder_id or None
+                await db.commit()
+                await safe_edit(callback.message, await save_editor_text(file, db), reply_markup=save_editor_keyboard(file_id))
+            elif action in {"tags", "description"}:
+                prompt = await callback.message.reply(
+                    "🏷️ تگ‌ها را با فاصله یا ویرگول بفرست. برای پاک‌کردن `-` بفرست. در گروه، روی همین پیام ریپلای کن."
+                    if action == "tags" else "📝 توضیح را بفرست. برای پاک‌کردن `-` بفرست. در گروه، روی همین پیام ریپلای کن."
+                )
+                pending_save_edits[(callback.message.chat.id, callback.from_user.id)] = (
+                    file_id, action, prompt.id, callback.message.id, datetime.now(timezone.utc) + timedelta(minutes=5)
+                )
+            elif action == "panel":
+                await safe_edit(callback.message, await save_editor_text(file, db), reply_markup=save_editor_keyboard(file_id))
+            elif action == "done":
+                pending_save_edits.pop((callback.message.chat.id, callback.from_user.id), None)
+                await safe_edit(callback.message, await save_editor_text(file, db), reply_markup=None)
+        await callback.answer()
+        return
     if data.startswith("link_retry:"):
         job_id = data.partition(":")[2]
         async with async_session() as db:
@@ -4611,7 +4790,7 @@ async def handle_callback(client, callback: CallbackQuery):
         elif action == "guide":
             pending_group_actions.pop((group_chat_id, callback.from_user.id), None)
             await callback.answer(
-                "/tts روی متن، /stt روی صوت، ارسال مستقیم لینک، و /sendto @username روی فایل.",
+                "/save را روی هر پیام ریپلای کن تا در کمد خودت ذخیره شود. سپس کشو، تگ و توضیح را انتخاب کن. /tts روی متن و /stt روی صوت هم در دسترس‌اند.",
                 show_alert=True,
             )
         elif action == "usage":
