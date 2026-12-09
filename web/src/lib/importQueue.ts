@@ -1,4 +1,4 @@
-export type ImportPlatform = 'youtube' | 'instagram' | 'pinterest';
+export type ImportPlatform = 'youtube' | 'instagram' | 'pinterest' | 'castbox';
 export type ImportQuality = 'auto' | 'audio' | '480' | '720' | '1080';
 export type ImportMetadata = { title?: string | null; author?: string | null };
 
@@ -34,6 +34,7 @@ export function classifyImportUrl(raw: string): ImportPlatform | null {
         if (host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com')) return 'youtube';
         if (host === 'instagram.com' || host.endsWith('.instagram.com')) return 'instagram';
         if (host === 'pin.it' || host === 'pinterest.com' || host.endsWith('.pinterest.com')) return 'pinterest';
+        if (host === 'castbox.fm' || host === 'd.castbox.fm') return 'castbox';
     } catch {
         // The input can be incomplete while the user is typing.
     }
@@ -52,6 +53,7 @@ export function importSourceLabel(job: Pick<ImportStatus, 'source' | 'url' | 'ti
     return platform === 'youtube' ? 'یوتیوب'
         : platform === 'pinterest' ? 'پینترست'
             : platform === 'instagram' ? 'اینستاگرام'
+                : platform === 'castbox' ? 'کست‌باکس'
                 : 'لینک';
 }
 

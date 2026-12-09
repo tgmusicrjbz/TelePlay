@@ -291,6 +291,7 @@ export default function FileBrowser() {
     const uploadAbortRef = useRef<AbortController | null>(null);
     const importUrls = useMemo(() => extractImportUrls(importUrl), [importUrl]);
     const youtubeImportUrls = useMemo(() => importUrls.filter(url => classifyImportUrl(url) === 'youtube'), [importUrls]);
+    const metadataImportUrls = useMemo(() => importUrls.filter(url => ['youtube','castbox'].includes(classifyImportUrl(url)||'')), [importUrls]);
     const importPlatform = useMemo<ImportPlatform | null>(() => {
         if (importUrls.length !== 1) return null;
         try {
@@ -518,12 +519,12 @@ export default function FileBrowser() {
     }, [showImportLink, importPlatform, defaultFolder?.id, importFolderOptions]);
 
     useEffect(() => {
-        if (!showImportLink || !youtubeImportUrls.length) { setImportMetadataLoading(false); return; }
+        if (!showImportLink || !metadataImportUrls.length) { setImportMetadataLoading(false); return; }
         let cancelled = false;
         const controller = new AbortController();
         setImportMetadataLoading(true);
         const timer = window.setTimeout(() => {
-            void api.post<{items:Array<{url:string;title?:string|null;author?:string|null}>}>('/files/import-link/metadata', {urls: youtubeImportUrls}, {signal: controller.signal})
+            void api.post<{items:Array<{url:string;title?:string|null;author?:string|null}>}>('/files/import-link/metadata', {urls: metadataImportUrls.slice(0,20)}, {signal: controller.signal})
                 .then(({data}) => {
                     if (cancelled) return;
                     setImportMetadata(current => ({...current, ...Object.fromEntries(data.items.map(item => [item.url, {title:item.title, author:item.author}]))}));
@@ -532,7 +533,7 @@ export default function FileBrowser() {
                 .finally(() => { if (!cancelled) setImportMetadataLoading(false); });
         }, 400);
         return () => { cancelled = true; controller.abort(); window.clearTimeout(timer); };
-    }, [showImportLink, youtubeImportUrls]);
+    }, [showImportLink, metadataImportUrls]);
 
     useEffect(() => {
         const refreshMode = () => setRootFilesMode(localStorage.getItem('komod-root-files-mode') || 'folder');
@@ -1131,7 +1132,7 @@ export default function FileBrowser() {
         event.preventDefault();
         if (!importUrls.length) return;
         if (importUrls.length>100) { addToast('هر بار حداکثر ۱۰۰ لینک را وارد کن.','error'); return; }
-        if (importUrls.some(url => !classifyImportUrl(url))) { addToast('یکی از لینک‌ها معتبر نیست؛ فقط یوتیوب، اینستاگرام و پینترست پذیرفته می‌شود.', 'error'); return; }
+        if (importUrls.some(url => !classifyImportUrl(url))) { addToast('یکی از لینک‌ها معتبر نیست؛ فقط یوتیوب، اینستاگرام، پینترست و Castbox پذیرفته می‌شود.', 'error'); return; }
         const queuedUrls=[...importUrls];
         const queuedQualities={...importQualities};
         const queuedMetadata={...importMetadata};
@@ -1142,13 +1143,13 @@ export default function FileBrowser() {
         try {
             let lastMessage='';
             const jobs:string[]=[];
-            const batchId=queuedUrls.length>1 ? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('') : undefined;
+            const batchId=Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('');
             const rejected:Array<{url:string;title:string;message:string}>=[];
             for (let index=0; index<queuedUrls.length; index++) {
                 const url=queuedUrls[index], platform=classifyImportUrl(url);
                 const metadata=queuedMetadata[url];
                 try {
-                    const result = await importLinkMutation.mutateAsync({ url, folder_id: importFolder === 'new' ? currentFolderId : importFolder, new_folder_name: importFolder === 'new' && index===0 ? importFolderName.trim() : undefined, quality: platform === 'instagram' || platform === 'pinterest' ? 'auto' : (queuedQualities[url]||importQuality), save_to_library:importDeliveryMode!=='telegram', send_to_telegram:importDeliveryMode!=='library', destination_ids:importDestinationIds, title:metadata?.title||undefined, author:metadata?.author||undefined, batch_id:batchId });
+                    const result = await importLinkMutation.mutateAsync({ url, folder_id: importFolder === 'new' ? currentFolderId : importFolder, new_folder_name: importFolder === 'new' && index===0 ? importFolderName.trim() : undefined, quality: platform === 'instagram' || platform === 'pinterest' || platform === 'castbox' ? 'auto' : (queuedQualities[url]||importQuality), save_to_library:importDeliveryMode!=='telegram', send_to_telegram:importDeliveryMode!=='library', destination_ids:importDestinationIds, title:metadata?.title||undefined, author:metadata?.author||undefined, batch_id:batchId });
                     lastMessage=result.message;
                     jobs.push(result.job_id);
                     setImportJobs(previous => mergeImportStatuses(previous, [{id:result.job_id,source:'link',url,title:result.title||metadata?.title||undefined,author:metadata?.author||undefined,state:'queued',message:'در صف پردازش',saved:0}]));
@@ -1157,10 +1158,8 @@ export default function FileBrowser() {
                     rejected.push({url,title:metadata?.title||url,message:error?.response?.data?.detail||'ثبت لینک انجام نشد.'});
                 }
             }
-            if(batchId) {
-                try { await api.post('/files/import-link/batch/finalize',{batch_id:batchId,job_ids:jobs,rejected}); }
-                catch { addToast('ثبت گزارش دسته‌ای انجام نشد؛ وضعیت هر لینک در انتقال‌ها ثبت شده است.','error'); }
-            }
+            try { await api.post('/files/import-link/batch/finalize',{batch_id:batchId,job_ids:jobs,rejected}); }
+            catch { addToast('ثبت گزارش افزودن لینک انجام نشد؛ وضعیت هر لینک در انتقال‌ها ثبت شده است.','error'); }
             setImportFolderName('');setImportQualities({});
             addToast(queuedUrls.length>1 ? `${jobs.length.toLocaleString('fa-IR')} لینک به صف اضافه شد${rejected.length ? `؛ ${rejected.length.toLocaleString('fa-IR')} مورد ثبت نشد` : ''}.` : (rejected[0]?.message||lastMessage));
             jobs.forEach(jobId => { void (async () => {
@@ -2143,7 +2142,7 @@ export default function FileBrowser() {
                 </>}
                 <div className="mt-5 grid grid-cols-2 gap-2"><button disabled={!driveConnection?.connected||!driveConnection.can_upload||driveUploadSubmitting} onClick={()=>void submitDriveUpload()} className="btn-primary min-h-11 disabled:opacity-40">{driveUploadSubmitting?'در حال ثبت…':'شروع ارسال'}</button><button onClick={()=>setShowDriveUpload(false)} className="btn-secondary min-h-11">لغو</button></div>
             </section></div>}
-            {showImportLink && <div className="fixed inset-0 z-[170] flex items-end justify-center overflow-hidden bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={event => event.stopPropagation()}><form className="max-h-[92dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:p-5" onClick={event => event.stopPropagation()} onSubmit={submitImportLink}><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><Link2 className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ذخیره از لینک</h2><p className="text-xs text-dark-400">لینک یوتیوب، اینستاگرام یا یک پین عمومی را بفرست.</p></div><button type="button" className="btn-icon" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}><X className="h-5 w-5"/></button></div><div className="mt-4"><textarea dir="auto" autoFocus rows={3} className="input w-full resize-none text-right" value={importUrl} onChange={event => setImportUrl(event.target.value)} placeholder="لینک‌هات رو اینجا وارد کن"/></div>{importUrl.trim() && <p className={`mt-2 text-xs ${importPlatform || importUrls.length > 1 ? 'text-emerald-300' : 'text-red-300'}`}>{importUrls.length > 1 ? `✓ ${importUrls.length.toLocaleString('fa-IR')} لینک برای افزودن دسته‌ای` : importPlatform === 'youtube' ? '✓ لینک یوتیوب شناسایی شد' : importPlatform === 'instagram' ? '✓ لینک اینستاگرام شناسایی شد' : importPlatform === 'pinterest' ? '✓ پین پینترست شناسایی شد' : 'لینک معتبر یوتیوب، اینستاگرام یا پینترست نیست'}</p>}<CustomSelect className="mt-3" placement="top" label="کشوی مقصد" value={importFolder === 'new' ? 'new' : String(importFolder ?? 'root')} onChange={value => setImportFolder(value === 'new' ? 'new' : value === 'root' ? null : Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...(currentFolderId !== null?[{value:String(currentFolderId),label:'📍 کشوی فعلی'}]:[]),...importFolderOptions.filter(option => option.value !== String(currentFolderId)),{value:'new',label:'➕ ساخت کشوی تازه…'}]}/>{importFolder === 'new' && <input className="input mt-3 w-full" value={importFolderName} onChange={event => setImportFolderName(event.target.value)} placeholder="نام کشوی تازه"/>}{(importPlatform === 'youtube' || importUrls.length > 1) && <CustomSelect className="mt-3" placement="top" label="خروجی" value={importQuality} onChange={setImportQuality} options={[{value:'audio',label:'🎧 صدا'},{value:'480',label:'🎬 480p'},{value:'720',label:'🎬 720p'},{value:'1080',label:'🎬 1080p'}]}/>}{importUrls.filter(url=>classifyImportUrl(url)==='youtube').length>1&&<YouTubeQualityPicker links={youtubeImportUrls} metadata={importMetadata} loading={importMetadataLoading} defaultQuality={importQuality} values={importQualities} onChange={(url,value)=>setImportQualities(current=>({...current,[url]:value}))}/>}<CustomSelect className="mt-3" placement="top" label="بعد از آماده‌شدن" value={importDeliveryMode} onChange={setImportDeliveryMode} options={[{value:'library',label:'فقط ذخیره در کمد'},{value:'both',label:'ذخیره در کمد و ارسال در تلگرام'},{value:'telegram',label:'فقط ارسال در تلگرام'}]}/>{importDeliveryMode!=='library'&&<DeliveryTargetPicker value={importDestinationIds} onChange={setImportDestinationIds}/>}<div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}>لغو</button><button disabled={!importUrl.trim() || (!importPlatform && importUrls.length < 2) || importLinkMutation.isPending || (importFolder === 'new' && !importFolderName.trim())} className="btn-primary flex-1 disabled:opacity-50">{importLinkMutation.isPending ? 'در حال ثبت…' : 'افزودن به صف'}</button></div></form></div>}
+            {showImportLink && <div className="fixed inset-0 z-[170] flex items-end justify-center overflow-hidden bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={event => event.stopPropagation()}><form className="max-h-[92dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:p-5" onClick={event => event.stopPropagation()} onSubmit={submitImportLink}><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><Link2 className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ذخیره از لینک</h2><p className="text-xs text-dark-400">لینک یوتیوب، اینستاگرام، پینترست یا قسمت یا فهرست کانال Castbox را بفرست.</p></div><button type="button" className="btn-icon" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}><X className="h-5 w-5"/></button></div><div className="mt-4"><textarea dir="auto" autoFocus rows={3} className="input w-full resize-none text-right" value={importUrl} onChange={event => setImportUrl(event.target.value)} placeholder="لینک‌هات رو اینجا وارد کن"/></div>{importUrl.trim() && <p className={`mt-2 text-xs ${importPlatform || importUrls.length > 1 ? 'text-emerald-300' : 'text-red-300'}`}>{importUrls.length > 1 ? `✓ ${importUrls.length.toLocaleString('fa-IR')} لینک برای افزودن دسته‌ای` : importPlatform === 'youtube' ? '✓ لینک یوتیوب شناسایی شد' : importPlatform === 'instagram' ? '✓ لینک اینستاگرام شناسایی شد' : importPlatform === 'pinterest' ? '✓ پین پینترست شناسایی شد' : importPlatform === 'castbox' ? '✓ لینک Castbox شناسایی شد' : 'لینک معتبر یوتیوب، اینستاگرام، پینترست یا Castbox نیست'}</p>}<CustomSelect className="mt-3" placement="top" label="کشوی مقصد" value={importFolder === 'new' ? 'new' : String(importFolder ?? 'root')} onChange={value => setImportFolder(value === 'new' ? 'new' : value === 'root' ? null : Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...(currentFolderId !== null?[{value:String(currentFolderId),label:'📍 کشوی فعلی'}]:[]),...importFolderOptions.filter(option => option.value !== String(currentFolderId)),{value:'new',label:'➕ ساخت کشوی تازه…'}]}/>{importFolder === 'new' && <input className="input mt-3 w-full" value={importFolderName} onChange={event => setImportFolderName(event.target.value)} placeholder="نام کشوی تازه"/>}{(importPlatform === 'youtube' || importUrls.length > 1) && <CustomSelect className="mt-3" placement="top" label="خروجی" value={importQuality} onChange={setImportQuality} options={[{value:'audio',label:'🎧 صدا'},{value:'480',label:'🎬 480p'},{value:'720',label:'🎬 720p'},{value:'1080',label:'🎬 1080p'}]}/>}{importUrls.filter(url=>classifyImportUrl(url)==='youtube').length>1&&<YouTubeQualityPicker links={youtubeImportUrls} metadata={importMetadata} loading={importMetadataLoading} defaultQuality={importQuality} values={importQualities} onChange={(url,value)=>setImportQualities(current=>({...current,[url]:value}))}/>}<CustomSelect className="mt-3" placement="top" label="بعد از آماده‌شدن" value={importDeliveryMode} onChange={setImportDeliveryMode} options={[{value:'library',label:'فقط ذخیره در کمد'},{value:'both',label:'ذخیره در کمد و ارسال در تلگرام'},{value:'telegram',label:'فقط ارسال در تلگرام'}]}/>{importDeliveryMode!=='library'&&<DeliveryTargetPicker value={importDestinationIds} onChange={setImportDestinationIds}/>}<div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}>لغو</button><button disabled={!importUrl.trim() || (!importPlatform && importUrls.length < 2) || importLinkMutation.isPending || (importFolder === 'new' && !importFolderName.trim())} className="btn-primary flex-1 disabled:opacity-50">{importLinkMutation.isPending ? 'در حال ثبت…' : 'افزودن به صف'}</button></div></form></div>}
             {showImportDrive && <div className="fixed inset-0 z-[170] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowImportDrive(false)}>
                 <form className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-5" onClick={event=>event.stopPropagation()} onSubmit={submitDriveImport}>
                     <div className="flex items-center gap-3">

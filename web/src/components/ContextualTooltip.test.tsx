@@ -22,4 +22,13 @@ describe('ContextualTooltip', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(filter).not.toHaveAttribute('title');
     });
+
+    it('places the quick access hint above its button', () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('matchMedia', () => ({ matches: true }));
+        render(<><ContextualTooltip/><button title="دسترسی سریع" data-contextual-tooltip data-tooltip-placement="top"><svg/></button></>);
+        fireEvent.pointerOver(screen.getByRole('button', { name: 'دسترسی سریع' }), { pointerType: 'mouse' });
+        act(() => vi.advanceTimersByTime(400));
+        expect(screen.getByRole('tooltip')).toHaveClass('-translate-y-full');
+    });
 });

@@ -52,6 +52,8 @@ def classify_import_url(url: str) -> str | None:
             return "instagram"
         if host == "pin.it" or host == "pinterest.com" or host.endswith(".pinterest.com"):
             return "pinterest"
+        if host in {"castbox.fm", "www.castbox.fm", "d.castbox.fm"}:
+            return "castbox"
     except ValueError:
         pass
     return None
@@ -478,6 +480,7 @@ class ImportJob:
     notify: bool = True
     notification_chat_id: int | None = None
     request_message_id: int | None = None
+    requester_telegram_id: int | None = None
     visible_to_user: bool = True
     default_folder: bool = False
     save_to_library: bool = True
@@ -535,6 +538,9 @@ def _oembed_metadata(url: str) -> tuple[str, str | None]:
 
 def resolve_link_metadata(url: str) -> tuple[str, str | None]:
     """Resolve public display metadata without downloading the media."""
+    if classify_import_url(url) == "castbox":
+        from .castbox import metadata
+        return metadata(url)
     return _oembed_metadata(url)
 
 
@@ -645,6 +651,7 @@ class LinkImportService:
                 quality=str(payload.get("quality") or "480"), notify=bool(payload.get("notify", True)),
                 notification_chat_id=payload.get("notification_chat_id"),
                 request_message_id=payload.get("request_message_id"),
+                requester_telegram_id=payload.get("requester_telegram_id"),
                 visible_to_user=bool(payload.get("visible_to_user", True)),
                 default_folder=bool(payload.get("default_folder", False)),
                 save_to_library=bool(payload.get("save_to_library", True)),
@@ -680,7 +687,7 @@ class LinkImportService:
             await self.start()
         position = 1 + sum(1 for status in self.statuses.values() if status.get("state") not in {"done", "error", "cancelled"})
         job.id = job.id or uuid.uuid4().hex
-        self.statuses[job.id] = {"id": job.id, "user_id": job.user_id, "url": job.url, "title": (job.title or "")[:300], "author": (job.author or "")[:180], "batch_id": job.batch_id, "quality": job.quality, "folder_id": job.folder_id, "state": "queued", "message": "در صف", "saved": 0, "progress": 0, "retry_count": job.retry_count, "visible_to_user": job.visible_to_user, "created_at": datetime.utcnow().isoformat()}
+        self.statuses[job.id] = {"id": job.id, "user_id": job.user_id, "url": job.url, "title": (job.title or "")[:300], "author": (job.author or "")[:180], "batch_id": job.batch_id, "quality": job.quality, "folder_id": job.folder_id, "request_message_id": job.request_message_id, "state": "queued", "message": "در صف", "saved": 0, "progress": 0, "retry_count": job.retry_count, "visible_to_user": job.visible_to_user, "created_at": datetime.utcnow().isoformat()}
         self.controls[job.id] = {"paused": False, "cancelled": False}
         await create_job(
             job_id=job.id, user_id=job.user_id, kind="link", title=(job.title or job.url)[:300],
@@ -689,6 +696,7 @@ class LinkImportService:
                      "quality": job.quality, "notify": job.notify, "default_folder": job.default_folder,
                      "notification_chat_id": job.notification_chat_id,
                      "request_message_id": job.request_message_id,
+                     "requester_telegram_id": job.requester_telegram_id,
                      "visible_to_user": job.visible_to_user,
                      "save_to_library": job.save_to_library, "send_to_telegram": job.send_to_telegram,
                      "destination_ids": job.destination_ids,
@@ -734,11 +742,13 @@ class LinkImportService:
             except (TypeError, ValueError):
                 expired.append(job_id)
         for job_id in expired:
-            batch_id = self.statuses[job_id].get("batch_id")
+            item = self.statuses[job_id]
+            batch_id = item.get("batch_id")
+            retry_from_bot = item.get("state") == "error" and item.get("request_message_id") and classify_import_url(str(item.get("url") or "")) in {"youtube", "instagram"}
             self.statuses.pop(job_id, None)
             self.controls.pop(job_id, None)
             self.durable_job_ids.discard(job_id)
-            if not batch_id:
+            if not batch_id and not retry_from_bot:
                 try:
                     asyncio.get_running_loop().create_task(delete_job(job_id, user_id))
                 except RuntimeError:
@@ -785,14 +795,16 @@ class LinkImportService:
     def clear_finished(self, user_id: int) -> int:
         removable = [
             job_id for job_id, status in self.statuses.items()
-            if status.get("user_id") == user_id and status.get("state") in {"done", "error", "cancelled"}
+            if status.get("user_id") == user_id and status.get("visible_to_user", True) and status.get("state") in {"done", "error", "cancelled"}
         ]
         for job_id in removable:
-            batch_id = self.statuses[job_id].get("batch_id")
+            item = self.statuses[job_id]
+            batch_id = item.get("batch_id")
+            retry_from_bot = item.get("state") == "error" and item.get("request_message_id") and classify_import_url(str(item.get("url") or "")) in {"youtube", "instagram"}
             self.statuses.pop(job_id, None)
             self.controls.pop(job_id, None)
             self.durable_job_ids.discard(job_id)
-            if not batch_id:
+            if not batch_id and not retry_from_bot:
                 try:
                     asyncio.get_running_loop().create_task(delete_job(job_id, user_id))
                 except RuntimeError:
@@ -818,9 +830,13 @@ class LinkImportService:
                     worker=worker_index,
                 )
                 await self._persist_status(job.id)
-                playlist_title, playlist_entries = await asyncio.wait_for(
-                    asyncio.to_thread(_youtube_playlist_entries, job.url), timeout=60,
-                )
+                if classify_import_url(job.url) == "castbox":
+                    from .castbox import collection
+                    playlist_title, playlist_entries = await asyncio.wait_for(asyncio.to_thread(collection, job.url), timeout=60)
+                else:
+                    playlist_title, playlist_entries = await asyncio.wait_for(
+                        asyncio.to_thread(_youtube_playlist_entries, job.url), timeout=60,
+                    )
                 if playlist_title:
                     self.statuses[job.id].update(title=playlist_title[:300])
                     await self._persist_status(job.id)
@@ -837,6 +853,9 @@ class LinkImportService:
                         downloaded = await asyncio.wait_for(
                             asyncio.to_thread(_download_pinterest, source["url"]), timeout=240,
                         )
+                    elif classify_import_url(source["url"]) == "castbox":
+                        from .castbox import download
+                        downloaded = await asyncio.wait_for(asyncio.to_thread(download, source["url"], source), timeout=240)
                     else:
                         download_timeout = max(180, int(settings.youtube_helper_timeout_seconds) + 90)
                         downloaded = await asyncio.wait_for(
@@ -848,7 +867,7 @@ class LinkImportService:
                         item["source_url"] = item.get("source_url") or source["url"]
                         item["collection_title"] = playlist_title
                         item["sequence"] = source_index if playlist_entries else item_index
-                        if source.get("title") and item.get("title") in {"youtube", "instagram", ""}:
+                        if source.get("title") and item.get("title") in {"youtube", "instagram", "castbox", ""}:
                             item["title"] = source["title"]
                     items.extend(downloaded)
                 if not await self._checkpoint(job):
@@ -871,7 +890,10 @@ class LinkImportService:
                     count = str(len(saved)).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
                     destination = "در تلگرام فرستاده و در کمد ذخیره شد" if job.send_to_telegram and job.save_to_library else "در تلگرام فرستاده شد" if job.send_to_telegram else "به کمد اضافه شد"
                     context = "group" if (job.notification_chat_id or 0) < 0 else "private"
-                    await self._notify(job, await bot_message(f"link_finished_{context}", count=count, destination=destination))
+                    try:
+                        await self._notify(job, await bot_message(f"link_finished_{context}", count=count, destination=destination))
+                    except Exception:
+                        logger.warning("Could not send link completion notice for %s", job.id, exc_info=True)
                 self.statuses[job.id].update(state="done", message="آماده شد", saved=len(saved), saved_items=[{"title": file.file_name, "url": getattr(file, "_import_source_url", job.url)} for file in saved], progress=100, finished_at=datetime.utcnow().isoformat())
                 await self._persist_status(job.id)
                 if job.batch_id:
@@ -905,9 +927,12 @@ class LinkImportService:
                         await self.queue.put(job)
                     continue
                 logger.exception("Link import failed for %s", job.url)
-                if job.notify:
+                if job.notify or (job.request_message_id and classify_import_url(job.url) in {"youtube", "instagram"}):
                     context = "group" if (job.notification_chat_id or 0) < 0 else "private"
-                    await self._notify(job, await bot_message(f"link_failed_{context}", error=friendly_error))
+                    try:
+                        await self._notify(job, await bot_message(f"link_failed_{context}", error=friendly_error), retry_job_id=job.id if job.request_message_id and classify_import_url(job.url) in {"youtube", "instagram"} else None)
+                    except Exception:
+                        logger.warning("Could not send link failure notice for %s", job.id, exc_info=True)
                 if job.instagram_event_id:
                     from .instagram_inbox import mark_instagram_delivery_failed
                     await mark_instagram_delivery_failed(job.instagram_event_id, friendly_error)
@@ -920,6 +945,13 @@ class LinkImportService:
                     from .link_batch_reports import finish_batch_if_ready
                     await finish_batch_if_ready(job.batch_id)
             finally:
+                if job.batch_id and self.statuses.get(job.id, {}).get("state") in {"done", "error", "cancelled"}:
+                    try:
+                        await self._persist_status(job.id)
+                        from .link_batch_reports import finish_batch_if_ready
+                        await finish_batch_if_ready(job.batch_id)
+                    except Exception:
+                        logger.warning("Could not finalize link report %s", job.batch_id, exc_info=True)
                 for directory in temporary_directories:
                     shutil.rmtree(directory, ignore_errors=True)
                 self.active_job_ids.discard(job.id)
@@ -1218,7 +1250,7 @@ class LinkImportService:
             folder_id = job.folder_id if job.save_to_library else None
             if job.save_to_library and folder_id is None and job.default_folder:
                 platform = classify_import_url(job.url)
-                default_name = {"youtube": "Youtube", "instagram": "Instagram", "pinterest": "Pinterest"}.get(platform, "Links")
+                default_name = {"youtube": "Youtube", "instagram": "Instagram", "pinterest": "Pinterest", "castbox": "Castbox"}.get(platform, "Links")
                 folder = (await db.execute(select(Folder).where(Folder.user_id == user.id, Folder.parent_id.is_(None), Folder.name == default_name))).scalar_one_or_none()
                 if folder is None:
                     folder = Folder(user_id=user.id, name=default_name, parent_id=None)
@@ -1259,7 +1291,7 @@ class LinkImportService:
                     caption_template,
                     title=item.get("title"), author=item.get("author"),
                     url=item.get("source_url") or job.url,
-                    platform={"youtube": "یوتیوب", "instagram": "اینستاگرام", "pinterest": "پینترست"}.get(source_platform, "وب"),
+                    platform={"youtube": "یوتیوب", "instagram": "اینستاگرام", "pinterest": "پینترست", "castbox": "کست‌باکس"}.get(source_platform, "وب"),
                     media_type={"video": "ویدیو", "audio": "صدا", "image": "عکس"}.get(item["type"], "فایل"),
                     quality="صدا" if job.quality == "audio" else f"{job.quality}p" if str(job.quality).isdigit() else job.quality,
                 )
@@ -1342,7 +1374,7 @@ class LinkImportService:
             except Exception:
                 logger.warning("Could not remove temporary link import message %s", file.channel_message_id, exc_info=True)
 
-    async def _notify(self, job: ImportJob, text: str) -> None:
+    async def _notify(self, job: ImportJob, text: str, retry_job_id: str | None = None) -> None:
         if telegram.tg_client is None:
             return
         target_chat_id = job.notification_chat_id or job.telegram_id
@@ -1352,19 +1384,27 @@ class LinkImportService:
             url = f"{settings.web_base_url.rstrip('/')}/auth?token={token}"
             if url.startswith("https://"):
                 keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🗄️ باز کردن کمد", web_app=WebAppInfo(url=url))]])
-        message = await telegram.tg_client.send_message(
-            target_chat_id,
-            text,
-            reply_markup=keyboard,
-            reply_to_message_id=job.request_message_id,
-        )
+        if retry_job_id:
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔄 تلاش مجدد", callback_data=f"link_retry:{retry_job_id}")]])
+        try:
+            message = await telegram.tg_client.send_message(
+                target_chat_id,
+                text,
+                reply_markup=keyboard,
+                reply_to_message_id=job.request_message_id,
+            )
+        except Exception:
+            if not job.request_message_id:
+                raise
+            message = await telegram.tg_client.send_message(target_chat_id, text, reply_markup=keyboard)
         async def remove_later() -> None:
             await asyncio.sleep(45)
             try:
                 await telegram.tg_client.delete_messages(target_chat_id, message.id)
             except Exception:
                 pass
-        asyncio.create_task(remove_later())
+        if not retry_job_id:
+            asyncio.create_task(remove_later())
 
 
 link_importer = LinkImportService()

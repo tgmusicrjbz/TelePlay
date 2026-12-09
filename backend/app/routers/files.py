@@ -646,7 +646,7 @@ async def import_link_metadata(payload: LinkMetadataRequest, _: User = Depends(g
 
     async def resolve(raw_url: str) -> dict[str, str | None]:
         url = raw_url.strip()
-        if classify_import_url(url) != "youtube":
+        if classify_import_url(url) not in {"youtube", "castbox"}:
             return {"url": url, "title": None, "author": None}
         try:
             async with semaphore:
@@ -656,7 +656,7 @@ async def import_link_metadata(payload: LinkMetadataRequest, _: User = Depends(g
         clean_title = re.sub(r"\s+", " ", title).strip()
         return {
             "url": url,
-            "title": clean_title[:300] if clean_title and clean_title != "youtube" else None,
+            "title": clean_title[:300] if clean_title and clean_title.casefold() not in {"youtube", "castbox"} else None,
             "author": author[:180] if author else None,
         }
     return {"items": await asyncio.gather(*(resolve(url) for url in dict.fromkeys(payload.urls)))}
@@ -673,7 +673,7 @@ async def import_link(
     host = (urlparse(source_url).hostname or "").lower()
     platform = classify_import_url(source_url)
     if platform is None:
-        raise HTTPException(status_code=400, detail="فعلاً لینک یوتیوب، اینستاگرام و پینترست پشتیبانی می‌شود.")
+        raise HTTPException(status_code=400, detail="فعلاً لینک یوتیوب، اینستاگرام، پینترست و Castbox پشتیبانی می‌شود.")
     if platform == "pinterest" and host != "pin.it" and not re.search(r"/pin/[^/?#]+", urlparse(source_url).path, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="فعلاً فقط لینک یک پین پشتیبانی می‌شود؛ لینک برد یا مجموعه را نمی‌توان افزود.")
     if not link_importer.available:
@@ -701,13 +701,20 @@ async def import_link(
         await db.commit()
     if not scoped_new_folder:
         require_scoped_folder(request, folder_id)
-    quality = "auto" if platform in {"instagram", "pinterest"} else (payload.quality or "480")
+    quality = "auto" if platform in {"instagram", "pinterest", "castbox"} else (payload.quality or "480")
+    title = (payload.title or "").strip() or None
+    author = (payload.author or "").strip() or None
+    if platform == "castbox" and not title:
+        try:
+            title, author = await asyncio.wait_for(asyncio.to_thread(resolve_link_metadata, source_url), timeout=12)
+        except Exception:
+            logger.debug("Castbox title lookup failed for %s", source_url, exc_info=True)
     job = ImportJob(
         url=source_url, user_id=current_user.id, telegram_id=current_user.telegram_id,
         folder_id=folder_id, quality=quality, notify=not bool(payload.batch_id), batch_id=payload.batch_id,
         save_to_library=payload.save_to_library, send_to_telegram=payload.send_to_telegram,
         destination_ids=payload.destination_ids,
-        title=(payload.title or "").strip() or None, author=(payload.author or "").strip() or None,
+        title=title, author=author,
     )
     position = await link_importer.enqueue(job)
     return {"message": "لینک رفت توی صف؛ وضعیتش همین‌جا هم به‌روز می‌شه.", "queue_position": position, "job_id": job.id, "title": job.title}

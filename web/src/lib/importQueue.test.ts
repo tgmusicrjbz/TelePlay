@@ -15,6 +15,8 @@ describe('import queue', () => {
         expect(classifyImportUrl('https://youtube.com/watch?v=1')).toBe('youtube');
         expect(classifyImportUrl('https://www.instagram.com/reel/1')).toBe('instagram');
         expect(classifyImportUrl('https://pin.it/example')).toBe('pinterest');
+        expect(classifyImportUrl('https://castbox.fm/channel/Example-id123')).toBe('castbox');
+        expect(classifyImportUrl('https://d.castbox.fm/dynamic-link/redirect?link=example')).toBe('castbox');
         expect(classifyImportUrl('javascript:alert(1)')).toBeNull();
     });
 
@@ -29,6 +31,7 @@ describe('import queue', () => {
         expect(compactImportTitle('  یک   عنوان   مرتب  ')).toBe('یک عنوان مرتب');
         expect(compactImportTitle('abcdefgh', 6)).toBe('abcde…');
         expect(importSourceLabel(job({ url: 'https://pin.it/example' }))).toBe('پینترست');
+        expect(importSourceLabel(job({ url: 'https://castbox.fm/ep/123' }))).toBe('کست‌باکس');
     });
 
     it('merges server updates without losing existing metadata', () => {

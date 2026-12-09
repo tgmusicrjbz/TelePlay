@@ -12,6 +12,7 @@ import logging
 import random
 import json
 import time
+import uuid
 from urllib.parse import quote
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -26,13 +27,13 @@ from .telegram import tg_client, forward_to_storage_channel, delete_from_storage
 from . import telegram
 from .routers.folders import ensure_default_folder, resolve_incoming_folder
 from .database import async_session
-from .models import User, File, Folder, LoginCode, Playlist, PlaylistItem, BotUserState, TelegramDestination, TelegramGroupSettings, GroupCabinet, GroupCabinetItem, GroupCabinetMember, AppSetting
+from .models import User, File, Folder, LoginCode, Playlist, PlaylistItem, BotUserState, TelegramDestination, TelegramGroupSettings, GroupCabinet, GroupCabinetItem, GroupCabinetMember, AppSetting, ProcessingJob
 from .config import get_settings
 from .auth import create_recipient_delivery_token, create_short_link_token, create_telegram_login_token, verify_recipient_delivery_token
 from .services import escape_like, select_best_thumbnail, telegram_text_with_links, unreferenced_audio_variant_messages, unreferenced_storage_messages
 from .storage_sync import purge_deleted_storage_messages
 from .caption_metadata import extract_tags_from_caption, parse_file_caption
-from .downloader import ImportJob, link_importer
+from .downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .stt import STTJob, consume_stt_quota, stt_queue
 from .drive_exporter import drive_exporter
@@ -74,6 +75,7 @@ pending_private_stt_prompts: dict[int, tuple[int, str, datetime]] = {}
 pending_group_actions: dict[tuple[int, int], tuple[str, datetime] | tuple[str, datetime, int]] = {}
 pending_private_deliveries: dict[int, tuple[str, int, str, str, str, datetime]] = {}
 pending_link_quality: dict[str, dict] = {}
+claimed_link_retries: set[str] = set()
 claimed_stt_messages: set[tuple[int, int]] = set()
 loaded_ui_state_users: set[int] = set()
 group_manager_cache: dict[tuple[int, int], tuple[bool, float]] = {}
@@ -109,6 +111,16 @@ def youtube_quality_keyboard(token: str) -> InlineKeyboardMarkup:
         for label, quality in YOUTUBE_QUALITY_OPTIONS
     ]
     return InlineKeyboardMarkup([buttons[:2], buttons[2:4], buttons[4:]])
+
+
+async def castbox_bot_metadata(url: str) -> tuple[str | None, str | None]:
+    if classify_import_url(url) != "castbox":
+        return None, None
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(resolve_link_metadata, url), timeout=12)
+    except Exception:
+        logger.debug("Castbox title lookup failed for %s", url, exc_info=True)
+        return None, None
 
 
 async def read_direct_tts_document(client, message: Message) -> str:
@@ -2795,9 +2807,9 @@ async def handle_pending_group_action(client, message: Message):
             logger.exception("Pending group STT failed chat=%s user=%s: %s", message.chat.id, message.from_user.id, error)
             await reply_to_request(message, "❌ ثبت تبدیل صوت به متن انجام نشد؛ دوباره تلاش کن.")
     elif action == "link":
-        if not re.search(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it)/", message.text or "", re.IGNORECASE):
+        if not re.search(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it|castbox\.fm|d\.castbox\.fm)/", message.text or "", re.IGNORECASE):
             pending_group_actions[key] = (action, expires_at, prompt_message_id) if prompt_message_id else (action, expires_at)
-            await reply_to_request(message, "یک لینک یوتیوب، اینستاگرام یا پین پینترست بفرست.")
+            await reply_to_request(message, "یک لینک یوتیوب، اینستاگرام، پین پینترست یا Castbox بفرست.")
             return
         if prompt_message_id:
             with contextlib.suppress(Exception):
@@ -3849,11 +3861,11 @@ async def connect_current_chat(client, message: Message):
     )
 
 
-@tg_client.on_message(filters.regex(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it)/"), group=-1)
+@tg_client.on_message(filters.regex(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it|castbox\.fm|d\.castbox\.fm)/"), group=-1)
 async def handle_import_link(client, message: Message):
     """Queue supported social links without blocking the bot conversation."""
     matches = re.findall(
-        r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it)/(?:(?!https?://|\s).)+",
+        r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it|castbox\.fm|d\.castbox\.fm)/(?:(?!https?://|\s).)+",
         message.text or "",
         re.IGNORECASE,
     )
@@ -3936,21 +3948,36 @@ async def handle_import_link(client, message: Message):
             await load_user_ui_state(message.from_user.id)
         is_group_import = destination_id is not None
         delivery_mode = "telegram" if is_group_import else link_delivery_modes.get(message.from_user.id, "both")
+        batch_id = None if is_group_import else uuid.uuid4().hex
+        job_ids: list[str] = []
+        detected_titles: list[str] = []
         for raw_url in matches:
             url = raw_url.rstrip(".,;!?)]}>'\"")
-            positions.append(await link_importer.enqueue(ImportJob(
+            title, author = await castbox_bot_metadata(url)
+            job = ImportJob(
                 url=url, user_id=user.id, telegram_id=user.telegram_id, folder_id=None,
-                notify=notify_enabled, notification_chat_id=message.chat.id if is_group_import else None,
-                request_message_id=message.id,
+                notify=notify_enabled and is_group_import, notification_chat_id=message.chat.id if is_group_import else None,
+                request_message_id=message.id, requester_telegram_id=message.from_user.id,
                 visible_to_user=not is_group_import,
                 default_folder=not is_group_import,
                 save_to_library=delivery_mode != "telegram",
                 send_to_telegram=delivery_mode != "library",
                 destination_ids=[destination_id] if destination_id is not None else [],
-            )))
+                title=title, author=author, batch_id=batch_id,
+            )
+            positions.append(await link_importer.enqueue(job))
+            job_ids.append(job.id)
+            if title:
+                detected_titles.append(title)
+        if batch_id:
+            from .link_batch_reports import create_batch_report
+            await create_batch_report(batch_id, user.id, user.telegram_id, job_ids, [])
         first_position = min(positions) if positions else 1
         queue_note = f" · شروع از نوبت {to_persian_digits(str(first_position))}" if first_position > 1 else ""
-        await safe_edit(status_message, await bot_message("link_queued", count=count, queue_note=queue_note))
+        queued_text = await bot_message("link_queued", count=count, queue_note=queue_note)
+        if len(matches) == 1 and detected_titles:
+            queued_text += f"\n📝 {escape_markdown(detected_titles[0][:150])}"
+        await safe_edit(status_message, queued_text)
         asyncio.create_task(delete_preview_later(client, status_message.chat.id, status_message.id, 30))
     except Exception as error:
         logger.exception("Could not enqueue link import: %s", error)
@@ -4034,6 +4061,51 @@ async def handle_text_note(client, message: Message):
 async def handle_callback(client, callback: CallbackQuery):
     """Handle inline button callbacks."""
     data = callback.data
+    if data.startswith("link_retry:"):
+        job_id = data.partition(":")[2]
+        async with async_session() as db:
+            previous = await db.get(ProcessingJob, job_id)
+            payload = json.loads(previous.payload_json) if previous and previous.kind == "link" else {}
+        requester = int(payload.get("requester_telegram_id") or payload.get("telegram_id") or 0)
+        target_chat = int(payload.get("notification_chat_id") or payload.get("telegram_id") or 0)
+        if (previous is None or previous.kind != "link" or previous.state != "error"
+                or classify_import_url(str(payload.get("url") or "")) not in {"youtube", "instagram"}
+                or requester != callback.from_user.id or target_chat != callback.message.chat.id):
+            await callback.answer("این تلاش مجدد برای شما در دسترس نیست.", show_alert=True)
+            return
+        if job_id in claimed_link_retries:
+            await callback.answer("این لینک قبلاً دوباره به صف رفته است.", show_alert=True)
+            return
+        claimed_link_retries.add(job_id)
+        try:
+            is_group_import = target_chat < 0
+            batch_id = None if is_group_import else uuid.uuid4().hex
+            job = ImportJob(
+                url=str(payload["url"]), user_id=int(payload["user_id"]),
+                telegram_id=int(payload["telegram_id"]), folder_id=payload.get("folder_id"),
+                quality=str(payload.get("quality") or "480"),
+                notify=bool(payload.get("notify", True)) and is_group_import,
+                notification_chat_id=payload.get("notification_chat_id"),
+                request_message_id=payload.get("request_message_id"),
+                requester_telegram_id=requester,
+                visible_to_user=bool(payload.get("visible_to_user", True)),
+                default_folder=bool(payload.get("default_folder", False)),
+                save_to_library=bool(payload.get("save_to_library", True)),
+                send_to_telegram=bool(payload.get("send_to_telegram", False)),
+                destination_ids=[int(value) for value in payload.get("destination_ids", [])],
+                title=payload.get("title"), author=payload.get("author"), batch_id=batch_id,
+            )
+            await link_importer.enqueue(job)
+            if batch_id:
+                from .link_batch_reports import create_batch_report
+                await create_batch_report(batch_id, job.user_id, job.telegram_id, [job.id], [])
+            await callback.answer("لینک دوباره به صف اضافه شد.")
+            await safe_edit(callback.message, "🔄 لینک دوباره به صف اضافه شد؛ نتیجه در گزارش افزودن با لینک می‌آید.")
+        except Exception:
+            claimed_link_retries.discard(job_id)
+            logger.exception("Could not retry Telegram link job %s", job_id)
+            await callback.answer("ثبت تلاش مجدد انجام نشد؛ کمی بعد دوباره بزن.", show_alert=True)
+        return
     if data.startswith("link_quality:"):
         try:
             _, token, quality = data.split(":", 2)
@@ -4066,22 +4138,37 @@ async def handle_callback(client, callback: CallbackQuery):
                 await load_user_ui_state(callback.from_user.id)
             delivery_mode = pending["delivery_mode"]
             positions: list[int] = []
+            batch_id = None if is_group_import else uuid.uuid4().hex
+            job_ids: list[str] = []
+            detected_titles: list[str] = []
             for raw_url in pending["matches"]:
                 url = raw_url.rstrip(".,;!?)]}>'\"")
                 selected_quality = quality if "youtu" in url.lower() else "auto"
-                positions.append(await link_importer.enqueue(ImportJob(
+                title, author = await castbox_bot_metadata(url)
+                job = ImportJob(
                     url=url, user_id=pending["user_id"], telegram_id=pending["telegram_id"], folder_id=None,
-                    quality=selected_quality, notify=bool(pending.get("notify_enabled", True)),
+                    quality=selected_quality, notify=bool(pending.get("notify_enabled", True)) and is_group_import,
                     notification_chat_id=pending["chat_id"] if is_group_import else None,
-                    request_message_id=pending["request_message_id"], visible_to_user=not is_group_import,
+                    request_message_id=pending["request_message_id"], requester_telegram_id=callback.from_user.id, visible_to_user=not is_group_import,
                     default_folder=not is_group_import, save_to_library=delivery_mode != "telegram",
                     send_to_telegram=delivery_mode != "library",
                     destination_ids=[pending["destination_id"]] if pending["destination_id"] is not None else [],
-                )))
+                    title=title, author=author, batch_id=batch_id,
+                )
+                positions.append(await link_importer.enqueue(job))
+                job_ids.append(job.id)
+                if title:
+                    detected_titles.append(title)
+            if batch_id:
+                from .link_batch_reports import create_batch_report
+                await create_batch_report(batch_id, pending["user_id"], pending["telegram_id"], job_ids, [])
             first_position = min(positions) if positions else 1
             count = to_persian_digits(str(len(pending["matches"])))
             queue_note = f" · شروع از نوبت {to_persian_digits(str(first_position))}" if first_position > 1 else ""
-            await safe_edit(callback.message, await bot_message("link_queued", count=count, queue_note=queue_note))
+            queued_text = await bot_message("link_queued", count=count, queue_note=queue_note)
+            if len(pending["matches"]) == 1 and detected_titles:
+                queued_text += f"\n📝 {escape_markdown(detected_titles[0][:150])}"
+            await safe_edit(callback.message, queued_text)
             asyncio.create_task(delete_preview_later(client, callback.message.chat.id, callback.message.id, 30))
         except ValueError as error:
             await safe_edit(callback.message, f"⛔ {error}")
