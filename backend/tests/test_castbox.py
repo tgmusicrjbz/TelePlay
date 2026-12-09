@@ -21,6 +21,18 @@ class CastboxTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             castbox._ids("https://evil.example/ep/950985541")
 
+    def test_persian_episode_link_and_markdown_wrapper(self):
+        url = ("https://castbox.fm/episode/Episode-02---My-share-of-You-"
+               "(%D8%B3%D9%87%D9%85-%D9%85%D9%86-%D8%A7%D8%B2-%D8%AA%D9%88)"
+               "-id6166984-id1000480453")
+        self.assertEqual(castbox._ids(url), ("6166984", "1000480453"))
+        self.assertEqual(castbox.normalize_url(url + "](" + url), url)
+        self.assertEqual(castbox._ids(url + "](" + url), ("6166984", "1000480453"))
+        self.assertEqual(castbox.normalize_url(url.replace("(", r"\(").replace(")", r"\)")), url)
+        with patch.object(castbox, "_api", return_value={"title": "Episode 02", "url": "https://media.example/audio.mp3"}) as api:
+            self.assertEqual(castbox.metadata(url)[0], "Episode 02")
+        api.assert_called_once_with("episode/v4", eid="1000480453")
+
     def test_channel_resolves_title_and_episode_names(self):
         def fake_api(path, **params):
             if path == "channel/v3":

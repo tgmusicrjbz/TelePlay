@@ -19,6 +19,16 @@ _MAX_EPISODES = 250
 _MAX_BYTES = 200 * 1024 * 1024
 
 
+def normalize_url(url: str) -> str:
+    """Remove chat/Markdown wrappers without losing parentheses in episode slugs."""
+    value = str(url).strip().split("](", 1)[0]
+    value = value.replace(r"\(", "(").replace(r"\)", ")")
+    value = value.rstrip(".,;!?]}>\"'")
+    while value.endswith(")") and value.count(")") > value.count("("):
+        value = value[:-1]
+    return value
+
+
 def _public_media_url(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
@@ -61,6 +71,7 @@ def _api(path: str, **params: object) -> dict:
 
 
 def _ids(url: str) -> tuple[str | None, str | None]:
+    url = normalize_url(url)
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or (parsed.hostname or "").lower() not in {"castbox.fm", "www.castbox.fm", "d.castbox.fm"}:
         raise ValueError("لینک Castbox معتبر نیست.")

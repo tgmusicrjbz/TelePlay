@@ -855,7 +855,7 @@ class LinkImportService:
                         )
                     elif classify_import_url(source["url"]) == "castbox":
                         from .castbox import download
-                        downloaded = await asyncio.wait_for(asyncio.to_thread(download, source["url"], source), timeout=240)
+                        downloaded = await asyncio.wait_for(asyncio.to_thread(download, source["url"], source), timeout=900)
                     else:
                         download_timeout = max(180, int(settings.youtube_helper_timeout_seconds) + 90)
                         downloaded = await asyncio.wait_for(
@@ -875,7 +875,8 @@ class LinkImportService:
                 self.statuses[job.id].update(state="saving", message="در حال ذخیره در کمد", progress=80)
                 await self._persist_status(job.id)
                 saved = await asyncio.wait_for(
-                    self._store(client, job, items), timeout=max(180, len(items) * 120),
+                    self._store(client, job, items),
+                    timeout=max(600 if classify_import_url(job.url) == "castbox" else 180, len(items) * 120),
                 )
                 if not saved:
                     raise RuntimeError("هیچ فایل قابل ذخیره‌ای در پاسخ پیدا نشد")
@@ -912,6 +913,7 @@ class LinkImportService:
                 retryable = (
                     isinstance(error, TimeoutError)
                     or classify_import_url(job.url) == "instagram"
+                    or classify_import_url(job.url) == "castbox"
                     or bool(job.instagram_event_id)
                 )
                 if retryable and job.retry_count < 2 and not self.controls.get(job.id, {}).get("cancelled"):
@@ -927,7 +929,7 @@ class LinkImportService:
                         await self.queue.put(job)
                     continue
                 logger.exception("Link import failed for %s", job.url)
-                if job.notify or (job.request_message_id and classify_import_url(job.url) in {"youtube", "instagram"}):
+                if job.notify or (job.request_message_id and classify_import_url(job.url) in {"youtube", "instagram", "castbox"}):
                     context = "group" if (job.notification_chat_id or 0) < 0 else "private"
                     try:
                         await self._notify(job, await bot_message(f"link_failed_{context}", error=friendly_error), retry_job_id=job.id if job.request_message_id and classify_import_url(job.url) in {"youtube", "instagram"} else None)

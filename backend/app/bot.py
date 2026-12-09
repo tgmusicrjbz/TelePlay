@@ -33,6 +33,7 @@ from .auth import create_recipient_delivery_token, create_short_link_token, crea
 from .services import escape_like, select_best_thumbnail, telegram_text_with_links, unreferenced_audio_variant_messages, unreferenced_storage_messages
 from .storage_sync import purge_deleted_storage_messages
 from .caption_metadata import extract_tags_from_caption, parse_file_caption
+from .castbox import normalize_url as normalize_castbox_url
 from .downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .stt import STTJob, consume_stt_quota, stt_queue
@@ -3947,6 +3948,7 @@ async def handle_import_link(client, message: Message):
         message.text or "",
         re.IGNORECASE,
     )
+    matches = [normalize_castbox_url(url) if classify_import_url(url) == "castbox" else url for url in matches]
     if not matches:
         return
     destination_id = None
