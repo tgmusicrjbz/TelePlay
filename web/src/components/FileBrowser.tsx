@@ -1739,7 +1739,7 @@ export default function FileBrowser() {
 
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
-                        {activeSection==='files'&&<QuickAppearanceMenu onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>}
+                        {activeSection==='files'&&<QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>}
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (
                             <button

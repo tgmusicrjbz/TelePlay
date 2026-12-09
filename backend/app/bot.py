@@ -33,7 +33,7 @@ from .auth import create_recipient_delivery_token, create_short_link_token, crea
 from .services import escape_like, select_best_thumbnail, telegram_text_with_links, unreferenced_audio_variant_messages, unreferenced_storage_messages
 from .storage_sync import purge_deleted_storage_messages
 from .caption_metadata import extract_tags_from_caption, parse_file_caption
-from .castbox import normalize_url as normalize_castbox_url
+from .castbox import normalize_url as normalize_castbox_url, title_from_url as castbox_title_from_url
 from .downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .stt import STTJob, consume_stt_quota, stt_queue
@@ -122,7 +122,7 @@ async def castbox_bot_metadata(url: str) -> tuple[str | None, str | None]:
         return await asyncio.wait_for(asyncio.to_thread(resolve_link_metadata, url), timeout=12)
     except Exception:
         logger.debug("Castbox title lookup failed for %s", url, exc_info=True)
-        return None, None
+        return castbox_title_from_url(url), None
 
 
 async def read_direct_tts_document(client, message: Message) -> str:
@@ -3480,7 +3480,7 @@ async def create_text_first_companion(db, media_file: File, clean_caption: str |
     await db.flush()
     return media_file
 
-async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None):
+async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None, show_editor=True):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
     saving_user = saving_user or message.from_user
@@ -3661,7 +3661,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         if unresolved_folder:
             response += f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد؛ مقصد فعلی استفاده شد."
         detail_back_targets[saving_user.id] = "files:0"
-        await status_msg.edit(response, reply_markup=post_upload_keyboard(file, saving_user.id))
+        await status_msg.edit(response if show_editor else "✅ پیام در کمد ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.", reply_markup=post_upload_keyboard(file, saving_user.id) if show_editor else None)
         return file
         
     except Exception as e:
@@ -3687,6 +3687,16 @@ async def handle_file(client, message: Message):
         upload_workers[user_id] = asyncio.create_task(_process_upload_queue(user_id))
 
 
+async def save_command_status(client, message: Message, text: str) -> tuple[Message, bool]:
+    """Keep personal save metadata out of group messages when private chat is available."""
+    if message.chat.id == message.from_user.id:
+        return await reply_to_request(message, text), True
+    try:
+        return await client.send_message(message.from_user.id, text), True
+    except Exception:
+        return await reply_to_request(message, "⏳ در حال ذخیره در کمد شما…"), False
+
+
 @tg_client.on_message(filters.command("save") & (filters.group | filters.private), group=-1)
 async def save_replied_to_cabinet(client, message: Message):
     """Copy a replied-to message into the requester's personal cabinet."""
@@ -3704,18 +3714,19 @@ async def save_replied_to_cabinet(client, message: Message):
         return
     media_fields = ("video", "audio", "voice", "animation", "video_note", "document", "photo")
     if any(getattr(source, field, None) for field in media_fields):
-        status = await reply_to_request(message, "⏳ دارم پیام را به کمد خودت اضافه می‌کنم…")
-        file = await _handle_file_impl(client, source, status, saving_user=message.from_user)
+        status, private_panel = await save_command_status(client, message, "⏳ دارم پیام را به کمد خودت اضافه می‌کنم…")
+        file = await _handle_file_impl(client, source, status, saving_user=message.from_user, show_editor=private_panel)
         if file:
             async with async_session() as db:
                 saved = await db.get(File, file.id)
-                await safe_edit(status, await save_editor_text(saved, db), reply_markup=save_editor_keyboard(saved.id))
+                if private_panel:
+                    await safe_edit(status, await save_editor_text(saved, db), reply_markup=save_editor_keyboard(saved.id))
         return
     content = telegram_text_with_links(source.text or source.caption)
     if not content or not content.strip():
         await reply_to_request(message, "این نوع پیام قابل ذخیره نیست.")
         return
-    status = await reply_to_request(message, "⏳ دارم متن را به کمد خودت اضافه می‌کنم…")
+    status, private_panel = await save_command_status(client, message, "⏳ دارم متن را به کمد خودت اضافه می‌کنم…")
     try:
         user = await get_or_create_user(message.from_user.id, message.from_user.username,
                                         message.from_user.first_name, message.from_user.last_name)
@@ -3745,7 +3756,7 @@ async def save_replied_to_cabinet(client, message: Message):
             db.add(file)
             await db.commit()
             await db.refresh(file)
-            await safe_edit(status, await save_editor_text(file, db), reply_markup=save_editor_keyboard(file.id))
+            await safe_edit(status, await save_editor_text(file, db) if private_panel else "✅ پیام در کمد ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.", reply_markup=save_editor_keyboard(file.id) if private_panel else None)
     except Exception:
         logger.exception("Reply save failed chat=%s user=%s", message.chat.id, message.from_user.id)
         await safe_edit(status, "❌ ذخیره انجام نشد؛ دوباره تلاش کن.")
@@ -4182,7 +4193,9 @@ async def handle_save_editor_input(client, message: Message):
     if panel_text:
         with contextlib.suppress(Exception):
             await client.edit_message_text(message.chat.id, panel_id, panel_text, reply_markup=save_editor_keyboard(file_id))
-        await reply_to_request(message, "✅ تغییر ذخیره شد.")
+        asyncio.create_task(delete_preview_later(client, message.chat.id, prompt_id, 5))
+        if message.chat.id != message.from_user.id:
+            asyncio.create_task(delete_preview_later(client, message.chat.id, message.id, 5))
     message.stop_propagation()
 
 @tg_client.on_callback_query()
@@ -4216,7 +4229,7 @@ async def handle_callback(client, callback: CallbackQuery):
                     rows.append(pagination_row(f"saveedit:folder:{file_id}", page, len(folders)))
                 rows.append([InlineKeyboardButton("📦 ریشهٔ کمد", callback_data=f"saveedit:to:{file_id}:0")])
                 rows.append([InlineKeyboardButton("↩️ بازگشت", callback_data=f"saveedit:panel:{file_id}")])
-                await safe_edit(callback.message, "🗃️ **کجا ذخیره شود؟**\nکشوی دلخواهت را انتخاب کن.", reply_markup=InlineKeyboardMarkup(rows))
+                await safe_edit(callback.message, "🗃️ **محل ذخیره**\n📁 کشوی دلخواهت را انتخاب کن.", reply_markup=InlineKeyboardMarkup(rows))
             elif action == "to":
                 folder_id = int(parts[3])
                 if folder_id:
@@ -4229,8 +4242,8 @@ async def handle_callback(client, callback: CallbackQuery):
                 await safe_edit(callback.message, await save_editor_text(file, db), reply_markup=save_editor_keyboard(file_id))
             elif action in {"tags", "description"}:
                 prompt = await callback.message.reply(
-                    "🏷️ تگ‌ها را با فاصله یا ویرگول بفرست. برای پاک‌کردن `-` بفرست. در گروه، روی همین پیام ریپلای کن."
-                    if action == "tags" else "📝 توضیح را بفرست. برای پاک‌کردن `-` بفرست. در گروه، روی همین پیام ریپلای کن."
+                    "🏷️ تگ‌ها را با فاصله یا ویرگول بفرست.\n🧹 برای حذف همهٔ تگ‌ها، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
+                    if action == "tags" else "📝 توضیح تازه را بفرست.\n🧹 برای حذف توضیح، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
                 )
                 pending_save_edits[(callback.message.chat.id, callback.from_user.id)] = (
                     file_id, action, prompt.id, callback.message.id, datetime.now(timezone.utc) + timedelta(minutes=5)

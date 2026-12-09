@@ -6,7 +6,7 @@ import { useFolderTree, type Folder } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { getQuickColorOptions, getQuickColors, getQuickFolders, getQuickModes, quickAccessChanged, quickColorOption, saveQuickColors, saveQuickModes, type QuickColor } from '../lib/quickAccess';
 
-export default function QuickAppearanceMenu({onAdvanced}:{onAdvanced:()=>void}){
+export default function QuickAppearanceMenu({onAdvanced,tooltipPlacement='top'}:{onAdvanced:()=>void;tooltipPlacement?:'top'|'bottom'}){
  const trigger=useRef<HTMLButtonElement>(null);
  const panel=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false);
@@ -51,7 +51,7 @@ export default function QuickAppearanceMenu({onAdvanced}:{onAdvanced:()=>void}){
  const top=Math.max(8,Math.min((rect?.bottom||60)+8,window.innerHeight-320));
 
  return <>
-  <button ref={trigger} type="button" title="دسترسی سریع" aria-label="دسترسی سریع" data-contextual-tooltip data-tooltip-placement="top" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[.08] bg-dark-800/70 text-primary-200 transition hover:bg-primary-500/10"><Zap className="h-4 w-4"/></button>
+  <button ref={trigger} type="button" title="دسترسی سریع" aria-label="دسترسی سریع" data-contextual-tooltip data-tooltip-placement={tooltipPlacement} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[.08] bg-dark-800/70 text-primary-200 transition hover:bg-primary-500/10"><Zap className="h-4 w-4"/></button>
   {open&&createPortal(<div ref={panel} dir="rtl" role="dialog" aria-label="دسترسی سریع" className="fixed z-[280] w-[min(19rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-white/10 bg-dark-900 p-3 text-white shadow-2xl shadow-black/40" style={{left,top,maxHeight:window.innerHeight-top-8}}>
    <div className="flex items-center justify-between gap-2"><strong className="text-xs">پوسته</strong><button type="button" onClick={()=>setEditing(value=>!value)} className="rounded-lg px-2 py-1 text-[11px] text-primary-200 hover:bg-primary-500/10">{editing?'پایان ویرایش':'انتخاب گزینه‌های منوی سریع'}</button></div>
    <div className="mt-2 grid grid-cols-4 gap-1.5">{quickModes.map(value=><button type="button" key={value} onClick={()=>chooseMode(value)} className={`rounded-xl border p-1.5 text-center text-[10px] ${mode===value?'border-primary-400/50 bg-primary-500/10':'border-white/[.08]'}`}><span className="mb-1 block h-8 rounded-lg border border-white/10" style={{background:`linear-gradient(140deg,${appearanceThemes[value].colors[0]},${appearanceThemes[value].colors[1]})`}}/>{appearanceThemes[value].label}</button>)}</div>

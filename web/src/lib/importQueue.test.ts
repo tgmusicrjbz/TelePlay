@@ -9,6 +9,7 @@ const job = (overrides: Partial<ImportStatus> = {}): ImportStatus => ({
     message: 'در صف',
     ...overrides,
 });
+const persianEpisode = 'https://castbox.fm/episode/Episode-02---My-share-of-You-(%D8%B3%D9%87%D9%85-%D9%85%D9%86-%D8%A7%D8%B2-%D8%AA%D9%88)-id6166984-id1000480453';
 
 describe('import queue', () => {
     it('recognizes supported platforms without mislabeling Pinterest as Instagram', () => {
@@ -25,6 +26,16 @@ describe('import queue', () => {
             'https://youtu.be/one',
             'https://pin.it/two',
         ]);
+    });
+
+    it('keeps parentheses and Persian text inside a Castbox episode URL', () => {
+        expect(extractImportUrls(persianEpisode)).toEqual([persianEpisode]);
+        const readableUrl=decodeURI(persianEpisode);
+        expect(extractImportUrls(readableUrl)).toEqual([readableUrl]);
+        expect(extractImportUrls(`[${persianEpisode}](${persianEpisode})`)).toEqual([persianEpisode]);
+        expect(extractImportUrls(persianEpisode.replace('(', '\\(').replace(')', '\\)'))).toEqual([persianEpisode]);
+        expect(classifyImportUrl(extractImportUrls(persianEpisode)[0])).toBe('castbox');
+        expect(importSourceLabel(job({ url: persianEpisode }))).toBe('Episode 02 My share of You (سهم من از تو)');
     });
 
     it('keeps status titles compact and readable', () => {

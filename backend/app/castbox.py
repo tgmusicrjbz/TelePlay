@@ -10,11 +10,15 @@ import re
 import shutil
 import socket
 import tempfile
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 _PERMUTATION = (24, 13, 4, 19, 6, 0, 8, 21, 25, 7, 28, 1, 15, 31, 10, 9, 17, 18, 22, 11, 27, 23, 2, 26, 12, 5, 29, 14, 20, 30, 16, 3)
-_HEADERS = {"User-Agent": "Mozilla/5.0 Komod/1.0", "Accept": "application/json"}
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+    "Referer": "https://castbox.fm/",
+}
 _MAX_EPISODES = 250
 _MAX_BYTES = 200 * 1024 * 1024
 
@@ -102,6 +106,19 @@ def _ids(url: str) -> tuple[str | None, str | None]:
     raise ValueError("لینک قسمت یا کانال Castbox شناخته نشد.")
 
 
+def title_from_url(url: str) -> str | None:
+    """Use the human-readable slug while Castbox's metadata API is unavailable."""
+    parsed = urlparse(normalize_url(url))
+    if (parsed.hostname or "").lower() not in {"castbox.fm", "www.castbox.fm"}:
+        return None
+    match = re.match(r"/(?:episode|channel)/(.+?)(?:-id\d+(?:-id\d+)?)?/?$", parsed.path)
+    if not match:
+        return None
+    slug = unquote(match.group(1)).replace("-", " ")
+    title = " ".join(slug.split()).strip()
+    return title[:300] or None
+
+
 def episode(url: str) -> dict:
     _, eid = _ids(url)
     if not eid:
@@ -131,7 +148,13 @@ def collection(url: str) -> tuple[str | None, list[dict]]:
 
 def metadata(url: str) -> tuple[str, str | None]:
     cid, eid = _ids(url)
-    data = _api("episode/v4", eid=eid) if eid else _api("channel/v3", cid=cid)
+    try:
+        data = _api("episode/v4", eid=eid) if eid else _api("channel/v3", cid=cid)
+    except (OSError, TimeoutError, ValueError):
+        fallback = title_from_url(url)
+        if not fallback:
+            raise
+        return fallback, None
     return str(data.get("title") or "Castbox"), str(data.get("author") or "").strip() or None
 
 

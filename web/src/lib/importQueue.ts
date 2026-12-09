@@ -5,10 +5,22 @@ export type ImportMetadata = { title?: string | null; author?: string | null };
 export function extractImportUrls(value: string) {
     const starts = Array.from(value.matchAll(/https?:\/\//gi), match => match.index ?? -1)
         .filter(index => index >= 0);
-    return starts.map((start, index) => value.slice(start, starts[index + 1] ?? value.length)
-        .split(/[\s<>()[\]{}"']/, 1)[0]
-        .replace(/[،,.;!?]+$/g, ''))
-        .filter(Boolean);
+    const urls = starts.map((start, index) => {
+        const candidate = value.slice(start, starts[index + 1] ?? value.length).replace(/\\([()])/g, '$1');
+        let depth = 0;
+        let end = candidate.length;
+        for (let position = 0; position < candidate.length; position++) {
+            const char = candidate[position];
+            if (/\s/.test(char) || '<>[]{}'.includes(char) || char === '"' || char === "'") { end = position; break; }
+            if (char === '(') depth++;
+            if (char === ')') {
+                if (depth === 0) { end = position; break; }
+                depth--;
+            }
+        }
+        return candidate.slice(0, end).replace(/[،,.;!?]+$/g, '');
+    }).filter(Boolean);
+    return [...new Set(urls)];
 }
 
 export type ImportStatus = {
@@ -46,6 +58,14 @@ export function compactImportTitle(value: string, max = 72) {
     return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
+function castboxTitleFromUrl(url: string): string | null {
+    try {
+        const path = decodeURIComponent(new URL(url).pathname);
+        const match = path.match(/^\/(?:episode|channel)\/(.+?)(?:-id\d+(?:-id\d+)?)?\/?$/);
+        return match ? compactImportTitle(match[1].replace(/-/g, ' ')) : null;
+    } catch { return null; }
+}
+
 export function importSourceLabel(job: Pick<ImportStatus, 'source' | 'url' | 'title'>) {
     if (job.title) return compactImportTitle(job.title);
     if (job.source === 'drive') return 'گوگل درایو';
@@ -53,7 +73,7 @@ export function importSourceLabel(job: Pick<ImportStatus, 'source' | 'url' | 'ti
     return platform === 'youtube' ? 'یوتیوب'
         : platform === 'pinterest' ? 'پینترست'
             : platform === 'instagram' ? 'اینستاگرام'
-                : platform === 'castbox' ? 'کست‌باکس'
+                : platform === 'castbox' ? castboxTitleFromUrl(job.url) || 'کست‌باکس'
                 : 'لینک';
 }
 

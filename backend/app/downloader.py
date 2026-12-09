@@ -571,7 +571,7 @@ def _youtube_playlist_entries(url: str) -> tuple[str | None, list[dict[str, str]
 def _friendly_import_error(error: Exception) -> str:
     raw_message = str(error).strip()
     message = raw_message.lower()
-    if any(marker in raw_message for marker in ("لینک برد یا مجموعه", "سقف ۲۰۰ مگابایت", "رسانه قابل دریافت", "نشانی رسانه", "صفحه معتبر پینترست")):
+    if any(marker in raw_message for marker in ("لینک برد یا مجموعه", "سقف ۲۰۰ مگابایت", "رسانه قابل دریافت", "نشانی رسانه", "صفحه معتبر پینترست", "لینک قسمت یا کانال Castbox شناخته نشد")):
         return raw_message[:240]
     if "pinterest" in message and ("403" in message or "forbidden" in message):
         return "پینترست فعلاً دسترسی به این پین را محدود کرده است؛ کمی بعد دوباره امتحان کن."
@@ -683,6 +683,9 @@ class LinkImportService:
     async def enqueue(self, job: ImportJob) -> int:
         if not self.available:
             raise RuntimeError("TELEGRAM_WORKER_SESSION یا TELEGRAM_WORKER_SESSIONS تنظیم نشده است")
+        if classify_import_url(job.url) == "castbox" and not (job.title or "").strip():
+            from .castbox import title_from_url
+            job.title = title_from_url(job.url)
         if not self.clients or not self.tasks or any(task.done() for task in self.tasks):
             await self.start()
         position = 1 + sum(1 for status in self.statuses.values() if status.get("state") not in {"done", "error", "cancelled"})
@@ -821,6 +824,7 @@ class LinkImportService:
         while True:
             job = await self.queue.get()
             temporary_directories: set[str] = set()
+            stage = "دریافت اطلاعات لینک"
             try:
                 self.active_job_ids.add(job.id)
                 if not await self._checkpoint(job):
@@ -843,6 +847,7 @@ class LinkImportService:
                 sources = playlist_entries or [{"url": job.url, "title": ""}]
                 items: list[dict] = []
                 for source_index, source in enumerate(sources, 1):
+                    stage = "دریافت فایل صوتی"
                     if not await self._checkpoint(job):
                         break
                     if len(sources) > 1:
@@ -870,8 +875,14 @@ class LinkImportService:
                         if source.get("title") and item.get("title") in {"youtube", "instagram", "castbox", ""}:
                             item["title"] = source["title"]
                     items.extend(downloaded)
+                    if classify_import_url(job.url) == "castbox" and len(sources) == 1 and downloaded:
+                        resolved_title = str(downloaded[0].get("title") or "").strip()
+                        if resolved_title:
+                            self.statuses[job.id].update(title=resolved_title[:300], author=str(downloaded[0].get("author") or "")[:180])
+                            await self._persist_status(job.id)
                 if not await self._checkpoint(job):
                     continue
+                stage = "ذخیره در تلگرام"
                 self.statuses[job.id].update(state="saving", message="در حال ذخیره در کمد", progress=80)
                 await self._persist_status(job.id)
                 saved = await asyncio.wait_for(
@@ -881,6 +892,7 @@ class LinkImportService:
                 if not saved:
                     raise RuntimeError("هیچ فایل قابل ذخیره‌ای در پاسخ پیدا نشد")
                 if job.send_to_telegram:
+                    stage = "ارسال نتیجه به تلگرام"
                     await asyncio.wait_for(self._send_to_user(job, saved), timeout=max(120, len(saved) * 90))
                 if job.instagram_event_id:
                     from .instagram_inbox import record_instagram_delivery
@@ -910,6 +922,12 @@ class LinkImportService:
                     await finish_batch_if_ready(job.batch_id)
             except Exception as error:
                 friendly_error = _friendly_import_error(error)
+                if classify_import_url(job.url) == "castbox":
+                    status_code = getattr(error, "code", None)
+                    if isinstance(status_code, int) and 400 <= status_code <= 599:
+                        friendly_error = f"کست‌باکس: {stage} با خطای HTTP {status_code} روبه‌رو شد. کمی بعد دوباره تلاش کن."
+                    elif friendly_error == "فایل اصلی آماده نشد. لینک را بررسی کن و کمی بعد دوباره امتحان کن.":
+                        friendly_error = f"کست‌باکس: {stage} انجام نشد. کمی بعد دوباره تلاش کن."
                 retryable = (
                     isinstance(error, TimeoutError)
                     or classify_import_url(job.url) == "instagram"
@@ -1210,7 +1228,11 @@ class LinkImportService:
                 telegram.mark_managed_storage_message(channel_id, copied.id)
                 return copied
             if item_type == "audio":
-                copied = await telegram.tg_client.send_audio(channel_id, local_path)
+                try:
+                    copied = await telegram.tg_client.send_audio(channel_id, local_path)
+                except Exception:
+                    logger.warning("Audio upload failed; preserving original file as a document", exc_info=True)
+                    copied = await telegram.tg_client.send_document(channel_id, local_path)
                 telegram.mark_managed_storage_message(channel_id, copied.id)
                 return copied
             if item_type == "image":

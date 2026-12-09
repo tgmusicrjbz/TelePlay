@@ -652,6 +652,9 @@ async def import_link_metadata(payload: LinkMetadataRequest, _: User = Depends(g
             async with semaphore:
                 title, author = await asyncio.to_thread(resolve_link_metadata, url)
         except Exception:
+            if classify_import_url(url) == "castbox":
+                from ..castbox import title_from_url
+                return {"url": url, "title": title_from_url(url), "author": None}
             return {"url": url, "title": None, "author": None}
         clean_title = re.sub(r"\s+", " ", title).strip()
         return {
@@ -709,6 +712,8 @@ async def import_link(
             title, author = await asyncio.wait_for(asyncio.to_thread(resolve_link_metadata, source_url), timeout=12)
         except Exception:
             logger.debug("Castbox title lookup failed for %s", source_url, exc_info=True)
+            from ..castbox import title_from_url
+            title = title_from_url(source_url)
     job = ImportJob(
         url=source_url, user_id=current_user.id, telegram_id=current_user.telegram_id,
         folder_id=folder_id, quality=quality, notify=not bool(payload.batch_id), batch_id=payload.batch_id,

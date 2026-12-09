@@ -43,7 +43,8 @@ export default function ContextualTooltip() {
             if (!rich || !label) return;
             timer = window.setTimeout(() => {
                 const rect = button.getBoundingClientRect();
-                const below = rect.top < 56 && button.getAttribute('data-tooltip-placement') !== 'top';
+                const placement = button.getAttribute('data-tooltip-placement');
+                const below = placement === 'bottom' || (placement !== 'top' && rect.top < 56);
                 setHint({ text: label, x: rect.left + rect.width / 2, y: below ? rect.bottom + 8 : rect.top - 8, below });
             }, 380);
         };

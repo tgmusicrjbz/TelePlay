@@ -33,6 +33,15 @@ class CastboxTests(unittest.TestCase):
             self.assertEqual(castbox.metadata(url)[0], "Episode 02")
         api.assert_called_once_with("episode/v4", eid="1000480453")
 
+    def test_title_falls_back_to_persian_episode_slug_when_api_is_unavailable(self):
+        url = ("https://castbox.fm/episode/Episode-02---My-share-of-You-"
+               "(%D8%B3%D9%87%D9%85-%D9%85%D9%86-%D8%A7%D8%B2-%D8%AA%D9%88)"
+               "-id6166984-id1000480453")
+        with patch.object(castbox, "_api", side_effect=OSError("API unavailable")):
+            title, author = castbox.metadata(url)
+        self.assertEqual(title, "Episode 02 My share of You (سهم من از تو)")
+        self.assertIsNone(author)
+
     def test_channel_resolves_title_and_episode_names(self):
         def fake_api(path, **params):
             if path == "channel/v3":

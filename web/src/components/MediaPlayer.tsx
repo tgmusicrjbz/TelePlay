@@ -3,7 +3,7 @@
  */
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
-import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile } from '../lib/api';
+import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -67,9 +67,11 @@ export function InlineMediaPlayer({ file, expanded = false }: { file: TelegramFi
 function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setMinimized, inline = false, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
     const deleteFile = useDeleteFile();
+    const removePlaylistItem = useRemovePlaylistItem();
     const [deleteTarget, setDeleteTarget] = useState<TelegramFile|null>(null);
     const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
+    const playlistEntry = file as TelegramFile & { _playlistId?: number; _playlistItemId?: number };
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = `${file.id}:${file.stream_url}`;
     const playbackCheckpointKey = `komod-playback-position:${localStorage.getItem('komod-current-account') || 'guest'}:${file.id}`;
@@ -139,6 +141,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const singleTapTimeout = useRef<ReturnType<typeof setTimeout>>();
     const feedbackTimeout = useRef<ReturnType<typeof setTimeout>>();
     const backgroundPlaybackRequested = useRef(false);
+    const playRequestVersion = useRef(0);
     const restoredPausedSession = useRef(restored);
     useEffect(()=>{if(!restored)restoredPausedSession.current=false},[restored]);
     const lastTap = useRef<{ at: number; side: 'left' | 'right' } | null>(null);
@@ -282,6 +285,23 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             setError(error?.response?.data?.detail||error?.message||'آماده‌سازی نسخه سازگار انجام نشد.');
         }
     },[currentTime,file.id,isVideo,offlineStreamUrl]);
+    const removeCurrentPlaylistItem = () => {
+        const id=playlistEntry._playlistId, itemId=playlistEntry._playlistItemId;
+        if (!id || !itemId) return;
+        setShowMoreMenu(false);
+        const currentIndex=queueIndex;
+        if (playQueue.length > 1) {
+            useAppStore.setState(state=>{
+                const next=state.playQueue.filter((_,index)=>index!==currentIndex);
+                const nextIndex=currentIndex<next.length?currentIndex:0;
+                return {playQueue:next,queueIndex:nextIndex,previewFile:next[nextIndex],playerRestoredFromStorage:false};
+            });
+        } else {
+            videoRef.current?.pause();
+            useAppStore.setState({playQueue:[],queueIndex:-1,queueSource:'other',previewFile:file});
+        }
+        void removePlaylistItem.mutateAsync({id,itemId}).then(()=>addToast('از پلی‌لیست حذف شد.')).catch((error:any)=>addToast(error?.response?.data?.detail||'حذف از پلی‌لیست انجام نشد؛ صف را دوباره باز کن.','error'));
+    };
     const saveNamedQueue = async () => {
         const name = queueName.trim();
         if (!name || !playQueue.length) return;
@@ -319,7 +339,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     // progress is intentionally less frequent.
     useEffect(() => {
         const media=videoRef.current;
-        if (!media || media.currentTime >= 1 || currentTime >= 1) return;
+        if (!media || queueSource === 'playlist' || media.currentTime >= 1 || currentTime >= 1) return;
         const checkpoint=readPlaybackCheckpoint();
         const resumeAt=Math.max(checkpoint,Number(extendedFile?.last_pos||0));
         const knownDuration=Number(extendedFile?.duration||media.duration||0);
@@ -327,7 +347,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             media.currentTime=resumeAt;
             setCurrentTime(resumeAt);
         }
-    }, [extendedFile,currentTime,readPlaybackCheckpoint]);
+    }, [extendedFile,currentTime,readPlaybackCheckpoint,queueSource]);
 
     // Save progress periodically
     useEffect(() => {
@@ -365,14 +385,18 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         e?.stopPropagation();
         const media = videoRef.current;
         if (media) {
-            if (!media.paused) {
+            if (backgroundPlaybackRequested.current || !media.paused) {
+                playRequestVersion.current++;
                 backgroundPlaybackRequested.current = false;
+                setIsPlaying(false);
                 media.pause();
                 saveProgress();
             } else {
                 restoredPausedSession.current = false;
                 backgroundPlaybackRequested.current = true;
-                void media.play();
+                const version=++playRequestVersion.current;
+                setIsPlaying(true);
+                void media.play().catch(() => { if (playRequestVersion.current===version) setIsPlaying(false); });
             }
         }
     };
@@ -416,7 +440,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         if (closeMenu) setShowSpeedMenu(false);
     };
 
-    const speedMenuContent = <div role="group" aria-label="تنظیم سرعت پخش" dir="ltr" className="w-56 max-w-[calc(100vw-1rem)] rounded-xl bg-dark-900/95 p-3 shadow-xl shadow-black/50">
+    const speedMenuContent = <div role="group" aria-label="تنظیم سرعت پخش" dir="ltr" className="w-56 max-w-[calc(100vw-1rem)] rounded-xl border border-white/10 bg-black/90 p-3 text-white shadow-xl shadow-black/50">
         <div className="flex items-center justify-between gap-3">
             <span className="text-lg font-bold tabular-nums text-primary-200">{playbackSpeedLabel(playbackSpeed)}</span>
             <button type="button" dir="rtl" disabled={playbackSpeed===1} onClick={()=>setSpeed(1,false)} className="rounded-lg px-2 py-1 font-sans text-xs font-medium text-dark-300 hover:bg-white/[.07] hover:text-white disabled:opacity-40">سرعت عادی</button>
@@ -531,7 +555,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 videoRef.current.currentTime = nextDuration > 0 ? Math.min(sourceResumePosition.current, Math.max(0, nextDuration - .1)) : sourceResumePosition.current;
                 setCurrentTime(videoRef.current.currentTime);
                 sourceResumePosition.current = 0;
-            } else if (videoRef.current.currentTime < 1) {
+            } else if (queueSource !== 'playlist' && videoRef.current.currentTime < 1) {
                 const checkpoint=readPlaybackCheckpoint();
                 if (checkpoint>0 && (!nextDuration || checkpoint<nextDuration*.95)) {
                     videoRef.current.currentTime=checkpoint;
@@ -543,7 +567,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
 
     const handleWaiting = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget === videoRef.current && !event.currentTarget.paused) setIsLoading(true); };
-    const handlePlaying = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget !== videoRef.current) return; backgroundPlaybackRequested.current = true; endedEntryRef.current = null; setIsLoading(false); setIsPlaying(true); };
+    const handlePlaying = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget !== videoRef.current) return; if (!backgroundPlaybackRequested.current) { event.currentTarget.pause(); return; } endedEntryRef.current = null; setIsLoading(false); setIsPlaying(true); };
     const handlePause = (event: React.SyntheticEvent<HTMLMediaElement>) => {
         if (event.currentTarget !== videoRef.current) return;
         if (!document.hidden) backgroundPlaybackRequested.current = false;
@@ -852,9 +876,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setIsLoading(true);
         endedEntryRef.current = null;
         setPublicUrl(null);
-        sourceResumePosition.current=readPlaybackCheckpoint();
+        sourceResumePosition.current=queueSource === 'playlist' ? 0 : readPlaybackCheckpoint();
         lastCheckpointWrite.current=0;
-    }, [playbackEntryKey]);
+    }, [playbackEntryKey,queueSource]);
 
     useEffect(() => {
         if (playbackSourceReady && videoRef.current && !error) {
@@ -865,7 +889,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             }
             restoredPausedSession.current = false;
             backgroundPlaybackRequested.current = true;
-            videoRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+            const version=++playRequestVersion.current;
+            setIsPlaying(true);
+            videoRef.current.play().catch(() => { if (playRequestVersion.current===version) setIsPlaying(false); });
         }
     }, [error, playbackEntryKey, playbackSourceReady]); // Re-run for every queue occurrence, including duplicate files.
 
@@ -1217,7 +1243,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     <div data-player-controls data-player-tools className={`absolute left-1/2 z-40 flex w-max max-w-[calc(100%-0.75rem)] -translate-x-1/2 flex-nowrap items-center justify-center gap-0.5 rounded-2xl border border-white/10 bg-black/45 shadow-xl backdrop-blur-md ${compactInline?'top-12 p-0.5':'top-28 p-1 sm:top-28 sm:gap-1 sm:p-1.5'}`}>
                         {isVideo && <div data-player-more-menu className="relative">
                             <button onClick={() => { setShowMoreMenu(open => !open); setShowSpeedMenu(false); setShowSleepMenu(false); }} className={`rounded-lg p-2 transition-all ${showMoreMenu || repeatMode !== 'off' || audioOnly || sleepMode !== 'off' ? 'bg-primary-500/25 text-primary-200' : 'text-white/80 hover:bg-white/10'}`} title="گزینه‌های بیشتر" aria-expanded={showMoreMenu}><MoreHorizontal className="h-5 w-5"/></button>
-                            {showMoreMenu && <div role="menu" aria-label="گزینه‌های بیشتر ویدیو" dir="rtl" onPointerDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} className="absolute left-0 top-[calc(100%+.45rem)] z-[110] box-border max-h-[min(60dvh,22rem)] w-44 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-primary-400/25 bg-dark-900 p-1.5 text-right shadow-2xl shadow-black/60 backdrop-blur-2xl">
+                            {showMoreMenu && <div role="menu" aria-label="گزینه‌های بیشتر ویدیو" dir="rtl" onPointerDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} className="absolute left-0 top-[calc(100%+.45rem)] z-[110] box-border max-h-[min(60dvh,22rem)] w-44 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-black/90 p-1.5 text-right shadow-2xl shadow-black/60 backdrop-blur-2xl">
                                 <div className="space-y-1">
                                 <button className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition ${videoHidden?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={()=>{setVideoHidden(value=>{if(!value&&audioOnly)setAudioOnly(false);return !value});setShowMoreMenu(false)}}><EyeOff className="h-4 w-4 shrink-0"/><span>{videoHidden?'روشن کردن تصویر':'خاموش کردن تصویر'}</span></button>
                                 <button disabled={preparingAudio} className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition disabled:opacity-50 ${audioOnly?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={()=>void toggleAudioOnly()}><Headphones className="h-4 w-4 shrink-0"/><span>{preparingAudio?'آماده‌سازی…':audioOnly ? 'بازگشت به ویدیو' : 'فقط صدا'}</span></button>
@@ -1226,11 +1252,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 <button data-player-sleep-menu className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition ${sleepMode!=='off'?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={() => setShowSleepMenu(open=>!open)} aria-expanded={showSleepMenu}><Clock3 className="h-4 w-4 shrink-0"/><span>تایمر خواب</span><ChevronDown className={`mr-auto h-3.5 w-3.5 transition-transform ${showSleepMenu?'rotate-180':''}`}/></button>
                                 {showSleepMenu&&<div data-player-sleep-menu className="rounded-xl bg-dark-950/85">{sleepMenuContent}</div>}
                                 {document.pictureInPictureEnabled && <button className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs text-dark-200 hover:bg-white/[.07]" onClick={()=>{setShowMoreMenu(false);void togglePiP()}}><PictureInPicture2 className="h-4 w-4 shrink-0"/><span>{isPiP ? 'خروج از تصویر کوچک' : 'تصویر در تصویر'}</span></button>}
+                                {!inline&&queueSource==='playlist'&&playlistEntry._playlistItemId&&<button className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs text-red-200 hover:bg-red-500/10" onClick={removeCurrentPlaylistItem}><Trash2 className="h-4 w-4"/>حذف از پلی‌لیست</button>}
                                 {!inline&&<button className="flex min-h-10 w-full items-center gap-2 rounded-lg border-t border-white/10 px-2.5 text-xs text-dark-400 transition hover:bg-red-500/10 hover:text-red-300" onClick={()=>{setShowMoreMenu(false);setDeleteTarget(file)}}><Trash2 className="h-4 w-4 shrink-0"/><span>حذف از کمد…</span></button>}
                                 </div>
                             </div>}
                         </div>}
-                        {!isVideo&&<div data-player-more-menu className="relative"><button onClick={()=>{setShowMoreMenu(open=>!open);setShowSpeedMenu(false)}} className="rounded-lg p-2 text-white/70 hover:bg-white/10" title="گزینه‌های بیشتر" aria-expanded={showMoreMenu}><MoreHorizontal className="h-5 w-5"/></button>{showMoreMenu&&<div role="menu" dir="rtl" aria-label="گزینه‌های بیشتر صدا" className="absolute left-0 top-[calc(100%+.45rem)] z-[110] w-44 rounded-2xl border border-white/10 bg-dark-900 p-1.5 text-right shadow-2xl"><button className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-xs text-dark-200 hover:bg-white/[.06]" onClick={()=>{setShowMoreMenu(false);downloadCurrentFile()}}><Download className="h-4 w-4"/>دانلود فایل</button>{!inline&&<button className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-xs text-dark-400 hover:bg-red-500/10 hover:text-red-300" onClick={()=>{setShowMoreMenu(false);setDeleteTarget(file)}}><Trash2 className="h-4 w-4"/>حذف از کمد…</button>}</div>}</div>}
+                        {!isVideo&&<div data-player-more-menu className="relative"><button onClick={()=>{setShowMoreMenu(open=>!open);setShowSpeedMenu(false)}} className="rounded-lg p-2 text-white/70 hover:bg-white/10" title="گزینه‌های بیشتر" aria-expanded={showMoreMenu}><MoreHorizontal className="h-5 w-5"/></button>{showMoreMenu&&<div role="menu" dir="rtl" aria-label="گزینه‌های بیشتر صدا" className="absolute left-0 top-[calc(100%+.45rem)] z-[110] w-44 rounded-2xl border border-white/10 bg-black/90 p-1.5 text-right shadow-2xl"><button className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-xs text-dark-200 hover:bg-white/[.06]" onClick={()=>{setShowMoreMenu(false);downloadCurrentFile()}}><Download className="h-4 w-4"/>دانلود فایل</button>{!inline&&queueSource==='playlist'&&playlistEntry._playlistItemId&&<button className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-xs text-red-200 hover:bg-red-500/10" onClick={removeCurrentPlaylistItem}><Trash2 className="h-4 w-4"/>حذف از پلی‌لیست</button>}{!inline&&<button className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-xs text-dark-400 hover:bg-red-500/10 hover:text-red-300" onClick={()=>{setShowMoreMenu(false);setDeleteTarget(file)}}><Trash2 className="h-4 w-4"/>حذف از کمد…</button>}</div>}</div>}
                         <button onClick={() => setPlaylistFile(file)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="افزودن به پلی‌لیست"><ListPlus className="h-5 w-5" /></button>
                         {hasQueue && <button onClick={() => setShowQueue(true)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="صف پخش"><ListMusic className="h-5 w-5" /></button>}
                         {!isVideo && <button onClick={() => handleSkip(-10)} className="rounded-lg p-2 text-white/80 hover:bg-white/10" title="۱۰ ثانیه عقب"><RotateCcw className="h-5 w-5" /></button>}
@@ -1379,14 +1406,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     <section dir="rtl" className="flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[2rem] border border-white/10 bg-dark-950 shadow-2xl sm:rounded-3xl" onClick={event => event.stopPropagation()}>
                         <header className="border-b border-white/[.08] px-4 py-4">
                             <div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><ListMusic className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">{showHistory?'تاریخچه پخش':showRecommendations?'پیشنهاد بعدی':'صف پخش'}</h2><p className="mt-0.5 text-xs text-dark-400">{showHistory?`${historyItems.length.toLocaleString('fa-IR')} مورد اخیر`:showRecommendations?`${recommendations.length.toLocaleString('fa-IR')} پیشنهاد`:`${Math.max(0, playQueue.length-queueIndex-1).toLocaleString('fa-IR')} مورد در ادامه`}</p></div><button className="btn-icon" onClick={()=>setShowQueue(false)} aria-label="بستن صف"><X className="h-5 w-5"/></button></div>
-                            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-                                <button onClick={()=>{setShowHistory(false);setShowRecommendations(false)}} className={`rounded-xl px-3 py-2 ${!showHistory&&!showRecommendations?'bg-primary-500/20 text-primary-200':'bg-white/[.05] text-dark-300'}`}>صف پخش</button>
-                                <button onClick={()=>{setShowHistory(false);void loadRecommendations()}} className={`rounded-xl px-3 py-2 ${showRecommendations?'bg-primary-500/20 text-primary-200':'bg-white/[.05] text-dark-300'}`}>پیشنهادها</button>
-                                <button onClick={()=>{setShowRecommendations(false);void loadHistory()}} className={`rounded-xl px-3 py-2 ${showHistory?'bg-primary-500/20 text-primary-200':'bg-white/[.05] text-dark-300'}`}>تاریخچه</button>
-                                <span className="flex-1"/>
-                                <button className="flex items-center gap-1.5 rounded-xl bg-white/[.05] px-3 py-2 text-dark-200" onClick={()=>setShowQueueSave(value=>!value)}><Save className="h-4 w-4"/>ذخیره</button>
+                            <div className="mt-3 flex items-center gap-1.5 text-xs">
+                                <button type="button" data-contextual-tooltip title="صف پخش" aria-label="صف پخش" onClick={()=>{setShowHistory(false);setShowRecommendations(false)}} className={`btn-icon h-9 w-9 shrink-0 ${!showHistory&&!showRecommendations?'text-primary-200':'text-dark-400'}`}><ListMusic className="h-4 w-4"/></button>
+                                <button type="button" data-contextual-tooltip title="پیشنهادهای پخش" aria-label="پیشنهادهای پخش" onClick={()=>{setShowHistory(false);void loadRecommendations()}} className={`btn-icon h-9 w-9 shrink-0 ${showRecommendations?'text-primary-200':'text-dark-400'}`}><ListPlus className="h-4 w-4"/></button>
+                                <button type="button" data-contextual-tooltip title="تاریخچه پخش" aria-label="تاریخچه پخش" onClick={()=>{setShowRecommendations(false);void loadHistory()}} className={`btn-icon h-9 w-9 shrink-0 ${showHistory?'text-primary-200':'text-dark-400'}`}><History className="h-4 w-4"/></button>
+                                <button type="button" data-contextual-tooltip title={autoAdvance?'پخش پیوسته روشن؛ خاموش کردن':'پخش پیوسته خاموش؛ روشن کردن'} aria-label={autoAdvance?'خاموش کردن پخش پیوسته':'روشن کردن پخش پیوسته'} aria-pressed={autoAdvance} onClick={()=>setAutoAdvance(!autoAdvance)} className={`btn-icon h-9 w-9 shrink-0 ${autoAdvance?'text-primary-200':'text-dark-400'}`}><ListEnd className="h-4 w-4"/></button>
+                                <button type="button" data-contextual-tooltip title="معکوس کردن ترتیب صف" aria-label="معکوس کردن ترتیب صف" onClick={reverseQueue} className="btn-icon h-9 w-9 shrink-0"><ArrowUpDown className="h-4 w-4"/></button>
+                                <button type="button" data-contextual-tooltip title="ذخیره صف به‌عنوان پلی‌لیست" aria-label="ذخیره صف به‌عنوان پلی‌لیست" onClick={()=>setShowQueueSave(value=>!value)} className="btn-icon h-9 w-9 shrink-0"><Save className="h-4 w-4"/></button>
                             </div>
-                            {!showHistory&&!showRecommendations&&<div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[.07] pt-3 text-xs"><button className={`rounded-xl px-3 py-2 ${autoAdvance?'bg-white/[.05] text-dark-200':'bg-primary-500/20 text-primary-200'}`} onClick={()=>setAutoAdvance(!autoAdvance)}>{autoAdvance?'پخش پیوسته: روشن':'پخش پیوسته: خاموش'}</button><button className="flex items-center gap-1.5 rounded-xl bg-white/[.05] px-3 py-2 text-dark-200" onClick={reverseQueue}><ArrowUpDown className="h-4 w-4"/>معکوس کردن ترتیب</button></div>}
                         </header>
                         {showQueueSave&&<div className="flex gap-2 border-b border-white/[.07] p-3"><input autoFocus value={queueName} onChange={event=>setQueueName(event.target.value)} onKeyDown={event=>{if(event.key==='Enter')void saveNamedQueue()}} className="input min-w-0 flex-1 text-sm" placeholder="نام این صف"/><button disabled={!queueName.trim()||createPlaylist.isPending||addPlaylistItems.isPending} onClick={()=>void saveNamedQueue()} className="btn-primary shrink-0 px-4 text-xs disabled:opacity-40">ذخیره</button></div>}
                         {showHistory?<div className="min-h-0 overflow-y-auto p-3">{historyItems.map((item,index)=><button key={item.id} onClick={()=>{useAppStore.getState().startQueue(historyItems,index);setShowHistory(false)}} className="mb-1.5 flex w-full items-center gap-3 rounded-2xl bg-white/[.025] p-3 text-right hover:bg-white/[.06]"><History className="h-4 w-4 shrink-0 text-dark-500"/><span dir="auto" className="min-w-0 flex-1 truncate text-sm">{item.file_name.replace(/\.[^.]+$/,'')}</span><span className="text-[10px] text-dark-500">{item.last_pos?`${Math.floor(item.last_pos/60).toLocaleString('fa-IR')} دقیقه`:''}</span></button>)}</div>:showRecommendations?<div className="min-h-0 overflow-y-auto p-3">{recommendations.map(item=><div key={item.id} className="mb-1.5 flex items-center gap-2 rounded-2xl bg-white/[.025] p-2"><button onClick={()=>useAppStore.getState().startQueue([item],0)} dir="auto" className="min-w-0 flex-1 truncate p-1 text-right text-sm">{item.file_name.replace(/\.[^.]+$/,'')}</button><button onClick={()=>{appendQueueItems([item]);setRecommendations(items=>items.filter(value=>value.id!==item.id))}} className="btn-icon h-9 w-9" title="افزودن به صف"><ListPlus className="h-4 w-4"/></button></div>)}</div>:<DndContext sensors={queueSensors} collisionDetection={closestCenter} onDragStart={({active})=>{const id=String(active.id);setActiveQueueId(id);queueDropTargetRef.current=id}} onDragCancel={()=>{setActiveQueueId(null);queueDropTargetRef.current=null}} onDragEnd={({active,over}:DragEndEvent)=>{if(over&&active.id!==over.id){const from=queueRows.findIndex(row=>row.id===String(active.id));const to=queueRows.findIndex(row=>row.id===String(over.id));if(from>=0&&to>=0)moveQueueItem(from,to)}setActiveQueueId(null);queueDropTargetRef.current=null}}>
