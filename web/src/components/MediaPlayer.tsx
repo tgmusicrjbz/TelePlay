@@ -142,6 +142,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const feedbackTimeout = useRef<ReturnType<typeof setTimeout>>();
     const backgroundPlaybackRequested = useRef(false);
     const playRequestVersion = useRef(0);
+    const userPausedEntryRef = useRef<string|null>(null);
     const restoredPausedSession = useRef(restored);
     useEffect(()=>{if(!restored)restoredPausedSession.current=false},[restored]);
     const lastTap = useRef<{ at: number; side: 'left' | 'right' } | null>(null);
@@ -387,12 +388,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         if (media) {
             if (backgroundPlaybackRequested.current || !media.paused) {
                 playRequestVersion.current++;
+                userPausedEntryRef.current=playbackEntryKey;
                 backgroundPlaybackRequested.current = false;
                 setIsPlaying(false);
                 media.pause();
                 saveProgress();
             } else {
                 restoredPausedSession.current = false;
+                userPausedEntryRef.current=null;
                 backgroundPlaybackRequested.current = true;
                 const version=++playRequestVersion.current;
                 setIsPlaying(true);
@@ -541,7 +544,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const resumeAt = Number(sessionStorage.getItem(resumeKey) || 0);
             // The pack viewer and the global minimized player are two mounts of
             // the same media, so either one may consume the hand-off position.
-            if (Number.isFinite(resumeAt) && resumeAt > 0) {
+            if (queueSource !== 'playlist' && Number.isFinite(resumeAt) && resumeAt > 0) {
                 videoRef.current.currentTime = nextDuration > 0 ? Math.min(resumeAt, Math.max(0, nextDuration - .1)) : resumeAt;
                 setCurrentTime(videoRef.current.currentTime);
                 sessionStorage.removeItem(resumeKey);
@@ -882,6 +885,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     useEffect(() => {
         if (playbackSourceReady && videoRef.current && !error) {
+            if (userPausedEntryRef.current===playbackEntryKey) return;
             if (restoredPausedSession.current && !backgroundPlaybackRequested.current) {
                 videoRef.current.pause();
                 setIsPlaying(false);

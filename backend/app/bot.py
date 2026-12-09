@@ -3583,9 +3583,11 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
                 await db.refresh(shortcut)
                 destination_warning = f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد." if unresolved_folder else ""
                 await status_msg.edit(
-                    (await save_editor_text(shortcut, db)) + destination_warning,
-                    reply_markup=post_upload_keyboard(shortcut, saving_user.id),
+                    (await save_editor_text(shortcut, db)) + destination_warning if show_editor else "✅ پیام در کمد ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.",
+                    reply_markup=post_upload_keyboard(shortcut, saving_user.id) if show_editor else None,
                 )
+                if not show_editor:
+                    asyncio.create_task(delete_preview_later(client, status_msg.chat.id, status_msg.id, 12))
                 return shortcut
 
         # Forward to storage channel
@@ -3662,6 +3664,8 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             response += f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد؛ مقصد فعلی استفاده شد."
         detail_back_targets[saving_user.id] = "files:0"
         await status_msg.edit(response if show_editor else "✅ پیام در کمد ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.", reply_markup=post_upload_keyboard(file, saving_user.id) if show_editor else None)
+        if not show_editor:
+            asyncio.create_task(delete_preview_later(client, status_msg.chat.id, status_msg.id, 12))
         return file
         
     except Exception as e:
@@ -3757,6 +3761,8 @@ async def save_replied_to_cabinet(client, message: Message):
             await db.commit()
             await db.refresh(file)
             await safe_edit(status, await save_editor_text(file, db) if private_panel else "✅ پیام در کمد ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.", reply_markup=save_editor_keyboard(file.id) if private_panel else None)
+            if not private_panel:
+                asyncio.create_task(delete_preview_later(client, status.chat.id, status.id, 12))
     except Exception:
         logger.exception("Reply save failed chat=%s user=%s", message.chat.id, message.from_user.id)
         await safe_edit(status, "❌ ذخیره انجام نشد؛ دوباره تلاش کن.")
