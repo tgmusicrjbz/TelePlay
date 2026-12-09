@@ -17,6 +17,7 @@ class CastboxTests(unittest.TestCase):
         self.assertEqual(castbox._ids("https://castbox.fm/app/castbox/player/id5598686/id950985541"), ("5598686", "950985541"))
         self.assertEqual(castbox._ids("https://castbox.fm/channel/Example-id5598686"), ("5598686", None))
         self.assertEqual(castbox._ids("https://castbox.fm/va/5598686"), ("5598686", None))
+        self.assertEqual(castbox._ids("https://castbox.fm/vi/1032517739"), (None, "1032517739"))
         self.assertEqual(castbox._ids("https://castbox.fm/channel/id5598686"), ("5598686", None))
         with self.assertRaises(ValueError):
             castbox._ids("https://evil.example/ep/950985541")

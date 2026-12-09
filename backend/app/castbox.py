@@ -95,7 +95,7 @@ def _ids(url: str) -> tuple[str | None, str | None]:
     channel_id = re.fullmatch(r"/(?:channel/id|channel/|ch/|va/|vh/)(\d+)/?", path)
     if channel_id:
         return channel_id.group(1), None
-    simple = re.search(r"/ep/(?P<eid>\d+)(?:/|$)", path)
+    simple = re.fullmatch(r"/(?:ep|vi)/(?P<eid>\d+)/?", path)
     if simple:
         return None, simple.group("eid")
     if re.fullmatch(r"/x/[A-Za-z0-9]+/?", path):
