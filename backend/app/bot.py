@@ -18,7 +18,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from pyrogram import filters, enums
 from pyrogram.errors import MessageNotModified
-from pyrogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from pyrogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, InlineQueryResultArticle, InputTextMessageContent
 from sqlalchemy import delete, func, select, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -44,6 +44,7 @@ from .link_captions import render_link_caption
 from .group_tools import consume_file_link_quota, consume_group_quota, ensure_group_cabinet_member, get_group_usage, get_group_usage_breakdown, get_or_create_group_settings, get_or_create_group_cabinet, get_group_voice, set_group_voice, is_global_admin, resolve_group_storage_channel
 from .bot_messages import bot_message
 from .bot_link_feedback import acknowledge_link_request, acknowledge_request, react_to_request, reply_to_request
+from .telegram_ephemeral import EphemeralSaveStatus, send_ephemeral_save_status
 from .instagram_inbox import pair_sender_with_telegram
 
 settings = get_settings()
@@ -3592,7 +3593,11 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
 
         # Forward to storage channel
         target_channel_id = user.storage_channel_id or settings.telegram_storage_channel_id
-        forwarded = await asyncio.wait_for(forward_to_storage_channel(message, target_channel_id), timeout=120)
+        if getattr(message, "guest_query_id", None):
+            guest_media = next((getattr(message, field, None) for field in ("video", "audio", "voice", "animation", "video_note", "document", "photo") if getattr(message, field, None)), None)
+            forwarded = await asyncio.wait_for(client.send_cached_media(target_channel_id, guest_media.file_id), timeout=120)
+        else:
+            forwarded = await asyncio.wait_for(forward_to_storage_channel(message, target_channel_id), timeout=120)
         stored_media = next((getattr(forwarded, field, None) for field in ("video", "audio", "voice", "animation", "video_note", "document") if getattr(forwarded, field, None)), None)
         if getattr(forwarded, "photo", None):
             stored_media = select_best_thumbnail(forwarded.photo.sizes)
@@ -3691,14 +3696,63 @@ async def handle_file(client, message: Message):
         upload_workers[user_id] = asyncio.create_task(_process_upload_queue(user_id))
 
 
-async def save_command_status(client, message: Message, text: str) -> tuple[Message, bool]:
-    """Keep personal save metadata out of group messages when private chat is available."""
+class GuestSaveStatus:
+    """Edit the one guest response in Saved Messages without entering a bot DM."""
+
+    def __init__(self, client, inline_message_id: str, chat_id: int):
+        self.client = client
+        self.inline_message_id = inline_message_id
+        self.chat = type("GuestChat", (), {"id": chat_id})()
+        self.id = 0
+
+    async def edit(self, text: str, **kwargs):
+        # Guest callbacks have a different delivery path, so keep this result
+        # informational until the regular editor can be supported there.
+        guest_text = text.replace("\n\nاز دکمه‌ها برای تنظیم همین مورد استفاده کن.", "\n\nبرای تنظیم کشو، تگ و توضیح از نسخهٔ وب استفاده کن.")
+        await self.client.edit_inline_text(self.inline_message_id, guest_text)
+        return self
+
+
+async def answer_guest_save(client, message: Message, text: str) -> GuestSaveStatus:
+    sent = await client.answer_guest_query(
+        message.guest_query_id,
+        InlineQueryResultArticle(
+            title="ذخیره در کمد",
+            input_message_content=InputTextMessageContent(text),
+        ),
+    )
+    return GuestSaveStatus(client, sent.inline_message_id, message.chat.id)
+
+
+async def save_command_status(client, message: Message, text: str) -> tuple[Message | GuestSaveStatus | EphemeralSaveStatus, bool]:
+    """Keep save metadata visible only to its owner."""
+    if getattr(message, "guest_query_id", None):
+        return await answer_guest_save(client, message, text), True
     if message.chat.id == message.from_user.id:
         return await reply_to_request(message, text), True
+    try:
+        return await send_ephemeral_save_status(
+            client, settings.telegram_bot_token, message.chat.id, message.from_user.id, text,
+        ), True
+    except Exception:
+        pass
     try:
         return await client.send_message(message.from_user.id, text), True
     except Exception:
         return await reply_to_request(message, "⏳ در حال ذخیره در کمد شما…"), False
+
+
+@tg_client.on_message(filters.guest_message_query_id(), group=-2)
+async def save_from_saved_messages(client, message: Message):
+    """Save a replied-to item supplied in a guest query from Saved Messages."""
+    if not getattr(message, "guest_query_id", None) or not message.from_user:
+        return
+    if message.chat.id != message.from_user.id:
+        return
+    if not re.search(r"(?:^|\s)(?:/save|save|سیو)(?:\s|$)", message.text or "", re.IGNORECASE):
+        return
+    await save_replied_to_cabinet(client, message)
+    message.stop_propagation()
 
 
 @tg_client.on_message(filters.command("save") & (filters.group | filters.private), group=-1)
@@ -3710,11 +3764,11 @@ async def save_replied_to_cabinet(client, message: Message):
         known_user = (await db.execute(select(User).where(User.telegram_id == message.from_user.id))).scalar_one_or_none()
     if ((known_user is not None and not known_user.is_active) or
             (settings.restrict_users and message.from_user.id not in settings.bootstrap_users and known_user is None)):
-        await reply_to_request(message, "اجازهٔ استفاده از این ربات را نداری.")
+        await save_command_status(client, message, "اجازهٔ استفاده از این ربات را نداری.")
         return
     source = message.reply_to_message
     if source is None:
-        await reply_to_request(message, "روی پیام موردنظر ریپلای کن و `/save` را بفرست.")
+        await save_command_status(client, message, "روی پیام موردنظر ریپلای کن و `/save` را بفرست.")
         return
     media_fields = ("video", "audio", "voice", "animation", "video_note", "document", "photo")
     if any(getattr(source, field, None) for field in media_fields):
@@ -3728,14 +3782,14 @@ async def save_replied_to_cabinet(client, message: Message):
         return
     content = telegram_text_with_links(source.text or source.caption)
     if not content or not content.strip():
-        await reply_to_request(message, "این نوع پیام قابل ذخیره نیست.")
+        await save_command_status(client, message, "این نوع پیام قابل ذخیره نیست.")
         return
     status, private_panel = await save_command_status(client, message, "⏳ دارم متن را به کمد خودت اضافه می‌کنم…")
     try:
         user = await get_or_create_user(message.from_user.id, message.from_user.username,
                                         message.from_user.first_name, message.from_user.last_name)
         target_channel = user.storage_channel_id or settings.telegram_storage_channel_id
-        stored = await forward_to_storage_channel(source, target_channel)
+        stored = await (client.send_message(target_channel, source.text or source.caption) if getattr(source, "guest_query_id", None) else forward_to_storage_channel(source, target_channel))
         caption_meta = parse_file_caption(source.text or source.caption, user_tag_exclusions(user))
         clean_content = str(caption_meta.get("clean_caption") or content).strip()
         active_drawer_id = await get_active_drawer_id(message.from_user.id)

@@ -9,6 +9,8 @@ from .config import get_settings
 from pathlib import Path
 import asyncio
 import logging
+import json
+from urllib.request import Request, urlopen
 
 
 settings = get_settings()
@@ -103,6 +105,20 @@ def spawn_background(coro, *, name: str) -> asyncio.Task:
     return task
 
 
+def _enable_guest_queries(bot_token: str) -> None:
+    """Enable Telegram Guest Mode without changing the bot's other settings."""
+    request = Request(
+        f"https://api.telegram.org/bot{bot_token}/setMySettings",
+        data=json.dumps({"supports_guest_queries": True}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request, timeout=8) as response:
+        result = json.load(response)
+    if not result.get("ok"):
+        raise RuntimeError(result.get("description") or "Guest Mode setup failed")
+
+
 async def configure_main_client(c) -> None:
     """Update commands and profile text; failures must never block the web app."""
     try:
@@ -132,6 +148,10 @@ async def configure_main_client(c) -> None:
             BotCommand("group_settings", "مدیریت ابزارها و سهمیه‌های گروه"),
             BotCommand("connect_here", "درخواست اتصال این گروه"),
         ]
+        try:
+            await asyncio.to_thread(_enable_guest_queries, settings.telegram_bot_token)
+        except Exception as error:
+            logger.warning("Could not enable Telegram Guest Mode: %s", type(error).__name__)
         await asyncio.wait_for(c.set_bot_commands(private_commands, scope=BotCommandScopeAllPrivateChats()), timeout=20)
         await asyncio.wait_for(c.set_bot_commands(group_commands, scope=BotCommandScopeAllGroupChats()), timeout=20)
         web_url = settings.web_base_url.rstrip("/")
