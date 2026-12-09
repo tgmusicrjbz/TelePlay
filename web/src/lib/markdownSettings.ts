@@ -38,6 +38,36 @@ export const defaultMarkdownPalette:MarkdownPalette={
     codeText:'#e2e8f0',codeBackground:'#10141d',
 };
 
+export const markdownThemeJsonTemplate={
+    name:'تم دلخواه من',
+    colors:{...defaultMarkdownPalette},
+};
+
+export function parseMarkdownThemeJson(source:string):{name:string;palette:MarkdownPalette}{
+    let data:unknown;
+    try{data=JSON.parse(source)}catch{throw new Error('ساختار فایل JSON معتبر نیست.')}
+    if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('فایل باید یک شیء JSON با name و colors باشد.');
+    const record=data as Record<string,unknown>;
+    const name=typeof record.name==='string'?record.name.trim():'';
+    if(!name||name.length>80)throw new Error('نام تم باید بین ۱ تا ۸۰ نویسه باشد.');
+    const colors=record.colors;
+    if(!colors||typeof colors!=='object'||Array.isArray(colors))throw new Error('بخش colors باید یک شیء شامل رنگ‌ها باشد.');
+    const values=colors as Record<string,unknown>;
+    const known=Object.keys(defaultMarkdownPalette);
+    const unknown=Object.keys(values).filter(key=>!known.includes(key));
+    if(unknown.length)throw new Error(`کلید رنگ ناشناخته: ${unknown.join('، ')}`);
+    if(!Object.keys(values).length)throw new Error('دست‌کم یک رنگ را در بخش colors مشخص کن.');
+    const palette={...defaultMarkdownPalette};
+    for(const key of known as (keyof MarkdownPalette)[]){
+        if(!(key in values))continue;
+        const color=values[key];
+        if(typeof color!=='string'||!/^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$/.test(color))
+            throw new Error(`رنگ «${key}» باید کد HEX مانند #a855f7 باشد.`);
+        palette[key]=color.length===4?`#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}`.toLowerCase():color.toLowerCase();
+    }
+    return {name,palette};
+}
+
 export const markdownBuiltInPalettes:Record<string,MarkdownPalette>={
     dark:{...defaultMarkdownPalette},
     gray:{...defaultMarkdownPalette,background:'#242933',surface:'#2c323d',border:'#4a5260'},

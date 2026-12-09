@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fa" dir="rtl" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/komod.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#7c3aed" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="کمد" />
+    <title>کمد | درایو ابری تلگرام</title>
+    <meta
+      name="description"
+      content="کمد، درایو ابری تلگرام برای ذخیره، جست‌وجو، پخش و مرتب‌سازی همه فایل‌ها"
+    />
+    <meta property="og:title" content="کمد؛ درایو ابری تلگرام" />
+    <meta property="og:description" content="فایل‌های تلگرامت را یکجا ذخیره، مرتب و پخش کن." />
+    <meta property="og:image" content="/komod-512.png" />
+    <!-- Keep recovery usable even when the hashed application stylesheet is the broken asset. -->
+    <style>
+      html,body{min-height:100%;background:#070b16;color:#f8fafc}body{margin:0;font-family:Vazirmatn,Tahoma,system-ui,-apple-system,sans-serif}
+      .komod-startup-status{display:none;position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));z-index:2147483646;transform:translateX(-50%);align-items:center;gap:9px;width:-moz-max-content;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:11px 14px;border:1px solid #a855f733;border-radius:14px;color:#e2e8f0;background:#0f172af2;box-shadow:0 18px 45px #0009;font-size:12px;line-height:1.7;text-align:center;white-space:normal;backdrop-filter:blur(18px)}
+      .komod-boot-spinner{width:16px;height:16px;flex:0 0 auto;border:2px solid #d8b4fe;border-top-color:transparent;border-radius:999px;animation:komod-spin .8s linear infinite}
+      #komod-recovery:disabled{cursor:wait;opacity:.82}#komod-recovery .komod-boot-spinner{width:17px;height:17px}
+      @keyframes komod-spin{to{transform:rotate(360deg)}}
+      @media(prefers-reduced-motion:reduce){.komod-boot-spinner{animation-duration:1.8s}}
+    </style>
+    <!-- Reading fonts are attached after first paint; they never gate offline boot. -->
+    <script type="module" crossorigin src="/assets/index-CTiidEHJ.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/data-vendor-ZIRLTsl4.js">
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-CtrROGV_.js">
+    <link rel="modulepreload" crossorigin href="/assets/icons-vendor-eOlCd40z.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DoobEJYa.css">
+  </head>
+  <body class="bg-dark-950 text-white">
+    <div id="root"></div>
+    <div id="komod-startup-status" class="komod-startup-status" role="status" aria-live="polite"><span class="komod-boot-spinner" aria-hidden="true"></span><span data-komod-startup-copy>در حال آماده‌سازی کمد…</span></div>
+    <button id="komod-recovery" type="button" aria-label="بازیابی کمد" style="display:none;align-items:center;gap:8px;position:fixed;left:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:2147483647;border:1px solid rgb(168 85 247 / .28);border-radius:16px;padding:11px 14px;background:rgb(15 23 42 / .96);color:#f8fafc;font:600 13px Vazirmatn,Tahoma,system-ui;box-shadow:0 18px 45px #0009;backdrop-filter:blur(18px)"><span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>بازیابی کمد</span></button>
+    <script src="/boot.js"></script>
+  </body>
+</html>

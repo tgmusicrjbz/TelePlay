@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultMarkdownPalette, getMarkdownReaderLayout, getMarkdownSettings, getMarkdownThemeOptions, saveHiddenMarkdownBuiltIns, saveMarkdownCustomThemes, saveMarkdownReaderLayout, saveMarkdownSettings } from './markdownSettings';
+import { defaultMarkdownPalette, getMarkdownReaderLayout, getMarkdownSettings, getMarkdownThemeOptions, markdownThemeJsonTemplate, parseMarkdownThemeJson, saveHiddenMarkdownBuiltIns, saveMarkdownCustomThemes, saveMarkdownReaderLayout, saveMarkdownSettings } from './markdownSettings';
 
 describe('markdown settings', () => {
     beforeEach(() => localStorage.clear());
@@ -43,5 +43,21 @@ describe('markdown settings', () => {
         const options = getMarkdownThemeOptions();
         expect(options).not.toContainEqual(expect.objectContaining({ value: 'gray' }));
         expect(options).toContainEqual({ value: 'custom:personal', label: '🎨 شخصی' });
+    });
+
+    it('imports a named palette with every available color', () => {
+        const theme=parseMarkdownThemeJson(JSON.stringify({...markdownThemeJsonTemplate,name:'شب آرام',colors:{...markdownThemeJsonTemplate.colors,heading1:'#abc'}}));
+        expect(theme.name).toBe('شب آرام');
+        expect(theme.palette.heading1).toBe('#aabbcc');
+        expect(Object.keys(theme.palette)).toEqual(Object.keys(defaultMarkdownPalette));
+    });
+
+    it('fills omitted colors and rejects unknown or unsafe values', () => {
+        const theme=parseMarkdownThemeJson(JSON.stringify({name:'یک رنگ',colors:{link:'#123456'}}));
+        expect(theme.palette.link).toBe('#123456');
+        expect(theme.palette.text).toBe(defaultMarkdownPalette.text);
+        expect(()=>parseMarkdownThemeJson(JSON.stringify({name:'اشتباه',colors:{headingOne:'#fff'}}))).toThrow('headingOne');
+        expect(()=>parseMarkdownThemeJson(JSON.stringify({name:'ناامن',colors:{link:'red; background:url(x)'}}))).toThrow('link');
+        expect(()=>parseMarkdownThemeJson('{')).toThrow('JSON');
     });
 });

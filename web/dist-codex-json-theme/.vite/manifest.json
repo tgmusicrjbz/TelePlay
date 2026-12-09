@@ -1,0 +1,943 @@
+{
+  "_FileBrowser-6b3mdweC.js": {
+    "file": "assets/FileBrowser-6b3mdweC.js",
+    "name": "FileBrowser",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-ZIRLTsl4.js",
+      "_react-vendor-CtrROGV_.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ],
+    "dynamicImports": [
+      "src/components/SettingsPage.tsx",
+      "_MarkdownContent-BzWvt6Jj.js",
+      "src/components/PlaylistBrowser.tsx",
+      "src/components/DownloadsPage.tsx",
+      "src/components/RoomsPage.tsx",
+      "src/components/PackModal.tsx",
+      "src/components/PackModal.tsx",
+      "src/components/DescriptionModal.tsx"
+    ]
+  },
+  "_InternalFileLinkPicker-Dc2dK8RE.js": {
+    "file": "assets/InternalFileLinkPicker-Dc2dK8RE.js",
+    "name": "InternalFileLinkPicker",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js"
+    ]
+  },
+  "_MarkdownContent-!~{00j}~.js": {
+    "file": "assets/MarkdownContent-CGDMb_Zn.css",
+    "src": "_MarkdownContent-!~{00j}~.js"
+  },
+  "_MarkdownContent-BzWvt6Jj.js": {
+    "file": "assets/MarkdownContent-BzWvt6Jj.js",
+    "name": "MarkdownContent",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_markdown-vendor-D0jguJYQ.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_markdown-parser-BP37BLTX.js",
+      "_icons-vendor-eOlCd40z.js"
+    ],
+    "css": [
+      "assets/MarkdownContent-CGDMb_Zn.css"
+    ],
+    "assets": [
+      "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",
+      "assets/KaTeX_AMS-Regular-DMm9YOAa.woff",
+      "assets/KaTeX_AMS-Regular-DRggAlZN.ttf",
+      "assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2",
+      "assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff",
+      "assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf",
+      "assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2",
+      "assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff",
+      "assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf",
+      "assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2",
+      "assets/KaTeX_Fraktur-Bold-BsDP51OF.woff",
+      "assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf",
+      "assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2",
+      "assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff",
+      "assets/KaTeX_Fraktur-Regular-CB_wures.ttf",
+      "assets/KaTeX_Main-Bold-Cx986IdX.woff2",
+      "assets/KaTeX_Main-Bold-Jm3AIy58.woff",
+      "assets/KaTeX_Main-Bold-waoOVXN0.ttf",
+      "assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2",
+      "assets/KaTeX_Main-BoldItalic-SpSLRI95.woff",
+      "assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf",
+      "assets/KaTeX_Main-Italic-NWA7e6Wa.woff2",
+      "assets/KaTeX_Main-Italic-BMLOBm91.woff",
+      "assets/KaTeX_Main-Italic-3WenGoN9.ttf",
+      "assets/KaTeX_Main-Regular-B22Nviop.woff2",
+      "assets/KaTeX_Main-Regular-Dr94JaBh.woff",
+      "assets/KaTeX_Main-Regular-ypZvNtVU.ttf",
+      "assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2",
+      "assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff",
+      "assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf",
+      "assets/KaTeX_Math-Italic-t53AETM-.woff2",
+      "assets/KaTeX_Math-Italic-DA0__PXp.woff",
+      "assets/KaTeX_Math-Italic-flOr_0UB.ttf",
+      "assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2",
+      "assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff",
+      "assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf",
+      "assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2",
+      "assets/KaTeX_SansSerif-Italic-DN2j7dab.woff",
+      "assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf",
+      "assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2",
+      "assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff",
+      "assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf",
+      "assets/KaTeX_Script-Regular-D3wIWfF6.woff2",
+      "assets/KaTeX_Script-Regular-D5yQViql.woff",
+      "assets/KaTeX_Script-Regular-C5JkGWo-.ttf",
+      "assets/KaTeX_Size1-Regular-mCD8mA8B.woff2",
+      "assets/KaTeX_Size1-Regular-C195tn64.woff",
+      "assets/KaTeX_Size1-Regular-Dbsnue_I.ttf",
+      "assets/KaTeX_Size2-Regular-Dy4dx90m.woff2",
+      "assets/KaTeX_Size2-Regular-oD1tc_U0.woff",
+      "assets/KaTeX_Size2-Regular-B7gKUWhC.ttf",
+      "assets/KaTeX_Size3-Regular-CTq5MqoE.woff",
+      "assets/KaTeX_Size3-Regular-DgpXs0kz.ttf",
+      "assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2",
+      "assets/KaTeX_Size4-Regular-BF-4gkZK.woff",
+      "assets/KaTeX_Size4-Regular-DWFBv043.ttf",
+      "assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2",
+      "assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff",
+      "assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf"
+    ]
+  },
+  "_ModalShell-BRwcJNDB.js": {
+    "file": "assets/ModalShell-BRwcJNDB.js",
+    "name": "ModalShell",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_react-vendor-CtrROGV_.js",
+      "_icons-vendor-eOlCd40z.js"
+    ]
+  },
+  "_TagChips-Dnoj9UXW.js": {
+    "file": "assets/TagChips-Dnoj9UXW.js",
+    "name": "TagChips",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js"
+    ]
+  },
+  "_ZoomableImage-BZImIquo.js": {
+    "file": "assets/ZoomableImage-BZImIquo.js",
+    "name": "ZoomableImage",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js"
+    ]
+  },
+  "_data-vendor-ZIRLTsl4.js": {
+    "file": "assets/data-vendor-ZIRLTsl4.js",
+    "name": "data-vendor"
+  },
+  "_deviceDownload-hLIz4BwZ.js": {
+    "file": "assets/deviceDownload-hLIz4BwZ.js",
+    "name": "deviceDownload",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_fileNames-J5P6XdpE.js": {
+    "file": "assets/fileNames-J5P6XdpE.js",
+    "name": "fileNames"
+  },
+  "_icons-vendor-eOlCd40z.js": {
+    "file": "assets/icons-vendor-eOlCd40z.js",
+    "name": "icons-vendor",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js"
+    ]
+  },
+  "_interaction-vendor-BEIIuJic.js": {
+    "file": "assets/interaction-vendor-BEIIuJic.js",
+    "name": "interaction-vendor",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "_keyboardShortcuts-CyWjtF0_.js": {
+    "file": "assets/keyboardShortcuts-CyWjtF0_.js",
+    "name": "keyboardShortcuts",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_react-vendor-CtrROGV_.js",
+      "_icons-vendor-eOlCd40z.js"
+    ]
+  },
+  "_markdown-parser-BP37BLTX.js": {
+    "file": "assets/markdown-parser-BP37BLTX.js",
+    "name": "markdown-parser",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js"
+    ]
+  },
+  "_markdown-vendor-D0jguJYQ.js": {
+    "file": "assets/markdown-vendor-D0jguJYQ.js",
+    "name": "markdown-vendor"
+  },
+  "_react-vendor-CtrROGV_.js": {
+    "file": "assets/react-vendor-CtrROGV_.js",
+    "name": "react-vendor",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js"
+    ]
+  },
+  "_shallow-DcqxRz1c.js": {
+    "file": "assets/shallow-DcqxRz1c.js",
+    "name": "shallow",
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js"
+    ]
+  },
+  "index.html": {
+    "file": "assets/index-CTiidEHJ.js",
+    "name": "index",
+    "src": "index.html",
+    "isEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_react-vendor-CtrROGV_.js",
+      "_icons-vendor-eOlCd40z.js"
+    ],
+    "dynamicImports": [
+      "src/components/GlobalContextMenu.tsx",
+      "src/components/MediaPlayer.tsx",
+      "src/components/ContentPreview.tsx",
+      "src/components/AddToPlaylistDialog.tsx",
+      "src/components/FileDetailsSheet.tsx",
+      "src/components/FileAIToolsModal.tsx",
+      "src/components/PublicSharePage.tsx",
+      "_FileBrowser-6b3mdweC.js",
+      "src/components/GroupCabinetPage.tsx"
+    ],
+    "css": [
+      "assets/index-DoobEJYa.css"
+    ],
+    "assets": [
+      "assets/vazirmatn-arabic-wght-normal-Cafbb7Zc.woff2",
+      "assets/vazirmatn-latin-wght-normal-BFexNX-K.woff2"
+    ]
+  },
+  "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2": {
+    "file": "assets/vazirmatn-arabic-wght-normal-Cafbb7Zc.woff2",
+    "src": "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2"
+  },
+  "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2": {
+    "file": "assets/vazirmatn-latin-wght-normal-BFexNX-K.woff2",
+    "src": "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.ttf": {
+    "file": "assets/KaTeX_AMS-Regular-DRggAlZN.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff": {
+    "file": "assets/KaTeX_AMS-Regular-DMm9YOAa.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff2": {
+    "file": "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.ttf": {
+    "file": "assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff": {
+    "file": "assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff2": {
+    "file": "assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.ttf": {
+    "file": "assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff": {
+    "file": "assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff2": {
+    "file": "assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.ttf": {
+    "file": "assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff": {
+    "file": "assets/KaTeX_Fraktur-Bold-BsDP51OF.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff2": {
+    "file": "assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.ttf": {
+    "file": "assets/KaTeX_Fraktur-Regular-CB_wures.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff": {
+    "file": "assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff2": {
+    "file": "assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Bold.ttf": {
+    "file": "assets/KaTeX_Main-Bold-waoOVXN0.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff": {
+    "file": "assets/KaTeX_Main-Bold-Jm3AIy58.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff2": {
+    "file": "assets/KaTeX_Main-Bold-Cx986IdX.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.ttf": {
+    "file": "assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff": {
+    "file": "assets/KaTeX_Main-BoldItalic-SpSLRI95.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff2": {
+    "file": "assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Italic.ttf": {
+    "file": "assets/KaTeX_Main-Italic-3WenGoN9.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Italic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff": {
+    "file": "assets/KaTeX_Main-Italic-BMLOBm91.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff2": {
+    "file": "assets/KaTeX_Main-Italic-NWA7e6Wa.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Regular.ttf": {
+    "file": "assets/KaTeX_Main-Regular-ypZvNtVU.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff": {
+    "file": "assets/KaTeX_Main-Regular-Dr94JaBh.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2": {
+    "file": "assets/KaTeX_Main-Regular-B22Nviop.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.ttf": {
+    "file": "assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff": {
+    "file": "assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff2": {
+    "file": "assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-Italic.ttf": {
+    "file": "assets/KaTeX_Math-Italic-flOr_0UB.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-Italic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff": {
+    "file": "assets/KaTeX_Math-Italic-DA0__PXp.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff2": {
+    "file": "assets/KaTeX_Math-Italic-t53AETM-.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.ttf": {
+    "file": "assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff": {
+    "file": "assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff2": {
+    "file": "assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.ttf": {
+    "file": "assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff": {
+    "file": "assets/KaTeX_SansSerif-Italic-DN2j7dab.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff2": {
+    "file": "assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.ttf": {
+    "file": "assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff": {
+    "file": "assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff2": {
+    "file": "assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Script-Regular.ttf": {
+    "file": "assets/KaTeX_Script-Regular-C5JkGWo-.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Script-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff": {
+    "file": "assets/KaTeX_Script-Regular-D5yQViql.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff2": {
+    "file": "assets/KaTeX_Script-Regular-D3wIWfF6.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.ttf": {
+    "file": "assets/KaTeX_Size1-Regular-Dbsnue_I.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff": {
+    "file": "assets/KaTeX_Size1-Regular-C195tn64.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff2": {
+    "file": "assets/KaTeX_Size1-Regular-mCD8mA8B.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.ttf": {
+    "file": "assets/KaTeX_Size2-Regular-B7gKUWhC.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff": {
+    "file": "assets/KaTeX_Size2-Regular-oD1tc_U0.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff2": {
+    "file": "assets/KaTeX_Size2-Regular-Dy4dx90m.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.ttf": {
+    "file": "assets/KaTeX_Size3-Regular-DgpXs0kz.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.woff": {
+    "file": "assets/KaTeX_Size3-Regular-CTq5MqoE.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.ttf": {
+    "file": "assets/KaTeX_Size4-Regular-DWFBv043.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff": {
+    "file": "assets/KaTeX_Size4-Regular-BF-4gkZK.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff2": {
+    "file": "assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.ttf": {
+    "file": "assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff": {
+    "file": "assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2": {
+    "file": "assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2"
+  },
+  "src/components/AIModelsAdminPanel.tsx": {
+    "file": "assets/AIModelsAdminPanel-BWL7jqxk.js",
+    "name": "AIModelsAdminPanel",
+    "src": "src/components/AIModelsAdminPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/AddToPlaylistDialog.tsx": {
+    "file": "assets/AddToPlaylistDialog-BiRYwSQg.js",
+    "name": "AddToPlaylistDialog",
+    "src": "src/components/AddToPlaylistDialog.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/AdminAnalyticsDashboard.tsx": {
+    "file": "assets/AdminAnalyticsDashboard-S7MQIEc7.js",
+    "name": "AdminAnalyticsDashboard",
+    "src": "src/components/AdminAnalyticsDashboard.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/AdminGroupsSettings.tsx": {
+    "file": "assets/AdminGroupsSettings-CC54NE0w.js",
+    "name": "AdminGroupsSettings",
+    "src": "src/components/AdminGroupsSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/BotMessagesSettings.tsx": {
+    "file": "assets/BotMessagesSettings-Bvlixvm-.js",
+    "name": "BotMessagesSettings",
+    "src": "src/components/BotMessagesSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/CardDisplaySettings.tsx": {
+    "file": "assets/CardDisplaySettings-DU0m38kp.js",
+    "name": "CardDisplaySettings",
+    "src": "src/components/CardDisplaySettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_FileBrowser-6b3mdweC.js",
+      "index.html",
+      "_react-vendor-CtrROGV_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ]
+  },
+  "src/components/ContentPreview.tsx": {
+    "file": "assets/ContentPreview-B1poTAdJ.js",
+    "name": "ContentPreview",
+    "src": "src/components/ContentPreview.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_MarkdownContent-BzWvt6Jj.js",
+      "_InternalFileLinkPicker-Dc2dK8RE.js",
+      "_ZoomableImage-BZImIquo.js",
+      "_deviceDownload-hLIz4BwZ.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js",
+      "_markdown-vendor-D0jguJYQ.js",
+      "_markdown-parser-BP37BLTX.js",
+      "_ModalShell-BRwcJNDB.js"
+    ]
+  },
+  "src/components/DeliverySettingsPanel.tsx": {
+    "file": "assets/DeliverySettingsPanel-DYnBZy6b.js",
+    "name": "DeliverySettingsPanel",
+    "src": "src/components/DeliverySettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/DescriptionModal.tsx": {
+    "file": "assets/DescriptionModal-aEa-XWKn.js",
+    "name": "DescriptionModal",
+    "src": "src/components/DescriptionModal.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_InternalFileLinkPicker-Dc2dK8RE.js",
+      "_MarkdownContent-BzWvt6Jj.js",
+      "index.html",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_markdown-vendor-D0jguJYQ.js",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_react-vendor-CtrROGV_.js",
+      "_markdown-parser-BP37BLTX.js"
+    ]
+  },
+  "src/components/DownloadsPage.tsx": {
+    "file": "assets/DownloadsPage-O6iHhVWd.js",
+    "name": "DownloadsPage",
+    "src": "src/components/DownloadsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_interaction-vendor-BEIIuJic.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_FileBrowser-6b3mdweC.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_react-vendor-CtrROGV_.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ]
+  },
+  "src/components/FileAIToolsModal.tsx": {
+    "file": "assets/FileAIToolsModal-Dq-UU0Ob.js",
+    "name": "FileAIToolsModal",
+    "src": "src/components/FileAIToolsModal.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/FileDetailsSheet.tsx": {
+    "file": "assets/FileDetailsSheet-BwEvcH4b.js",
+    "name": "FileDetailsSheet",
+    "src": "src/components/FileDetailsSheet.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_TagChips-Dnoj9UXW.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/GlobalContextMenu.tsx": {
+    "file": "assets/GlobalContextMenu-Cmguj7VR.js",
+    "name": "GlobalContextMenu",
+    "src": "src/components/GlobalContextMenu.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_deviceDownload-hLIz4BwZ.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/GroupCabinetPage.tsx": {
+    "file": "assets/GroupCabinetPage-KokNKceh.js",
+    "name": "GroupCabinetPage",
+    "src": "src/components/GroupCabinetPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/HelpCenter.tsx": {
+    "file": "assets/HelpCenter-CoZqGJJ4.js",
+    "name": "HelpCenter",
+    "src": "src/components/HelpCenter.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_icons-vendor-eOlCd40z.js"
+    ]
+  },
+  "src/components/InstagramInboxSettings.tsx": {
+    "file": "assets/InstagramInboxSettings-Csns1loM.js",
+    "name": "InstagramInboxSettings",
+    "src": "src/components/InstagramInboxSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/KeyboardShortcutsPanel.tsx": {
+    "file": "assets/KeyboardShortcutsPanel-DC-2vs9v.js",
+    "name": "KeyboardShortcutsPanel",
+    "src": "src/components/KeyboardShortcutsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/LinkBatchReports.tsx": {
+    "file": "assets/LinkBatchReports-D_NSkd2Z.js",
+    "name": "LinkBatchReports",
+    "src": "src/components/LinkBatchReports.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/LinkCaptionSettings.tsx": {
+    "file": "assets/LinkCaptionSettings-DmW5MEpI.js",
+    "name": "LinkCaptionSettings",
+    "src": "src/components/LinkCaptionSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/MarkdownSettingsPanel.tsx": {
+    "file": "assets/MarkdownSettingsPanel-BdeIgDMG.js",
+    "name": "MarkdownSettingsPanel",
+    "src": "src/components/MarkdownSettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_MarkdownContent-BzWvt6Jj.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js",
+      "_markdown-vendor-D0jguJYQ.js",
+      "index.html",
+      "_markdown-parser-BP37BLTX.js"
+    ]
+  },
+  "src/components/MediaPlayer.tsx": {
+    "file": "assets/MediaPlayer-ZJ9BjjQV.js",
+    "name": "MediaPlayer",
+    "src": "src/components/MediaPlayer.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_interaction-vendor-BEIIuJic.js",
+      "_shallow-DcqxRz1c.js",
+      "_fileNames-J5P6XdpE.js",
+      "_deviceDownload-hLIz4BwZ.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/MediaStudioPage.tsx": {
+    "file": "assets/MediaStudioPage-DPNZIrd6.js",
+    "name": "MediaStudioPage",
+    "src": "src/components/MediaStudioPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_FileBrowser-6b3mdweC.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ]
+  },
+  "src/components/PackModal.tsx": {
+    "file": "assets/PackModal-B8rV2RRR.js",
+    "name": "PackModal",
+    "src": "src/components/PackModal.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_MarkdownContent-BzWvt6Jj.js",
+      "src/components/MediaPlayer.tsx",
+      "_InternalFileLinkPicker-Dc2dK8RE.js",
+      "_ZoomableImage-BZImIquo.js",
+      "_FileBrowser-6b3mdweC.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js",
+      "_markdown-vendor-D0jguJYQ.js",
+      "_markdown-parser-BP37BLTX.js",
+      "_interaction-vendor-BEIIuJic.js",
+      "_shallow-DcqxRz1c.js",
+      "_fileNames-J5P6XdpE.js",
+      "_deviceDownload-hLIz4BwZ.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_TagChips-Dnoj9UXW.js"
+    ]
+  },
+  "src/components/PlaylistBrowser.tsx": {
+    "file": "assets/PlaylistBrowser-DxgvMbJP.js",
+    "name": "PlaylistBrowser",
+    "src": "src/components/PlaylistBrowser.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_react-vendor-CtrROGV_.js",
+      "_interaction-vendor-BEIIuJic.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_FileBrowser-6b3mdweC.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ]
+  },
+  "src/components/PublicSharePage.tsx": {
+    "file": "assets/PublicSharePage-C42QkyZ9.js",
+    "name": "PublicSharePage",
+    "src": "src/components/PublicSharePage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "_fileNames-J5P6XdpE.js",
+      "_react-vendor-CtrROGV_.js",
+      "_icons-vendor-eOlCd40z.js"
+    ]
+  },
+  "src/components/RoomsPage.tsx": {
+    "file": "assets/RoomsPage-l-s5T769.js",
+    "name": "RoomsPage",
+    "src": "src/components/RoomsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/SettingsPage.tsx": {
+    "file": "assets/SettingsPage-Z2CsvVGl.js",
+    "name": "SettingsPage",
+    "src": "src/components/SettingsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-ZIRLTsl4.js",
+      "_FileBrowser-6b3mdweC.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_react-vendor-CtrROGV_.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ],
+    "dynamicImports": [
+      "src/components/TagSettingsPanel.tsx",
+      "src/components/TagSettingsPanel.tsx",
+      "src/components/TransferCenter.tsx",
+      "src/components/TTSSettingsPanel.tsx",
+      "src/components/MarkdownSettingsPanel.tsx",
+      "src/components/KeyboardShortcutsPanel.tsx",
+      "src/components/LinkCaptionSettings.tsx",
+      "src/components/LinkBatchReports.tsx",
+      "src/components/AdminAnalyticsDashboard.tsx",
+      "src/components/CardDisplaySettings.tsx",
+      "src/components/DeliverySettingsPanel.tsx",
+      "src/components/BotMessagesSettings.tsx",
+      "src/components/AdminGroupsSettings.tsx",
+      "src/components/AIModelsAdminPanel.tsx",
+      "src/components/InstagramInboxSettings.tsx",
+      "src/components/HelpCenter.tsx",
+      "src/components/MediaStudioPage.tsx"
+    ]
+  },
+  "src/components/TTSSettingsPanel.tsx": {
+    "file": "assets/TTSSettingsPanel-DYUTUJfS.js",
+    "name": "TTSSettingsPanel",
+    "src": "src/components/TTSSettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_FileBrowser-6b3mdweC.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js",
+      "_TagChips-Dnoj9UXW.js",
+      "_ModalShell-BRwcJNDB.js",
+      "_shallow-DcqxRz1c.js",
+      "_deviceDownload-hLIz4BwZ.js"
+    ]
+  },
+  "src/components/TagSettingsPanel.tsx": {
+    "file": "assets/TagSettingsPanel-D36akNLv.js",
+    "name": "TagSettingsPanel",
+    "src": "src/components/TagSettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_keyboardShortcuts-CyWjtF0_.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  },
+  "src/components/TransferCenter.tsx": {
+    "file": "assets/TransferCenter-CmXlAZ-g.js",
+    "name": "TransferCenter",
+    "src": "src/components/TransferCenter.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-ZIRLTsl4.js",
+      "index.html",
+      "_deviceDownload-hLIz4BwZ.js",
+      "_icons-vendor-eOlCd40z.js",
+      "_react-vendor-CtrROGV_.js"
+    ]
+  }
+}
