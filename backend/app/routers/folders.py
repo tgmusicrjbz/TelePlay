@@ -83,7 +83,9 @@ async def resolve_incoming_folder(db: AsyncSession, user: User, file_type: str) 
         routing = {}
     folder_id = routing.get("folder_id")
     if routing.get("mode") == "type":
-        folder_id = (routing.get("types") or {}).get(file_type, folder_id)
+        type_folder_id = (routing.get("types") or {}).get(file_type)
+        if type_folder_id is not None:
+            folder_id = type_folder_id
     if folder_id is not None:
         folder = (await db.execute(select(Folder).where(Folder.id == folder_id, Folder.user_id == user.id))).scalar_one_or_none()
         if folder is not None:

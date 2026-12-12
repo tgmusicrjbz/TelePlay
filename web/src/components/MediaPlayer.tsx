@@ -2,7 +2,7 @@
  * MediaPlayer - full screen video/audio player
  */
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, PictureInPicture2, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
+import { X, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
 import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -69,7 +69,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const removePlaylistItem = useRemovePlaylistItem();
     const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
-    const floatingControlsRef = useRef<Window|null>(null);
     const playlistEntry = file as TelegramFile & { _playlistId?: number; _playlistItemId?: number };
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = `${file.id}:${file.stream_url}`;
@@ -121,7 +120,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const saved = Number(localStorage.getItem('komod-playback-speed') || 1);
         return PLAYBACK_SPEEDS.includes(saved as typeof PLAYBACK_SPEEDS[number]) ? saved : 1;
     });
-    const [isPiP, setIsPiP] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [showLoadingStatus,setShowLoadingStatus]=useState(false);
     useEffect(()=>{if(!isLoading){setShowLoadingStatus(false);return}const timer=window.setTimeout(()=>setShowLoadingStatus(true),450);return()=>window.clearTimeout(timer)},[isLoading]);
@@ -443,39 +441,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             await document.exitFullscreen();
         }
     };
-
-    const togglePiP = async () => {
-        if (document.pictureInPictureElement) {
-            await document.exitPictureInPicture();
-            setIsPiP(false);
-        } else if (videoRef.current) {
-            await videoRef.current.requestPictureInPicture();
-            setIsPiP(true);
-        }
-    };
-
-    const floatingControlsApi = (window as Window & {documentPictureInPicture?: {requestWindow:(options:{width:number;height:number})=>Promise<Window>}}).documentPictureInPicture;
-    const openFloatingControls = async () => {
-        if (!floatingControlsApi) { if (isVideo) await togglePiP(); return; }
-        if (floatingControlsRef.current && !floatingControlsRef.current.closed) { floatingControlsRef.current.focus(); return; }
-        try {
-            const pipWindow=await floatingControlsApi.requestWindow({width:320,height:132});
-            floatingControlsRef.current=pipWindow;
-            const doc=pipWindow.document;
-            const style=doc.createElement('style');
-            style.textContent='*{box-sizing:border-box}body{margin:0;padding:14px;background:#111827;color:#fff;font:13px system-ui;direction:rtl}strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav{display:flex;justify-content:center;gap:12px;margin-top:12px}button{border:0;border-radius:12px;background:#374151;color:white;min-width:48px;height:40px;cursor:pointer}button.play{background:#7c3aed}';
-            doc.head.appendChild(style);
-            const title=doc.createElement('strong');title.id='floating-title';title.textContent=cleanFileName;doc.body.appendChild(title);
-            const controls=doc.createElement('nav');
-            const button=(label:string,action:()=>void,cls='')=>{const el=doc.createElement('button');el.textContent=label;el.className=cls;el.addEventListener('click',action);controls.appendChild(el);return el};
-            button('قبلی',()=>playPrevious());
-            const playButton=button(isPlaying?'مکث':'پخش',()=>{const media=videoRef.current;if(media){if(media.paused)void media.play();else media.pause()}},'play');playButton.id='floating-play';
-            button('بعدی',()=>playNext());
-            doc.body.appendChild(controls);
-            pipWindow.addEventListener('pagehide',()=>{if(floatingControlsRef.current===pipWindow)floatingControlsRef.current=null},{once:true});
-        } catch { addToast('پنجرهٔ شناور در این مرورگر باز نشد.','error'); }
-    };
-    useEffect(()=>()=>{floatingControlsRef.current?.close();floatingControlsRef.current=null},[]);
 
     const setSpeed = (nextSpeed: number, closeMenu = true) => {
         setPlaybackSpeed(nextSpeed);
@@ -973,7 +938,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
     const cleanFileName = withoutFileExtension(normalizedFileName);
-    useEffect(()=>{const doc=floatingControlsRef.current?.document;if(!doc)return;const title=doc.getElementById('floating-title');if(title)title.textContent=cleanFileName;const play=doc.getElementById('floating-play');if(play)play.textContent=isPlaying?'مکث':'پخش'},[cleanFileName,isPlaying]);
     const queuePosition = hasQueue && queueIndex >= 0 ? queueIndex + 1 : 1;
     const queueLength = hasQueue ? playQueue.length : 1;
     const token = localStorage.getItem('access_token');
@@ -1203,7 +1167,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
                             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                         </button>
-                        {(floatingControlsApi||isVideo&&document.pictureInPictureEnabled)&&<button onClick={()=>void openFloatingControls()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary-200 hover:bg-white/10" title="پنجرهٔ شناور پخش" aria-label="پنجرهٔ شناور پخش"><PictureInPicture2 className="h-4 w-4"/></button>}
                         <button onClick={() => setMiniPlayerMode('bar')} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-dark-300 transition hover:bg-white/10 hover:text-white" title="نمایش نوار پخش پایین" aria-label="نمایش نوار پخش پایین">
                             <PanelBottomOpen className="h-4 w-4" />
                         </button>
@@ -1245,7 +1208,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         </div>
                     )}
                     <div className="flex shrink-0 items-center gap-0.5">
-                        {(floatingControlsApi||isVideo&&document.pictureInPictureEnabled)&&<button onClick={()=>void openFloatingControls()} className="btn-icon h-8 w-8" title="پنجرهٔ شناور پخش" aria-label="پنجرهٔ شناور پخش"><PictureInPicture2 className="h-4 w-4"/></button>}
                         <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon h-8 w-8" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
                         <button onClick={onClose} className="btn-icon h-8 w-8 hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
                     </div>
@@ -1307,7 +1269,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 {hasQueue && <button className={`flex min-h-10 w-full items-center justify-start gap-2 rounded-lg px-2.5 text-right text-xs transition ${autoAdvance?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={() => {setAutoAdvance(!autoAdvance);setShowMoreMenu(false)}}><ListEnd className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1 text-right">پخش پیوسته</span><span className="text-[10px] opacity-75">{autoAdvance ? 'روشن' : 'خاموش'}</span></button>}
                                 <button data-player-sleep-menu className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition ${sleepMode!=='off'?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={() => setShowSleepMenu(open=>!open)} aria-expanded={showSleepMenu}><Clock3 className="h-4 w-4 shrink-0"/><span>تایمر خواب</span><ChevronDown className={`mr-auto h-3.5 w-3.5 transition-transform ${showSleepMenu?'rotate-180':''}`}/></button>
                                 {showSleepMenu&&<div data-player-sleep-menu className="rounded-xl border border-white/10 bg-black/90">{sleepMenuContent}</div>}
-                                {document.pictureInPictureEnabled && <button className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs text-dark-200 hover:bg-white/[.07]" onClick={()=>{setShowMoreMenu(false);void togglePiP()}}><PictureInPicture2 className="h-4 w-4 shrink-0"/><span>{isPiP ? 'خروج از تصویر کوچک' : 'تصویر در تصویر'}</span></button>}
                                 {!inline&&queueSource==='playlist'&&playlistEntry._playlistItemId&&<button className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs text-red-200 hover:bg-red-500/10" onClick={removeCurrentPlaylistItem}><Trash2 className="h-4 w-4"/>حذف از پلی‌لیست</button>}
                                 {!inline&&<button className="flex min-h-10 w-full items-center gap-2 rounded-lg border-t border-white/10 px-2.5 text-xs text-dark-400 transition hover:bg-red-500/10 hover:text-red-300" onClick={deleteCurrentFromCabinet}><Trash2 className="h-4 w-4 shrink-0"/><span>حذف از کمد</span></button>}
                                 </div>
@@ -1426,20 +1387,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                         title={audioOnly ? 'بازگشت به پخش ویدیو' : 'پخش فقط صدا'}
                                     >
                                         <Headphones className="w-5 h-5" />
-                                    </button>
-                                )}
-
-                                {/* PiP */}
-                                {isVideo && document.pictureInPictureEnabled && (
-                                    <button
-                                        onClick={togglePiP}
-                                        className={`p-2 rounded-lg transition-all ${isPiP
-                                            ? 'bg-primary-500/30 text-primary-300'
-                                            : 'hover:bg-white/10 text-white/80 hover:text-white'
-                                            }`}
-                                        title="تصویر در تصویر"
-                                    >
-                                        <PictureInPicture2 className="w-5 h-5" />
                                     </button>
                                 )}
 

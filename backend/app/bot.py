@@ -44,7 +44,6 @@ from .link_captions import render_link_caption
 from .group_tools import consume_file_link_quota, consume_group_quota, ensure_group_cabinet_member, get_group_usage, get_group_usage_breakdown, get_or_create_group_settings, get_or_create_group_cabinet, get_group_voice, set_group_voice, is_global_admin, resolve_group_storage_channel
 from .bot_messages import bot_message
 from .bot_link_feedback import acknowledge_link_request, acknowledge_request, react_to_request, reply_to_request
-from .telegram_ephemeral import EphemeralSaveStatus, send_ephemeral_save_status
 from .instagram_inbox import pair_sender_with_telegram
 
 settings = get_settings()
@@ -3521,7 +3520,7 @@ async def create_text_first_companion(db, media_file: File, clean_caption: str |
     await db.flush()
     return media_file
 
-async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None, show_editor=True):
+async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None, show_editor=True, force_editor=False):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
     saving_user = saving_user or message.from_user
@@ -3532,7 +3531,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         saving_user.last_name,
     )
     active_drawer_id = await get_active_drawer_id(saving_user.id)
-    if show_editor:
+    if show_editor and not force_editor:
         show_editor = review_upload_modes.get(saving_user.id, True)
     review_pending = show_editor and getattr(getattr(message, "chat", None), "id", None) == saving_user.id
     group_context = getattr(getattr(message, "chat", None), "id", None) != saving_user.id
@@ -3574,7 +3573,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
 
     # An explicit caption wins; otherwise the drawer chosen in the bot takes
     # precedence over the account-wide incoming routing preference.
-    if not requested_folder and active_drawer_id is None and (user.incoming_file_routing_json or "{}").strip() != "{}":
+    if active_drawer_id is None and (user.incoming_file_routing_json or "{}").strip() != "{}":
         async with async_session() as db:
             active_drawer_id = (await resolve_incoming_folder(db, user, file_type)).id
     
@@ -3775,22 +3774,19 @@ async def answer_guest_save(client, message: Message, text: str) -> GuestSaveSta
     return GuestSaveStatus(client, sent.inline_message_id, message.chat.id)
 
 
-async def save_command_status(client, message: Message, text: str) -> tuple[Message | GuestSaveStatus | EphemeralSaveStatus, bool]:
-    """Keep save metadata visible only to its owner."""
+async def save_command_status(client, message: Message, text: str) -> tuple[Message | GuestSaveStatus, bool]:
+    """Use a message that supports the save editor's inline buttons."""
     if getattr(message, "guest_query_id", None):
         return await answer_guest_save(client, message, text), True
     if message.chat.id == message.from_user.id:
         return await reply_to_request(message, text), True
     try:
-        return await send_ephemeral_save_status(
-            client, settings.telegram_bot_token, message.chat.id, message.from_user.id, text,
-        ), True
+        panel = await client.send_message(message.from_user.id, text)
+        with contextlib.suppress(Exception):
+            await reply_to_request(message, "📩 دکمه‌های ذخیره را در گفت‌وگوی خصوصی ربات فرستادم.")
+        return panel, True
     except Exception:
-        pass
-    try:
-        return await client.send_message(message.from_user.id, text), True
-    except Exception:
-        return await reply_to_request(message, "⏳ در حال ذخیره در کمد شما…"), False
+        return await reply_to_request(message, text), True
 
 
 @tg_client.on_message(filters.guest_message_query_id(), group=-2)
@@ -3824,7 +3820,7 @@ async def save_replied_to_cabinet(client, message: Message):
     media_fields = ("video", "audio", "voice", "animation", "video_note", "document", "photo")
     if any(getattr(source, field, None) for field in media_fields):
         status, private_panel = await save_command_status(client, message, "⏳ دارم پیام را به کمد خودت اضافه می‌کنم…")
-        file = await _handle_file_impl(client, source, status, saving_user=message.from_user, show_editor=private_panel)
+        file = await _handle_file_impl(client, source, status, saving_user=message.from_user, show_editor=private_panel, force_editor=True)
         if file:
             async with async_session() as db:
                 saved = await db.get(File, file.id)

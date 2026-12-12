@@ -76,6 +76,42 @@ from app import telegram
 
 
 class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_group_save_status_uses_button_capable_message(self):
+        from app.telegram import build_clients
+        build_clients()
+        from app.bot import save_command_status
+
+        request = SimpleNamespace(chat=SimpleNamespace(id=-10055), from_user=SimpleNamespace(id=123))
+        private_panel = SimpleNamespace(chat=SimpleNamespace(id=123), id=7)
+        group_panel = SimpleNamespace(chat=SimpleNamespace(id=-10055), id=8)
+        client = SimpleNamespace(send_message=AsyncMock(return_value=private_panel))
+        with patch("app.bot.reply_to_request", new_callable=AsyncMock, return_value=group_panel) as reply:
+            panel, can_edit = await save_command_status(client, request, "در حال ذخیره")
+            self.assertIs(panel, private_panel)
+            self.assertTrue(can_edit)
+            reply.assert_awaited_once()
+
+            client.send_message.side_effect = RuntimeError("user has not started the bot")
+            panel, can_edit = await save_command_status(client, request, "در حال ذخیره")
+            self.assertIs(panel, group_panel)
+            self.assertTrue(can_edit)
+
+    async def test_incoming_type_routing_falls_back_to_general_folder(self):
+        from app.routers.folders import resolve_incoming_folder
+
+        general = SimpleNamespace(id=12)
+        specific = SimpleNamespace(id=34)
+        db = SimpleNamespace(execute=AsyncMock())
+        db.execute.return_value = SimpleNamespace(scalar_one_or_none=Mock(side_effect=[general, specific]))
+        user = SimpleNamespace(id=1, incoming_file_routing_json=json.dumps({
+            "mode": "type", "folder_id": 12, "types": {"image": 34, "audio": None},
+        }))
+        self.assertIs(await resolve_incoming_folder(db, user, "audio"), general)
+        self.assertIs(await resolve_incoming_folder(db, user, "image"), specific)
+        calls = db.execute.await_args_list
+        self.assertEqual(list(calls[0].args[0].compile().params.values())[:2], [12, 1])
+        self.assertEqual(list(calls[1].args[0].compile().params.values())[:2], [34, 1])
+
     async def test_restricted_unknown_group_manager_deep_link_reaches_start_handler(self):
         from app.telegram import build_clients
         build_clients()

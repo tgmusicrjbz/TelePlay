@@ -492,10 +492,10 @@ export default function FileBrowser() {
     const incomingFolderId = currentFolderId ?? incomingPreferences?.incoming_folder_id ?? (incomingFolderSetting !== 'default' && Number.isFinite(Number(incomingFolderSetting)) ? Number(incomingFolderSetting) : defaultFolder?.id ?? null);
     const incomingFolderForType = (type:'text'|'video'|'audio'|'image'|'document') => {
         if(currentFolderId!==null)return currentFolderId;
-        if(incomingPreferences?.incoming_routing_mode==='type')return incomingPreferences.incoming_type_folders?.[type]??defaultFolder?.id??null;
+        if(incomingPreferences?.incoming_routing_mode==='type')return incomingPreferences.incoming_type_folders?.[type]??incomingFolderId;
         if(incomingPreferences)return incomingFolderId;
         if(localStorage.getItem('komod-incoming-routing-mode')!=='type')return incomingFolderId;
-        try{const value=JSON.parse(localStorage.getItem('komod-incoming-type-folders')||'{}')?.[type];return value==null?defaultFolder?.id??null:Number(value)}catch{return incomingFolderId}
+        try{const value=JSON.parse(localStorage.getItem('komod-incoming-type-folders')||'{}')?.[type];return value==null?incomingFolderId:Number(value)}catch{return incomingFolderId}
     };
 
     useEffect(() => {
