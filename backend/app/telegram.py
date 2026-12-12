@@ -124,29 +124,19 @@ async def configure_main_client(c) -> None:
     try:
         private_commands = [
             BotCommand("start", "باز کردن منوی اصلی"),
-            BotCommand("myfiles", "دیدن فایل‌های ذخیره‌شده"),
-            BotCommand("folders", "مرور کشوهای کمد"),
+            BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد"),
+            BotCommand("target", "انتخاب محل ذخیرهٔ فایل بعدی"),
             BotCommand("tts", "ساخت صدا از متن"),
             BotCommand("stt", "استخراج متن از صدا"),
             BotCommand("link", "لینک پخش و دانلود فایل ریپلای‌شده"),
-            BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد خودم"),
-            BotCommand("search", "جست‌وجو در فایل‌ها و کشوها"),
-            BotCommand("login", "ورود به نسخهٔ وب یا دستگاه دیگر"),
             BotCommand("help", "نمایش راهنمای استفاده"),
         ]
         group_commands = [
             BotCommand("komod", "باز کردن منوی گروه"),
+            BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد خودت"),
             BotCommand("tts", "تبدیل متن ریپلای‌شده به صدا"),
             BotCommand("stt", "تبدیل صوت یا ویدیوی ریپلای‌شده به متن"),
             BotCommand("link", "لینک فایل ریپلای‌شده"),
-            BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد خودم"),
-            BotCommand("gplaylist", "مدیریت پلی‌لیست‌های گروه"),
-            BotCommand("group_storage", "تنظیم کانال ذخیره‌سازی گروه"),
-            BotCommand("sendto", "ارسال خصوصی فایل برای یک عضو"),
-            BotCommand("privatelink", "ارسال خصوصی لینک برای یک عضو"),
-            BotCommand("group_usage", "نمایش مصرف امروز گروه"),
-            BotCommand("group_settings", "مدیریت ابزارها و سهمیه‌های گروه"),
-            BotCommand("connect_here", "درخواست اتصال این گروه"),
         ]
         try:
             await asyncio.to_thread(_enable_guest_queries, settings.telegram_bot_token)

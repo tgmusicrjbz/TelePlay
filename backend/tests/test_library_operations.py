@@ -2187,6 +2187,8 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.delete_messages.await_count, 3)
 
     async def test_home_callback_does_not_depend_on_a_folder(self):
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
         from app.telegram import build_clients
         build_clients()
         from app.bot import handle_callback, settings
@@ -2200,6 +2202,12 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
             await handle_callback(None, callback)
         callback.message.edit.assert_awaited_once()
         self.assertIn("کمد من", callback.message.edit.await_args.args[0])
+        callback.data = "bot_quick_tools"
+        callback.message.edit.reset_mock()
+        with patch.object(settings, "auth_users_str", ""):
+            await handle_callback(None, callback)
+        quick_actions = [button.callback_data for row in callback.message.edit.await_args.kwargs["reply_markup"].inline_keyboard for button in row]
+        self.assertEqual(quick_actions, ["tts_menu:home", "stt_start", "home"])
 
     async def test_main_client_failure_aborts_startup(self):
         client = SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("invalid credentials")), is_connected=False)
@@ -2228,11 +2236,13 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         await configure_main_client(client)
         command_sets = [call.args[0] for call in client.set_bot_commands.await_args_list]
         private_commands, group_commands = command_sets[-2:]
-        self.assertIn("search", [command.command for command in private_commands])
-        self.assertNotIn("search", [command.command for command in group_commands])
         self.assertEqual(
-            {command.command for command in group_commands},
-            {"komod", "tts", "stt", "link", "gplaylist", "group_storage", "sendto", "privatelink", "group_usage", "group_settings", "connect_here"},
+            [command.command for command in private_commands],
+            ["start", "save", "target", "tts", "stt", "link", "help"],
+        )
+        self.assertEqual(
+            [command.command for command in group_commands],
+            ["komod", "save", "tts", "stt", "link"],
         )
         self.assertTrue(all(command.description for commands in command_sets for command in commands))
         client.set_bot_name.assert_awaited_once_with("🗂 کمد | درایو ابری تلگرام")
@@ -2281,13 +2291,8 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("۱. ↑" in button.text for button in sort_buttons))
         self.assertTrue(all(len(button.callback_data or "") <= 64 for button in sort_buttons))
         menu_labels = [button.text for row in main_menu_keyboard(111).inline_keyboard for button in row]
-        self.assertIn("📦 همه‌ی فایل‌ها", menu_labels)
-        self.assertIn("🗄️ کشوهای من", menu_labels)
-        self.assertIn("🎧 پلی‌لیست‌ها", menu_labels)
-        self.assertIn("🔎 جست‌وجو", menu_labels)
-        self.assertIn("✨ باز کردن کمد", menu_labels)
-        self.assertIn("⚙️ تنظیمات", menu_labels)
-        self.assertIn("show_help", [button.callback_data for row in main_menu_keyboard(111).inline_keyboard for button in row])
+        self.assertEqual(menu_labels, ["🗄️ باز کردن کمد", "📥 محل ذخیرهٔ فایل بعدی", "🎙 ابزارهای فوری", "⚙️ تنظیمات بات"])
+        self.assertEqual([len(row) for row in main_menu_keyboard(111).inline_keyboard], [1, 1, 2])
         payload = encode_group_start_payload(-10055)
         self.assertEqual(payload, "group_n10055")
         self.assertEqual(decode_group_start_payload(payload), -10055)

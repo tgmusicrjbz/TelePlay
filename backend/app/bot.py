@@ -1460,17 +1460,23 @@ async def save_editor_text(file: File, db, *, group_context: bool = False) -> st
 
 def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [get_web_app_button(telegram_id, "✨ باز کردن کمد")],
+        [get_web_app_button(telegram_id, "🗄️ باز کردن کمد")],
         [InlineKeyboardButton("📥 محل ذخیرهٔ فایل بعدی", callback_data="storage_target:0")],
-        [InlineKeyboardButton("🗄️ کشوهای من", callback_data="folders:0:0"),
-         InlineKeyboardButton("📦 همه‌ی فایل‌ها", callback_data="files:0")],
-        [InlineKeyboardButton("🎧 پلی‌لیست‌ها", callback_data="playlists:0"),
-         InlineKeyboardButton("🔎 جست‌وجو", callback_data="search_choose")],
-        [InlineKeyboardButton("🎙 ساخت صدا", callback_data="tts_menu:home"),
-         InlineKeyboardButton("📝 استخراج متن", callback_data="stt_start")],
-        [InlineKeyboardButton("💡 راهنما", callback_data="show_help"),
-         InlineKeyboardButton("⚙️ تنظیمات", callback_data="bot_settings")],
+        [InlineKeyboardButton("🎙 ابزارهای فوری", callback_data="bot_quick_tools"),
+         InlineKeyboardButton("⚙️ تنظیمات بات", callback_data="bot_settings")],
     ])
+
+
+async def render_bot_quick_tools(message: Message) -> None:
+    await safe_edit(
+        message,
+        "🎙 **ابزارهای فوری**\nساخت صدا و استخراج متن را همین‌جا انجام بده. برای فایل‌ها و مدیریت کمد، مینی‌اپ را باز کن.",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🎙 ساخت صدا از متن", callback_data="tts_menu:home")],
+            [InlineKeyboardButton("📝 استخراج متن از صدا", callback_data="stt_start")],
+            [InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")],
+        ]),
+    )
 
 
 async def render_bot_settings(message: Message, telegram_id: int) -> None:
@@ -1493,6 +1499,7 @@ async def render_bot_settings(message: Message, telegram_id: int) -> None:
              InlineKeyboardButton("فقط تلگرام" + (" ✓" if mode == "telegram" else ""), callback_data="bot_link_delivery:telegram")],
             [InlineKeyboardButton(f"📝 پرسیدن پرامپت صوت به متن: {'روشن' if ask_prompt else 'خاموش'}", callback_data="bot_toggle_stt_prompt")],
             [InlineKeyboardButton(f"🔔 پیام پایان دریافت لینک: {'روشن' if link_notify else 'خاموش'}", callback_data="bot_toggle_link_notify")],
+            [InlineKeyboardButton("💡 راهنما", callback_data="show_help")],
             [InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")],
         ]),
     )
@@ -3131,6 +3138,14 @@ async def folders_command(client, message: Message):
     """Show folder structure."""
     panel = await reply_to_request(message, "در حال آماده‌سازی کمد…")
     await render_folder_page(panel, message.from_user.id)
+
+
+@tg_client.on_message(filters.command("target") & filters.private)
+@react_to_request("📥")
+async def target_command(client, message: Message):
+    """Choose the drawer for the next private bot uploads."""
+    panel = await reply_to_request(message, "در حال آماده‌سازی کشوها…")
+    await render_storage_target(panel, message.from_user.id)
 
 
 @tg_client.on_message(filters.command("playlists") & filters.private)
@@ -5157,6 +5172,10 @@ async def handle_callback(client, callback: CallbackQuery):
             await db.commit()
         await callback.message.edit_text(**tts_bot_settings_view(preferences))
         await callback.answer(f"لحن {preset[2]} انتخاب شد.")
+
+    elif data == "bot_quick_tools":
+        await render_bot_quick_tools(callback.message)
+        await callback.answer()
 
     elif data == "bot_settings":
         await render_bot_settings(callback.message, callback.from_user.id)
