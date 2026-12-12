@@ -55,6 +55,9 @@ def _require_monitor_access(user: User) -> None:
 
 def _validate_monitor_payload(payload: "MonitorPayload", user: User) -> None:
     is_admin = user.telegram_id in settings.admin_users
+    sources = payload.actions.get("source_urls") or [payload.source_url]
+    if not isinstance(sources, list) or not sources or len(sources) > 20 or any(not isinstance(source, str) or not source.strip() or len(source) > 2048 for source in sources):
+        raise HTTPException(status_code=422, detail="بین ۱ تا ۲۰ نشانی معتبر برای منبع وارد کن.")
     if payload.source_type == "saved_messages" and not is_admin:
         raise HTTPException(status_code=403, detail="پایش Saved Messages فقط برای مدیر اصلی فعال است.")
     if not is_admin and payload.interval_minutes < settings.monitor_user_min_interval_minutes:
@@ -62,22 +65,20 @@ def _validate_monitor_payload(payload: "MonitorPayload", user: User) -> None:
             status_code=422,
             detail=f"کمترین فاصله پایش برای کاربران {settings.monitor_user_min_interval_minutes} دقیقه است.",
         )
-    if not is_admin and payload.source_type == "telegram":
-        source = payload.source_url.strip().lower()
-        public_source = source.startswith("@") or source.startswith("https://t.me/") or source.startswith("http://t.me/")
-        private_source = "/+" in source or "/joinchat/" in source
-        if not public_source or private_source:
-            raise HTTPException(status_code=422, detail="کاربران فقط می‌توانند کانال عمومی تلگرام را با @username یا لینک عمومی t.me پایش کنند.")
-    if not is_admin and payload.source_type in {"youtube", "instagram"}:
-        host = (urlparse(payload.source_url.strip()).hostname or "").lower()
-        allowed = (
-            {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
-            if payload.source_type == "youtube"
-            else {"instagram.com", "www.instagram.com"}
-        )
-        if host not in allowed:
-            platform = "یوتیوب" if payload.source_type == "youtube" else "اینستاگرام"
-            raise HTTPException(status_code=422, detail=f"برای این نوع پایش باید لینک معتبر {platform} وارد شود.")
+    for source_value in sources:
+        source = source_value.strip().lower()
+        if payload.source_type == "saved_messages" and source != "me":
+            raise HTTPException(status_code=422, detail="منبع پیام‌های ذخیره‌شده باید me باشد.")
+        if not is_admin and payload.source_type == "telegram":
+            public_source = source.startswith("@") or source.startswith("https://t.me/") or source.startswith("http://t.me/")
+            if not public_source or "/+" in source or "/joinchat/" in source:
+                raise HTTPException(status_code=422, detail="کاربران فقط می‌توانند کانال عمومی تلگرام را با @username یا لینک عمومی t.me پایش کنند.")
+        if not is_admin and payload.source_type in {"youtube", "instagram"}:
+            host = (urlparse(source).hostname or "").lower()
+            allowed = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"} if payload.source_type == "youtube" else {"instagram.com", "www.instagram.com"}
+            if host not in allowed:
+                platform = "یوتیوب" if payload.source_type == "youtube" else "اینستاگرام"
+                raise HTTPException(status_code=422, detail=f"برای این نوع پایش باید لینک معتبر {platform} وارد شود.")
 
 
 async def global_caption_templates(db: AsyncSession) -> dict[str, str]:

@@ -3,6 +3,7 @@
  */
 import { lazy, Suspense, useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronRight, Home, Clipboard, ArrowUp, Film, Music, Image as ImageIcon, FileText, StickyNote, FolderInput, Trash2, Pencil, X, SlidersHorizontal, Boxes, ArrowDown, ArrowDownUp, Plus, CheckSquare, Square, ListChecks, ListPlus, Upload, Star, RefreshCw, Link2, DownloadCloud, Download, Send, Eye, EyeOff, Minus, Play, Tags, Cloud, FileAudio, Sparkles, Combine, MoreHorizontal, UploadCloud } from 'lucide-react';
 import { api, useFiles, useFolders, useFolderTree, useUpdateFile, useUpdateFolder, useDeleteFolder, useDeleteFiles, useMoveFiles, TelegramFile, Folder, Pack, useActivityFeed, useDeleteFolders, useMoveFolders, canPreviewText, SortCriterion, SortField, serializeSort, useBatchUpdateFiles, BatchFileEdit, useUploadFile, useImportLink, useTagSettings, useUnlockVault, useWorkspaces, sendFilesToTelegram, useTTSJobs, useSTTJobs, SavedFilter, useSavedFilters, useUpdateSavedFilters, usePacks, useExpandSmartSearch, formatFileSize, LibraryChangeDetail, useDeletePack, useUpdatePack, useAccountPreferences } from '../lib/api';
 import { useAppStore } from '../lib/store';
@@ -741,17 +742,22 @@ export default function FileBrowser() {
     };
 
     // handle refresh
+    const queryClient = useQueryClient();
     const handleRefresh = useCallback(() => {
         if (activeSection === 'files') {
-            refetchFiles();
-            refetchFolders();
-            refetchPacks();
+            // A new upload belongs on page one. Refreshing only the current
+            // page leaves the accumulated list showing older results.
+            void queryClient.invalidateQueries({queryKey:['files'],refetchType:'none'});
+            if (page !== 1) { setAllFiles([]); setPage(1); }
+            else void refetchFiles();
+            void refetchFolders();
+            void refetchPacks();
         } else if (activeSection === 'activity') {
-            refetchActivity();
+            void refetchActivity();
         } else {
             window.location.reload();
         }
-    }, [activeSection, refetchFiles, refetchFolders, refetchPacks, refetchActivity]);
+    }, [activeSection, page, queryClient, refetchFiles, refetchFolders, refetchPacks, refetchActivity]);
 
     useEffect(()=>{
         const refreshLibrary=(event:Event)=>{
@@ -1822,7 +1828,7 @@ export default function FileBrowser() {
                             {activeSection === 'files' && <div className="flex shrink-0 items-center gap-1"><span className="rounded-lg bg-white/[.045] px-2 py-1 text-[10px] text-dark-300 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"><b className="ml-1 text-dark-100">{shownFolderCount.toLocaleString('fa-IR')}</b>کشو</span><span className="rounded-lg bg-white/[.045] px-2 py-1 text-[10px] text-dark-300 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"><b className="ml-1 text-dark-100">{(shownPackCount+shownFileCount).toLocaleString('fa-IR')}</b>مورد</span></div>}
                         </div>
                         {selectedItemCount > 0 ? (
-                            <div className="fixed left-6 right-6 top-20 z-40 mx-auto hidden w-max max-w-[calc(100vw-3rem)] flex-nowrap items-center gap-1.5 overflow-x-auto md:max-w-[calc(100vw-10rem)] rounded-2xl border border-primary-500/20 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl sm:flex md:right-32 lg:left-8 [&_.btn-secondary]:flex [&_.btn-secondary]:h-10 [&_.btn-secondary]:w-10 [&_.btn-secondary]:shrink-0 [&_.btn-secondary]:items-center [&_.btn-secondary]:justify-center [&_.btn-secondary]:p-0 [&_.btn-secondary]:text-[0] [&_.btn-secondary>svg]:h-[18px] [&_.btn-secondary>svg]:w-[18px]">
+                            <div onMouseOverCapture={event=>{const button=(event.target as HTMLElement).closest('button');if(!button)return;const rect=button.getBoundingClientRect();const label=selectionButtonLabel(button);if(label)setSelectionHint({text:label,x:rect.left+rect.width/2,y:rect.bottom+46})}} onMouseLeave={()=>setSelectionHint(null)} className="desktop-selection-toolbar fixed left-6 right-6 top-20 z-40 mx-auto hidden w-max max-w-[calc(100vw-3rem)] flex-nowrap items-center gap-1.5 overflow-x-auto md:max-w-[calc(100vw-10rem)] rounded-2xl border border-primary-500/20 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl sm:flex md:right-32 lg:left-8 [&_.btn-secondary]:flex [&_.btn-secondary]:h-10 [&_.btn-secondary]:w-10 [&_.btn-secondary]:shrink-0 [&_.btn-secondary]:items-center [&_.btn-secondary]:justify-center [&_.btn-secondary]:p-0 [&_.btn-secondary]:text-[0] [&_.btn-secondary>svg]:h-[18px] [&_.btn-secondary>svg]:w-[18px]">
                                 <span className="shrink-0 rounded-xl bg-primary-500/10 px-3 py-2 text-xs font-semibold text-primary-200">{selectedItemCount.toLocaleString('fa-IR')} انتخاب</span>
                                 {selectedItems.length === 1&&selectedPacksForActions.length===0 && <button title="تغییر نام" aria-label="تغییر نام" className="btn-secondary" onClick={() => selectedFilesForActions[0] ? setRenameFile(selectedFilesForActions[0]) : setRenameFolder(selectedFoldersForActions[0])}><Pencil/>تغییر نام</button>}
                                 {selectedFilesForActions.length > 0 && <button title="تگ‌ها و ویرایش" aria-label="تگ‌ها و ویرایش" className="btn-secondary" onClick={() => setShowBatchEdit(true)}><Tags/>تگ‌ها و ویرایش</button>}

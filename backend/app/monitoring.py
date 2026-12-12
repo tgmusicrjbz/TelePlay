@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -134,6 +135,9 @@ def _matches(entry: dict, filters: dict) -> bool:
     exclude = [str(value).casefold() for value in filters.get("exclude_keywords", []) if str(value).strip()]
     types = [str(value) for value in filters.get("media_types", []) if str(value).strip()]
     mode = filters.get("keyword_mode", "or")
+    groups = filters.get("keyword_groups") or []
+    if groups and not all(any(str(term).strip().casefold() in haystack for term in group if str(term).strip()) for group in groups if isinstance(group, list)):
+        return False
     if include and not (all(value in haystack for value in include) if mode == "and" else any(value in haystack for value in include)):
         return False
     if exclude and any(value in haystack for value in exclude):
@@ -144,6 +148,7 @@ def _matches(entry: dict, filters: dict) -> bool:
 class SourceMonitorService:
     def __init__(self) -> None:
         self.task: asyncio.Task | None = None
+        self._run_locks: dict[int, asyncio.Lock] = {}
 
     async def start(self) -> None:
         if self.task is None or self.task.done():
@@ -195,8 +200,15 @@ class SourceMonitorService:
         await asyncio.gather(*(run_due_monitor(monitor_id) for monitor_id in due_ids))
 
     async def run_one(self, monitor_id: int) -> dict:
+        # A manual check can overlap the scheduler. Serialize locally, then
+        # lock the database row for deployments with multiple API workers.
+        lock = self._run_locks.setdefault(monitor_id, asyncio.Lock())
+        async with lock:
+            return await self._run_one_locked(monitor_id)
+
+    async def _run_one_locked(self, monitor_id: int) -> dict:
         async with async_session() as db:
-            monitor = await db.get(SourceMonitor, monitor_id)
+            monitor = (await db.execute(select(SourceMonitor).where(SourceMonitor.id == monitor_id).with_for_update())).scalar_one_or_none()
             if monitor is None:
                 raise ValueError("پایش پیدا نشد.")
             user = await db.get(User, monitor.user_id)
@@ -215,49 +227,73 @@ class SourceMonitorService:
                 raise PermissionError(monitor.last_error)
             filters = _json(monitor.filters_json)
             actions = _json(monitor.actions_json)
-            previous_cursor = monitor.last_cursor
+            sources = [str(value).strip() for value in actions.get("source_urls", []) if str(value).strip()] or [monitor.source_url]
+            sources = list(dict.fromkeys(sources))
+            try:
+                cursors = json.loads(monitor.last_cursor or "{}")
+                if not isinstance(cursors, dict):
+                    cursors = {monitor.source_url: str(cursors)} if cursors else {}
+            except (TypeError, ValueError):
+                cursors = {monitor.source_url: monitor.last_cursor} if monitor.last_cursor else {}
+            recent_ids = [str(value) for value in cursors.get("_recent", [])] if isinstance(cursors.get("_recent"), list) else []
+            recent_set = set(recent_ids)
             try:
                 if monitor.source_type in {"youtube", "instagram"}:
-                    entries = await asyncio.to_thread(_extract_entries, monitor.source_url)
-                    if not entries:
-                        raise RuntimeError("موردی از این منبع پیدا نشد.")
-                    newest_cursor = entries[0]["id"]
-                    fresh: list[dict] = []
-                    if previous_cursor:
-                        for entry in entries:
-                            if entry["id"] == previous_cursor:
-                                break
-                            fresh.append(entry)
-                    elif actions.get("include_existing"):
-                        fresh = entries[:max(1, min(int(actions.get("initial_count", 1)), 10))]
                     destination_ids = [int(value) for value in actions.get("destination_ids", [])]
                     queued = 0
-                    for entry in reversed(fresh):
-                        if not _matches(entry, filters):
-                            continue
-                        await link_importer.enqueue(ImportJob(
-                            url=entry["url"], user_id=user.id, telegram_id=user.telegram_id,
-                            folder_id=actions.get("folder_id"), quality=str(actions.get("quality") or "480"),
-                            notify=False, default_folder=actions.get("folder_id") is None,
-                            save_to_library=bool(actions.get("save_to_library", True)),
-                            send_to_telegram=bool(actions.get("send_to_telegram", True)),
-                            destination_ids=destination_ids,
-                        ))
-                        queued += 1
-                    monitor.last_cursor = newest_cursor
+                    for source in sources:
+                        entries = await asyncio.to_thread(_extract_entries, source)
+                        if not entries:
+                            raise RuntimeError(f"موردی از {source} پیدا نشد.")
+                        fresh: list[dict] = []
+                        if cursors.get(source):
+                            for entry in entries:
+                                if entry["id"] == cursors[source]:
+                                    break
+                                fresh.append(entry)
+                        elif actions.get("include_existing"):
+                            fresh = entries[:max(1, min(int(actions.get("initial_count", 1)), 10))]
+                        for entry in reversed(fresh):
+                            if not _matches(entry, filters):
+                                continue
+                            identity = f"{monitor.source_type}:{entry['id']}"
+                            if identity in recent_set:
+                                continue
+                            await link_importer.enqueue(ImportJob(
+                                url=entry["url"], user_id=user.id, telegram_id=user.telegram_id,
+                                folder_id=actions.get("folder_id"), quality=str(actions.get("quality") or "480"),
+                                notify=False, default_folder=actions.get("folder_id") is None,
+                                save_to_library=bool(actions.get("save_to_library", True)),
+                                send_to_telegram=bool(actions.get("send_to_telegram", True)),
+                                destination_ids=destination_ids,
+                            ))
+                            queued += 1
+                            recent_ids.append(identity)
+                            recent_set.add(identity)
+                            cursors["_recent"] = recent_ids[-300:]
+                        cursors[source] = entries[0]["id"]
                 else:
-                    queued = await self._run_telegram(monitor, user, filters, actions)
+                    queued = 0
+                    for source in sources:
+                        count, cursor = await self._run_telegram(monitor, user, filters, actions, source, int(cursors.get(source) or 0), recent_ids, cursors)
+                        queued += count
+                        if cursor:
+                            cursors[source] = str(cursor)
+                monitor.last_cursor = json.dumps(cursors, ensure_ascii=False)
                 monitor.last_checked_at = datetime.utcnow()
                 monitor.last_error = None
                 await db.commit()
                 return {"queued": queued, "checked_at": monitor.last_checked_at}
             except Exception as error:
+                # Keep cursors for sources already delivered in this run so a
+                # later source failure cannot resend their posts on retry.
+                monitor.last_cursor = json.dumps(cursors, ensure_ascii=False)
                 monitor.last_checked_at = datetime.utcnow()
                 monitor.last_error = str(error)[:1000]
                 await db.commit()
                 raise
 
-    async def _run_telegram(self, monitor: SourceMonitor, user: User, filters: dict, actions: dict) -> int:
+    async def _run_telegram(self, monitor: SourceMonitor, user: User, filters: dict, actions: dict, source_url: str, cursor: int, recent_ids: list[str] | None = None, cursors: dict | None = None) -> tuple[int, int]:
         # Reading history (including Saved Messages) is a user-session-only
         # MTProto operation. Bot clients fail here with BOT_METHOD_INVALID.
         if not telegram_monitor_pool.available:
@@ -266,7 +302,7 @@ class SourceMonitorService:
         if selected_index is None:
             selected_index = monitor.id % max(1, len(settings.telegram_monitor_sessions))
         client, client_lock = await telegram_monitor_pool.selected(selected_index)
-        source = "me" if monitor.source_type == "saved_messages" else monitor.source_url.strip()
+        source = "me" if monitor.source_type == "saved_messages" else source_url
         destinations: list[int] = []
         destination_ids = [int(value) for value in actions.get("destination_ids", [])]
         async with async_session() as db:
@@ -279,7 +315,6 @@ class SourceMonitorService:
                 destinations = [row.chat_id for row in rows]
         if not destinations:
             destinations = [user.telegram_id]
-        cursor = int(monitor.last_cursor or 0)
         messages = []
         async with client_lock:
             async for message in client.get_chat_history(source, limit=50):
@@ -287,16 +322,21 @@ class SourceMonitorService:
                     break
                 messages.append(message)
         if not messages:
-            return 0
-        if not monitor.last_cursor and not actions.get("include_existing"):
-            monitor.last_cursor = str(max(message.id for message in messages))
-            return 0
+            return 0, cursor
+        if not cursor and not actions.get("include_existing"):
+            return 0, max(message.id for message in messages)
         sent = 0
+        recent_ids = recent_ids if recent_ids is not None else []
+        recent_set = set(recent_ids)
         for message in reversed(messages):
+            identity = f"telegram:{getattr(getattr(message, 'chat', None), 'id', source)}:{message.id}"
+            if identity in recent_set:
+                continue
             text = str(message.text or message.caption or "")
             entry = {"title": text[:160], "description": text, "type": "text" if message.text else "video" if message.video else "audio" if message.audio or message.voice else "image" if message.photo else "document"}
             if not _matches(entry, filters):
                 continue
+            before = sent
             if text and actions.get("text_to_speech"):
                 async with async_session() as db:
                     owner = await db.get(User, user.id)
@@ -317,8 +357,12 @@ class SourceMonitorService:
                     sent += 1
             if monitor.source_type == "saved_messages" and actions.get("delete_source"):
                 await client.delete_messages("me", message.id)
-        monitor.last_cursor = str(max(message.id for message in messages))
-        return sent
+            if sent > before:
+                recent_ids.append(identity)
+                recent_set.add(identity)
+                if cursors is not None:
+                    cursors["_recent"] = recent_ids[-300:]
+        return sent, max(message.id for message in messages)
 
 
 source_monitor_service = SourceMonitorService()

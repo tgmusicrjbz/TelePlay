@@ -8,6 +8,7 @@ from datetime import date, datetime, time as datetime_time, timedelta
 
 from fastapi import APIRouter, Body, Depends, File as FormFile, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from passlib.context import CryptContext
 from pyrogram.enums import ChatMemberStatus, ChatType
 from slowapi import Limiter
@@ -20,7 +21,7 @@ from ..auth import create_vault_token, get_current_user, require_vault_access
 from ..config import get_settings
 from ..database import get_db
 from ..json_fields import load_json_array, load_json_object
-from ..models import AuthSession, File, Folder, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, TelegramFileLinkUsage, User, WatchRoom, WorkspaceGrant
+from ..models import AuthSession, BotUserState, File, Folder, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, TelegramFileLinkUsage, User, WatchRoom, WorkspaceGrant
 from ..schemas import AccountPreferences, AccountPreferencesUpdate, AdminHealthResponse, AdminStatsResponse, AdminUserCreate, AdminUserResponse, AdminUserUpdate, SavedFilter, SavedFiltersUpdate, ServiceHealthItem, StorageChannelItem, StorageChannelResponse, StorageChannelUpdate, StuckJobResponse, TagBatchDelete, TagDefinitionResponse, TagSettingsResponse, TagSettingsUpdate, VaultPasswordRequest, VaultStatus, VaultTokenResponse, WorkspaceGrantCreate, WorkspaceResponse
 from .. import telegram
 from ..audit import add_security_event
@@ -749,6 +750,31 @@ async def get_account_preferences(current_user: User = Depends(get_current_user)
         incoming_folder_id=routing.get("folder_id"),
         incoming_type_folders=routing.get("types", {}),
     )
+
+
+class BotUploadDrawerUpdate(BaseModel):
+    folder_id: int | None = None
+
+
+@router.get("/accounts/bot-upload-drawer")
+async def get_bot_upload_drawer(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    state = await db.get(BotUserState, current_user.id)
+    return {"folder_id": state.upload_drawer_id if state else None}
+
+
+@router.put("/accounts/bot-upload-drawer")
+async def update_bot_upload_drawer(payload: BotUploadDrawerUpdate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if payload.folder_id is not None:
+        folder = (await db.execute(select(Folder.id).where(Folder.id == payload.folder_id, Folder.user_id == current_user.id, Folder.is_hidden.is_(False)))).scalar_one_or_none()
+        if folder is None:
+            raise HTTPException(status_code=404, detail="کشوی محل ذخیره پیدا نشد.")
+    state = await db.get(BotUserState, current_user.id)
+    if state is None:
+        state = BotUserState(user_id=current_user.id)
+        db.add(state)
+    state.upload_drawer_id = payload.folder_id
+    await db.commit()
+    return {"folder_id": state.upload_drawer_id}
 
 
 @router.put("/accounts/preferences", response_model=AccountPreferences)

@@ -30,7 +30,7 @@ from sqlalchemy.orm import selectinload
 from app.database import Base, async_session, engine
 from app.models import AuthSession, BotUserState, ErrorLog, File, Folder, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, User, WatchProgress
 from app.config import _session_values
-from app.monitoring import TelegramMonitorClientPool, settings as monitor_settings, source_monitor_service, telegram_monitor_pool
+from app.monitoring import TelegramMonitorClientPool, _matches, settings as monitor_settings, source_monitor_service, telegram_monitor_pool
 from app.routers.auth import _require_telegram_two_factor, _session_for_device, password_login, password_register, update_credentials
 from app.account_security import encrypt_secret, new_totp_secret, totp_code
 from app.routers.accounts import admin_error_logs, admin_health, delete_tag_definition, delete_tag_definitions_batch, export_account_data, get_saved_filters, get_tag_settings, import_account_data, remove_authorized_user, report_client_error, resolve_admin_error, update_saved_filters, update_tag_settings
@@ -192,6 +192,53 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             enqueue.assert_awaited_once()
             self.assertEqual(enqueue.await_args.args[0].url, entries[0]["url"])
 
+    async def test_one_monitor_checks_multiple_sources_with_separate_cursors(self):
+        first = "https://www.youtube.com/@first/videos"
+        second = "https://www.youtube.com/@second/videos"
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            user.can_use_monitors = True
+            monitor = SourceMonitor(user_id=user.id, name="چند منبع", source_type="youtube", source_url=first,
+                                    enabled=True, interval_minutes=60, filters_json="{}",
+                                    actions_json=json.dumps({"source_urls": [first, second], "include_existing": True}))
+            db.add(monitor)
+            await db.commit()
+            monitor_id = monitor.id
+        def entries(url):
+            return [{"id": f"{url}-1", "url": f"{url}?v=1", "title": "تازه", "type": "video"}]
+        enqueue = AsyncMock(return_value=1)
+        with patch("app.monitoring._extract_entries", side_effect=entries), patch("app.monitoring.link_importer.enqueue", enqueue):
+            first_run = await source_monitor_service.run_one(monitor_id)
+            second_run = await source_monitor_service.run_one(monitor_id)
+        self.assertEqual(first_run["queued"], 2)
+        self.assertEqual(second_run["queued"], 0)
+        self.assertEqual(enqueue.await_count, 2)
+
+    async def test_concurrent_checks_and_duplicate_feed_entries_send_once(self):
+        source = "https://www.youtube.com/@same/videos"
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            user.can_use_monitors = True
+            monitor = SourceMonitor(user_id=user.id, name="هم‌زمان", source_type="youtube", source_url=source,
+                                    enabled=True, interval_minutes=60, filters_json="{}",
+                                    actions_json='{"include_existing": true}')
+            db.add(monitor)
+            await db.commit()
+            monitor_id = monitor.id
+        entry = {"id": "video-1", "url": "https://www.youtube.com/watch?v=video-1", "title": "تازه", "type": "video"}
+        enqueue = AsyncMock(return_value=1)
+        with patch("app.monitoring._extract_entries", return_value=[entry, entry]), patch("app.monitoring.link_importer.enqueue", enqueue):
+            results = await asyncio.gather(source_monitor_service.run_one(monitor_id), source_monitor_service.run_one(monitor_id))
+        self.assertEqual(sum(result["queued"] for result in results), 1)
+        enqueue.assert_awaited_once()
+
+    def test_monitor_keyword_groups_and_multiple_media_types(self):
+        rules = {"keyword_groups": [["خلاصه"], ["لیورپول", "پرسپولیس"]], "media_types": ["video", "image"]}
+        self.assertTrue(_matches({"title": "خلاصه لیورپول", "type": "video"}, rules))
+        self.assertTrue(_matches({"title": "خلاصه پرسپولیس", "type": "image"}, rules))
+        self.assertFalse(_matches({"title": "لیورپول", "type": "video"}, rules))
+        self.assertFalse(_matches({"title": "خلاصه پرسپولیس", "type": "audio"}, rules))
+
     async def test_telegram_monitor_copies_new_channel_message(self):
         copied = AsyncMock()
         message = SimpleNamespace(
@@ -211,9 +258,9 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(TelegramMonitorClientPool, "available", new_callable=PropertyMock, return_value=True), patch.object(
             telegram_monitor_pool, "selected", selected
         ):
-            sent = await source_monitor_service._run_telegram(monitor, user, {}, {"include_existing": True})
+            sent, cursor = await source_monitor_service._run_telegram(monitor, user, {}, {"include_existing": True}, "@example", 0)
         self.assertEqual(sent, 1)
-        self.assertEqual(monitor.last_cursor, "42")
+        self.assertEqual(cursor, 42)
         copied.assert_awaited_once_with(111)
 
     async def test_telegram_login_requires_totp_when_enabled(self):
@@ -1780,10 +1827,38 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         async with async_session() as db:
             self.assertIsNotNone(await db.get(BotUserState, self.user_id))
 
+    async def test_mini_app_can_change_next_bot_upload_drawer(self):
+        from app.routers.accounts import BotUploadDrawerUpdate, get_bot_upload_drawer, update_bot_upload_drawer
+        from app.telegram import build_clients
+        build_clients()
+        from app.bot import get_active_drawer_id, save_editor_keyboard, upload_batch_keyboard
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            self.assertEqual((await get_bot_upload_drawer(user, db))["folder_id"], None)
+            await update_bot_upload_drawer(BotUploadDrawerUpdate(folder_id=self.folder_id), user, db)
+            self.assertEqual(await get_active_drawer_id(user.telegram_id), self.folder_id)
+        editor_actions = {button.callback_data for row in save_editor_keyboard(self.direct_file_id).inline_keyboard for button in row}
+        self.assertIn(f"saveedit:cleartags:{self.direct_file_id}", editor_actions)
+        self.assertIn(f"saveedit:cleardescription:{self.direct_file_id}", editor_actions)
+        batch_actions = {button.callback_data for row in upload_batch_keyboard("sample").inline_keyboard for button in row}
+        self.assertIn("savebatch:done:sample", batch_actions)
+
+    async def test_save_confirmation_mentions_owner_only_in_group(self):
+        from app.telegram import build_clients
+        build_clients()
+        from app.bot import save_editor_text
+        async with async_session() as db:
+            file = await db.get(File, self.direct_file_id)
+            private_text = await save_editor_text(file, db)
+            group_text = await save_editor_text(file, db, group_context=True)
+        self.assertIn("در کمد ذخیره شد", private_text)
+        self.assertNotIn("کمد خودت", private_text)
+        self.assertIn("در کمد خودت ذخیره شد", group_text)
+
     async def test_telegram_upload_uses_selected_upload_drawer(self):
         from app.telegram import build_clients
         build_clients()
-        from app.bot import handle_file, set_upload_drawer, upload_message_queues
+        from app.bot import handle_callback, handle_file, set_upload_drawer, upload_message_queues
         await set_upload_drawer(111, self.folder_id)
         media = SimpleNamespace(
             file_id="telegram-current", file_unique_id="telegram-current-unique",
@@ -1793,6 +1868,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         status = SimpleNamespace(edit=AsyncMock())
         message = SimpleNamespace(
             from_user=SimpleNamespace(id=111, username="test", first_name="Mahdi", last_name=None),
+            chat=SimpleNamespace(id=111),
             video=media, audio=None, document=None, photo=None,
             caption="توضیح", id=501, reply=AsyncMock(return_value=status),
         )
@@ -1803,7 +1879,14 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         async with async_session() as db:
             saved = (await db.execute(select(File).where(File.channel_message_id == 902))).scalar_one()
             self.assertEqual(saved.folder_id, self.folder_id)
-        self.assertIn("در کشوی", status.edit.await_args.args[0])
+            self.assertTrue(saved.is_hidden)
+            saved_id = saved.id
+        self.assertIn("کشو: Target", status.edit.await_args.args[0])
+        callback = SimpleNamespace(data=f"saveedit:done:{saved_id}", from_user=SimpleNamespace(id=111),
+                                   message=SimpleNamespace(chat=SimpleNamespace(id=111), edit=AsyncMock()), answer=AsyncMock())
+        await handle_callback(None, callback)
+        async with async_session() as db:
+            self.assertFalse((await db.get(File, saved_id)).is_hidden)
 
     async def test_manual_personal_channel_post_is_added_once(self):
         """A post written directly in a connected channel becomes a library item."""

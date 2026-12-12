@@ -69,6 +69,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const removePlaylistItem = useRemovePlaylistItem();
     const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, setPlaylistFile, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,setPlaylistFile:state.setPlaylistFile,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
+    const floatingControlsRef = useRef<Window|null>(null);
     const playlistEntry = file as TelegramFile & { _playlistId?: number; _playlistItemId?: number };
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = `${file.id}:${file.stream_url}`;
@@ -452,6 +453,29 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             setIsPiP(true);
         }
     };
+
+    const floatingControlsApi = (window as Window & {documentPictureInPicture?: {requestWindow:(options:{width:number;height:number})=>Promise<Window>}}).documentPictureInPicture;
+    const openFloatingControls = async () => {
+        if (!floatingControlsApi) { if (isVideo) await togglePiP(); return; }
+        if (floatingControlsRef.current && !floatingControlsRef.current.closed) { floatingControlsRef.current.focus(); return; }
+        try {
+            const pipWindow=await floatingControlsApi.requestWindow({width:320,height:132});
+            floatingControlsRef.current=pipWindow;
+            const doc=pipWindow.document;
+            const style=doc.createElement('style');
+            style.textContent='*{box-sizing:border-box}body{margin:0;padding:14px;background:#111827;color:#fff;font:13px system-ui;direction:rtl}strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav{display:flex;justify-content:center;gap:12px;margin-top:12px}button{border:0;border-radius:12px;background:#374151;color:white;min-width:48px;height:40px;cursor:pointer}button.play{background:#7c3aed}';
+            doc.head.appendChild(style);
+            const title=doc.createElement('strong');title.id='floating-title';title.textContent=cleanFileName;doc.body.appendChild(title);
+            const controls=doc.createElement('nav');
+            const button=(label:string,action:()=>void,cls='')=>{const el=doc.createElement('button');el.textContent=label;el.className=cls;el.addEventListener('click',action);controls.appendChild(el);return el};
+            button('قبلی',()=>playPrevious());
+            const playButton=button(isPlaying?'مکث':'پخش',()=>{const media=videoRef.current;if(media){if(media.paused)void media.play();else media.pause()}},'play');playButton.id='floating-play';
+            button('بعدی',()=>playNext());
+            doc.body.appendChild(controls);
+            pipWindow.addEventListener('pagehide',()=>{if(floatingControlsRef.current===pipWindow)floatingControlsRef.current=null},{once:true});
+        } catch { addToast('پنجرهٔ شناور در این مرورگر باز نشد.','error'); }
+    };
+    useEffect(()=>()=>{floatingControlsRef.current?.close();floatingControlsRef.current=null},[]);
 
     const setSpeed = (nextSpeed: number, closeMenu = true) => {
         setPlaybackSpeed(nextSpeed);
@@ -949,6 +973,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
     const cleanFileName = withoutFileExtension(normalizedFileName);
+    useEffect(()=>{const doc=floatingControlsRef.current?.document;if(!doc)return;const title=doc.getElementById('floating-title');if(title)title.textContent=cleanFileName;const play=doc.getElementById('floating-play');if(play)play.textContent=isPlaying?'مکث':'پخش'},[cleanFileName,isPlaying]);
     const queuePosition = hasQueue && queueIndex >= 0 ? queueIndex + 1 : 1;
     const queueLength = hasQueue ? playQueue.length : 1;
     const token = localStorage.getItem('access_token');
@@ -1171,13 +1196,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             {/* Minimized Controls */}
             {isMinimized && miniPlayerMode === 'badge' && (
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
-                    <div dir="rtl" className="relative flex h-full w-[8.5rem] shrink-0 items-center justify-between gap-1 p-1">
+                    <div dir="rtl" className="relative flex h-full w-[11rem] shrink-0 items-center justify-between gap-1 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
                             {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
                         </button>
                         <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
                             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                         </button>
+                        {(floatingControlsApi||isVideo&&document.pictureInPictureEnabled)&&<button onClick={()=>void openFloatingControls()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary-200 hover:bg-white/10" title="پنجرهٔ شناور پخش" aria-label="پنجرهٔ شناور پخش"><PictureInPicture2 className="h-4 w-4"/></button>}
                         <button onClick={() => setMiniPlayerMode('bar')} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-dark-300 transition hover:bg-white/10 hover:text-white" title="نمایش نوار پخش پایین" aria-label="نمایش نوار پخش پایین">
                             <PanelBottomOpen className="h-4 w-4" />
                         </button>
@@ -1219,6 +1245,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         </div>
                     )}
                     <div className="flex shrink-0 items-center gap-0.5">
+                        {(floatingControlsApi||isVideo&&document.pictureInPictureEnabled)&&<button onClick={()=>void openFloatingControls()} className="btn-icon h-8 w-8" title="پنجرهٔ شناور پخش" aria-label="پنجرهٔ شناور پخش"><PictureInPicture2 className="h-4 w-4"/></button>}
                         <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon h-8 w-8" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
                         <button onClick={onClose} className="btn-icon h-8 w-8 hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
                     </div>
@@ -1353,7 +1380,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                     {isMuted || volume === 0 ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
                                 </button>
                                 {showVolumePopover && (
-                                    <div className="absolute bottom-full right-0 z-50 mb-2 flex w-36 max-w-[calc(100vw-2rem)] items-center justify-center gap-2 rounded-xl border border-white/10 bg-dark-900/95 p-3 shadow-2xl backdrop-blur-md">
+                                    <div className="absolute bottom-full right-0 z-50 mb-2 flex h-36 w-12 items-center justify-center rounded-xl border border-white/10 bg-dark-900/95 p-2 shadow-2xl backdrop-blur-md">
                                         <input
                                             type="range"
                                             min={0}
@@ -1361,7 +1388,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                             step={0.05}
                                             value={isMuted ? 0 : volume}
                                             onChange={handleVolumeChange}
-                                            className="h-1 w-24 cursor-pointer appearance-none rounded-full bg-white/30 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
+                                            className="h-28 w-5 cursor-pointer accent-primary-300"
+                                            style={{ writingMode: 'vertical-lr', direction: 'rtl' }}
                                             aria-label="شدت صدا"
                                         />
                                     </div>
