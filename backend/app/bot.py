@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from .telegram import tg_client, forward_to_storage_channel, delete_from_storage_channel
+from .telegram_ephemeral import EphemeralSaveStatus, save_panels, send_ephemeral_save_status
 from . import telegram
 from .routers.folders import ensure_default_folder, resolve_incoming_folder
 from .database import async_session
@@ -3774,12 +3775,18 @@ async def answer_guest_save(client, message: Message, text: str) -> GuestSaveSta
     return GuestSaveStatus(client, sent.inline_message_id, message.chat.id)
 
 
-async def save_command_status(client, message: Message, text: str) -> tuple[Message | GuestSaveStatus, bool]:
+async def save_command_status(client, message: Message, text: str) -> tuple[Message | GuestSaveStatus | EphemeralSaveStatus, bool]:
     """Use a message that supports the save editor's inline buttons."""
     if getattr(message, "guest_query_id", None):
         return await answer_guest_save(client, message, text), True
     if message.chat.id == message.from_user.id:
         return await reply_to_request(message, text), True
+    try:
+        return await send_ephemeral_save_status(
+            client, settings.telegram_bot_token, message.chat.id, message.from_user.id, text,
+        ), True
+    except Exception:
+        pass
     try:
         panel = await client.send_message(message.from_user.id, text)
         with contextlib.suppress(Exception):
@@ -4342,7 +4349,11 @@ async def handle_save_editor_input(client, message: Message):
             panel_text = None
     if panel_text:
         with contextlib.suppress(Exception):
-            await client.edit_message_text(message.chat.id, panel_id, panel_text, reply_markup=save_editor_keyboard(file_id))
+            panel = save_panels.get((message.chat.id, panel_id, message.from_user.id))
+            if panel:
+                await panel.edit(panel_text, reply_markup=save_editor_keyboard(file_id))
+            else:
+                await client.edit_message_text(message.chat.id, panel_id, panel_text, reply_markup=save_editor_keyboard(file_id))
         asyncio.create_task(delete_preview_later(client, message.chat.id, prompt_id, 5))
         if message.chat.id != message.from_user.id:
             asyncio.create_task(delete_preview_later(client, message.chat.id, message.id, 5))
@@ -4352,6 +4363,10 @@ async def handle_save_editor_input(client, message: Message):
 async def handle_callback(client, callback: CallbackQuery):
     """Handle inline button callbacks."""
     data = callback.data
+    if data.startswith("saveedit:") and callback.message is not None:
+        panel = save_panels.get((callback.message.chat.id, callback.message.id, callback.from_user.id))
+        if panel:
+            callback.message = panel
     if data.startswith("savebatch:"):
         _, action, token = data.split(":", 2)
         batch = upload_batches.get(token)
@@ -4447,6 +4462,7 @@ async def handle_callback(client, callback: CallbackQuery):
                 file.is_hidden = False
                 await db.commit()
                 await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.pop(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=None)
+                save_panels.pop((callback.message.chat.id, callback.message.id, callback.from_user.id), None)
         await callback.answer()
         return
     if data.startswith("link_retry:"):

@@ -814,20 +814,20 @@ a,
   direction: ltr !important;
 }
 
-/* Keep the desktop dock compact while the title absorbs the available space. */
+/* Balance the desktop transport between the media details and secondary actions. */
 @media (min-width: 1024px) {
   .mini-player[data-mini-player-mode="bar"] .mini-bar-content {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: clamp(.75rem, 2vw, 2rem);
     max-width: none;
-    padding-inline: 1rem;
+    padding-inline: clamp(1rem, 2vw, 1.75rem);
   }
 
   .mini-player[data-mini-player-mode="bar"] .mini-bar-media {
     width: 100%;
-    max-width: 28rem;
-    justify-self: end;
+    max-width: 22rem;
+    justify-self: start;
   }
 
   .mini-player[data-mini-player-mode="bar"] .mini-bar-transport {
@@ -835,7 +835,7 @@ a,
   }
 
   .mini-player[data-mini-player-mode="bar"] .mini-bar-actions {
-    justify-self: start;
+    justify-self: end;
   }
 }
 

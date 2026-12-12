@@ -1050,8 +1050,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 inline ? '' :
                 isMinimized
                     ? compactMiniPlayer
-                        ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17rem]' : 'w-[8.5rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
-                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] overflow-hidden rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl lg:bottom-3 lg:left-1/2 lg:right-auto lg:h-[4.5rem] lg:w-[min(64rem,calc(100vw-2rem))] lg:-translate-x-1/2 lg:rounded-2xl'
+                        ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[19.5rem]' : 'w-[11rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
+                        : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] overflow-hidden rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl lg:bottom-3 lg:left-[calc(50%-3rem)] lg:right-auto lg:h-[4.5rem] lg:w-[min(80rem,calc(100vw-9rem))] lg:-translate-x-1/2 lg:rounded-2xl'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-media-kind={isVideo ? 'video' : 'audio'}
