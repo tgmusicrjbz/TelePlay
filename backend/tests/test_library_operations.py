@@ -1879,10 +1879,33 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             await update_bot_upload_drawer(BotUploadDrawerUpdate(folder_id=self.folder_id), user, db)
             self.assertEqual(await get_active_drawer_id(user.telegram_id), self.folder_id)
         editor_actions = {button.callback_data for row in save_editor_keyboard(self.direct_file_id).inline_keyboard for button in row}
+        self.assertIn(f"saveedit:name:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cleartags:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cleardescription:{self.direct_file_id}", editor_actions)
         batch_actions = {button.callback_data for row in upload_batch_keyboard("sample").inline_keyboard for button in row}
         self.assertIn("savebatch:done:sample", batch_actions)
+
+    async def test_save_editor_renames_file_before_finishing(self):
+        from app.telegram import build_clients
+        build_clients()
+        from app.bot import handle_save_editor_input, pending_save_edits
+
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=111), from_user=SimpleNamespace(id=111),
+            text="نام تازه.mp3", id=41, reply_to_message=None,
+            stop_propagation=Mock(),
+        )
+        client = SimpleNamespace(edit_message_text=AsyncMock())
+        pending_save_edits[(111, 111)] = (self.direct_file_id, "name", 40, 39, datetime.now(timezone.utc) + timedelta(minutes=5))
+        try:
+            with patch("app.bot.delete_preview_later", new_callable=AsyncMock):
+                await handle_save_editor_input(client, message)
+            async with async_session() as db:
+                self.assertEqual((await db.get(File, self.direct_file_id)).file_name, "نام تازه.mp3")
+            self.assertIn("نام تازه.mp3", client.edit_message_text.await_args.args[2])
+            message.stop_propagation.assert_called_once()
+        finally:
+            pending_save_edits.pop((111, 111), None)
 
     async def test_save_confirmation_mentions_owner_only_in_group(self):
         from app.telegram import build_clients

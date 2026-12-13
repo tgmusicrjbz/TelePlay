@@ -1426,6 +1426,7 @@ def post_upload_keyboard(file: File, telegram_id: int) -> InlineKeyboardMarkup |
 def save_editor_keyboard(file_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🗃️ انتخاب کشو", callback_data=f"saveedit:folder:{file_id}:0")],
+        [InlineKeyboardButton("✏️ تغییر نام", callback_data=f"saveedit:name:{file_id}")],
         [InlineKeyboardButton("🏷️ تنظیم تگ‌ها", callback_data=f"saveedit:tags:{file_id}"),
          InlineKeyboardButton("📝 توضیحات", callback_data=f"saveedit:description:{file_id}")],
         [InlineKeyboardButton("🧹 حذف تگ‌ها", callback_data=f"saveedit:cleartags:{file_id}"),
@@ -4330,6 +4331,11 @@ async def handle_save_editor_input(client, message: Message):
             await reply_to_request(message, "هر تگ باید حداکثر ۶۴ نویسه باشد.")
             message.stop_propagation()
             return
+    elif field == "name":
+        if not value or len(value) > 255 or sanitize_filename(value) != value:
+            await reply_to_request(message, "نام فایل باید ۱ تا ۲۵۵ نویسه باشد و نباید نویسه‌های نامعتبر یا مسیر داشته باشد.")
+            message.stop_propagation()
+            return
     else:
         if len(value) > 1024:
             await reply_to_request(message, "توضیح باید حداکثر ۱۰۲۴ نویسه باشد.")
@@ -4340,6 +4346,8 @@ async def handle_save_editor_input(client, message: Message):
         if file:
             if field == "tags":
                 file.tags_json = json.dumps(tags, ensure_ascii=False)
+            elif field == "name":
+                file.file_name = value
             else:
                 file.description = None if value in {"-", "—"} else value
             await db.commit()
@@ -4447,10 +4455,11 @@ async def handle_callback(client, callback: CallbackQuery):
                 file.folder_id = folder_id or None
                 await db.commit()
                 await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.get(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=save_editor_keyboard(file_id))
-            elif action in {"tags", "description"}:
+            elif action in {"tags", "description", "name"}:
                 prompt = await callback.message.reply(
                     "🏷️ تگ‌ها را با فاصله یا ویرگول بفرست.\n🧹 برای حذف همهٔ تگ‌ها، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
-                    if action == "tags" else "📝 توضیح تازه را بفرست.\n🧹 برای حذف توضیح، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
+                    if action == "tags" else f"✏️ نام فعلی: {display_filename(file.file_name)}\nنام جدید را با پسوند فایل بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
+                    if action == "name" else "📝 توضیح تازه را بفرست.\n🧹 برای حذف توضیح، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
                 )
                 pending_save_edits[(callback.message.chat.id, callback.from_user.id)] = (
                     file_id, action, prompt.id, callback.message.id, datetime.now(timezone.utc) + timedelta(minutes=5)
