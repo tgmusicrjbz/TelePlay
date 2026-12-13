@@ -1876,6 +1876,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await get_active_drawer_id(user.telegram_id), self.folder_id)
         editor_actions = {button.callback_data for row in save_editor_keyboard(self.direct_file_id).inline_keyboard for button in row}
         self.assertIn(f"saveedit:name:{self.direct_file_id}", editor_actions)
+        self.assertIn(f"saveedit:cancel:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cleartags:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cleardescription:{self.direct_file_id}", editor_actions)
         batch_actions = {button.callback_data for row in upload_batch_keyboard("sample").inline_keyboard for button in row}
@@ -1902,6 +1903,26 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             message.stop_propagation.assert_called_once()
         finally:
             pending_save_edits.pop((111, 111), None)
+
+    async def test_cancel_save_removes_file_after_confirmation(self):
+        from app.telegram import build_clients
+        build_clients()
+        from app.bot import handle_callback
+
+        panel = SimpleNamespace(chat=SimpleNamespace(id=111), edit=AsyncMock())
+        callback = SimpleNamespace(data=f"saveedit:cancel:{self.direct_file_id}",
+                                   from_user=SimpleNamespace(id=111), message=panel, answer=AsyncMock())
+        await handle_callback(None, callback)
+        async with async_session() as db:
+            self.assertIsNotNone(await db.get(File, self.direct_file_id))
+        self.assertIn("saveedit:confirmcancel", str(panel.edit.await_args.kwargs["reply_markup"]))
+
+        callback.data = f"saveedit:confirmcancel:{self.direct_file_id}"
+        with patch("app.bot.delete_from_storage_channel", new_callable=AsyncMock, return_value=True):
+            await handle_callback(None, callback)
+        async with async_session() as db:
+            self.assertIsNone(await db.get(File, self.direct_file_id))
+        self.assertIn("ذخیره لغو شد", panel.edit.await_args.args[0])
 
     async def test_save_confirmation_mentions_owner_only_in_group(self):
         from app.telegram import build_clients

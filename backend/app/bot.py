@@ -1430,7 +1430,8 @@ def save_editor_keyboard(file_id: int) -> InlineKeyboardMarkup:
          InlineKeyboardButton("📝 توضیحات", callback_data=f"saveedit:description:{file_id}")],
         [InlineKeyboardButton("🧹 حذف تگ‌ها", callback_data=f"saveedit:cleartags:{file_id}"),
          InlineKeyboardButton("🧹 حذف توضیحات", callback_data=f"saveedit:cleardescription:{file_id}")],
-        [InlineKeyboardButton("✅ تمام", callback_data=f"saveedit:done:{file_id}")],
+        [InlineKeyboardButton("✅ تمام", callback_data=f"saveedit:done:{file_id}"),
+         InlineKeyboardButton("✖️ لغو ذخیره", callback_data=f"saveedit:cancel:{file_id}")],
     ])
 
 
@@ -4404,9 +4405,26 @@ async def handle_callback(client, callback: CallbackQuery):
             if owner is None or not owner.is_active:
                 await callback.answer("اجازهٔ ویرایش این مورد را نداری.", show_alert=True)
                 return
-            if action in {"folder", "to", "panel", "done", "cleartags", "cleardescription"}:
+            if action in {"folder", "to", "panel", "done", "cancel", "confirmcancel", "cleartags", "cleardescription"}:
                 pending_save_edits.pop((callback.message.chat.id, callback.from_user.id), None)
-            if action in {"cleartags", "cleardescription"}:
+            if action == "cancel":
+                await safe_edit(callback.message, f"✖️ ذخیرهٔ «{display_filename(file.file_name)}» لغو شود؟\nفایل از کمد و فضای ذخیره‌سازی حذف می‌شود.", reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🗑️ بله، لغو و حذف", callback_data=f"saveedit:confirmcancel:{file_id}", style=enums.ButtonStyle.DANGER)],
+                    [InlineKeyboardButton("↩️ بازگشت به ذخیره", callback_data=f"saveedit:panel:{file_id}")],
+                ]))
+            elif action == "confirmcancel":
+                messages = await unreferenced_storage_messages(db, [file])
+                for channel_id, message_ids in messages.items():
+                    if not await delete_from_storage_channel(message_ids, channel_id):
+                        await callback.answer("حذف فایل از فضای ذخیره‌سازی انجام نشد؛ دوباره تلاش کن.", show_alert=True)
+                        return
+                for channel_id, message_ids in (await unreferenced_audio_variant_messages(db, [file])).items():
+                    await delete_from_storage_channel(message_ids, channel_id)
+                await db.delete(file)
+                await db.commit()
+                save_editor_group_context.pop(file_id, None)
+                await safe_edit(callback.message, "✖️ ذخیره لغو شد و فایل از کمد حذف شد.", reply_markup=None)
+            elif action in {"cleartags", "cleardescription"}:
                 if action == "cleartags":
                     file.tags_json = "[]"
                 else:
