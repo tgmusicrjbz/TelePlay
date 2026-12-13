@@ -1050,7 +1050,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 inline ? '' :
                 isMinimized
                     ? compactMiniPlayer
-                        ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[19.5rem]' : 'w-[11rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
+                        ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17.25rem]' : 'w-[8.75rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
                         : 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 h-[4.5rem] overflow-hidden rounded-[1.35rem] border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl lg:bottom-3 lg:left-[calc(50%-3rem)] lg:right-auto lg:h-[4.5rem] lg:w-[min(80rem,calc(100vw-9rem))] lg:-translate-x-1/2 lg:rounded-2xl'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
@@ -1160,7 +1160,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             {/* Minimized Controls */}
             {isMinimized && miniPlayerMode === 'badge' && (
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
-                    <div dir="rtl" className="relative flex h-full w-[11rem] shrink-0 items-center justify-between gap-1 p-1">
+                    <div dir="rtl" className="relative flex h-full w-[8.75rem] shrink-0 items-center justify-center gap-1.5 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
                             {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
                         </button>
