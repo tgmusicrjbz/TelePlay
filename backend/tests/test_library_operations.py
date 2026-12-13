@@ -85,21 +85,17 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         private_panel = SimpleNamespace(chat=SimpleNamespace(id=123), id=7)
         group_panel = SimpleNamespace(chat=SimpleNamespace(id=-10055), id=8)
         client = SimpleNamespace(send_message=AsyncMock(return_value=private_panel))
-        ephemeral_panel = SimpleNamespace(chat=SimpleNamespace(id=-10055), id=9)
-        with patch("app.bot.send_ephemeral_save_status", new_callable=AsyncMock, return_value=ephemeral_panel) as ephemeral, patch("app.bot.reply_to_request", new_callable=AsyncMock, return_value=group_panel) as reply:
-            panel, can_edit = await save_command_status(client, request, "در حال ذخیره")
-            self.assertIs(panel, ephemeral_panel)
-            self.assertTrue(can_edit)
-            reply.assert_not_awaited()
-
-            ephemeral.side_effect = RuntimeError("ephemeral unavailable")
+        with patch("app.bot.reply_to_request", new_callable=AsyncMock, return_value=group_panel) as reply:
             panel, can_edit = await save_command_status(client, request, "در حال ذخیره")
             self.assertIs(panel, private_panel)
             self.assertTrue(can_edit)
+            reply.assert_not_awaited()
+            client.send_message.assert_awaited_once_with(123, "در حال ذخیره")
             client.send_message.side_effect = RuntimeError("user has not started the bot")
             panel, can_edit = await save_command_status(client, request, "در حال ذخیره")
             self.assertIs(panel, group_panel)
-            self.assertTrue(can_edit)
+            self.assertFalse(can_edit)
+            self.assertIn("ابتدا گفت‌وگوی خصوصی ربات", reply.await_args.args[1])
 
     async def test_incoming_type_routing_falls_back_to_general_folder(self):
         from app.routers.folders import resolve_incoming_folder

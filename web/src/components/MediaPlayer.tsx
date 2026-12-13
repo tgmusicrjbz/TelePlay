@@ -143,6 +143,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const restoredPausedSession = useRef(restored);
     useEffect(()=>{if(!restored)restoredPausedSession.current=false},[restored]);
     const lastTap = useRef<{ at: number; side: 'left' | 'right' } | null>(null);
+    const lastPointerType = useRef<string>('mouse');
     const [publicUrl, setPublicUrl] = useState<string | null>(null);
     const [showSpeedMenu, setShowSpeedMenu] = useState(false);
     const [showVolumePopover, setShowVolumePopover] = useState(false);
@@ -826,6 +827,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
 
     const handlePlayerPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+        lastPointerType.current = event.pointerType;
         if (controlsLocked) return;
         const target = event.target as HTMLElement;
         if (showVolumePopover && !target.closest('[data-player-volume]')) {
@@ -843,15 +845,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
 
         if (event.pointerType !== 'touch') {
-            if (isVideo) toggleVideoControls();
-            else setShowControls(current => !current);
-            return;
-        }
-
-        // A tap on the music artwork only toggles the controls. Playback is
-        // changed exclusively by the transport button or hardware controls.
-        if (!isVideo) {
-            setShowControls(current => !current);
+            if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
+            singleTapTimeout.current = setTimeout(() => {
+                if (isVideo) toggleVideoControls();
+                else setShowControls(current => !current);
+            }, 330);
             return;
         }
 
@@ -872,9 +870,24 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         lastTap.current = { at: now, side };
         if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
         singleTapTimeout.current = setTimeout(() => {
-            toggleVideoControls();
+            if (isVideo) toggleVideoControls();
+            else setShowControls(current => !current);
             lastTap.current = null;
         }, 330);
+    };
+
+    const handlePlayerDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+        if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
+        if (lastPointerType.current === 'touch' || controlsLocked || (event.target as HTMLElement).closest('button, input, a, [role="menu"]')) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const position = (event.clientX - bounds.left) / bounds.width;
+        if (position < 0.4 || position > 0.6) {
+            const forward = position > 0.6;
+            handleSkip(forward ? 10 : -10);
+            showSkipFeedback(forward ? 'forward' : 'backward');
+        } else {
+            void toggleFullscreen();
+        }
     };
 
     useEffect(() => {
@@ -1070,7 +1083,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onPointerUp={!isMinimized ? handlePlayerPointerUp : undefined}
             onPointerUpCapture={compactMiniPlayer ? handleBadgePointerUp : undefined}
             onClickCapture={compactMiniPlayer ? event=>{if(suppressBadgeClick.current){event.preventDefault();event.stopPropagation();suppressBadgeClick.current=false}} : undefined}
-            onDoubleClick={!isMinimized && !controlsLocked ? toggleFullscreen : undefined}
+            onDoubleClick={!isMinimized && !controlsLocked ? handlePlayerDoubleClick : undefined}
         >
             {/* Media Element - Always present */}
             <div className={`w-full h-full ${isMinimized ? 'hidden' : 'flex items-center justify-center'}`}>
