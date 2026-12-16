@@ -96,7 +96,7 @@ try {
         'the audio loading animation must follow the cover art inside its layout group',
     );
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
-    assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue && queueSource === 'playlist'"), true, 'track counter must only appear for playlist playback');
+    assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue;"), true, 'track counter must appear for every playback queue');
     assert.equal(mediaPlayerSource.includes("showMoreMenu && !target.closest('[data-player-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
     const compactTrayWidths = mediaPlayerSource.match(/hasMinimizedReader \? 'w-\[([\d.]+)rem\]' : 'w-\[([\d.]+)rem\]'/);
     assert.ok(compactTrayWidths && Number(compactTrayWidths[1]) > Number(compactTrayWidths[2]), 'the compact tray must grow only when it contains both minimized items');
