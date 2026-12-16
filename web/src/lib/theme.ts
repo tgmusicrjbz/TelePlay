@@ -40,7 +40,7 @@ export const applyAppearanceMode = (mode: AppearanceMode) => {
 
 export const getStoredTheme = (): ActiveTheme => {
     const saved = localStorage.getItem('komod-color-theme');
-    return saved === 'custom' || (saved && saved in colorThemes) ? saved as ActiveTheme : 'violet';
+    return saved === 'custom' || (saved && Object.prototype.hasOwnProperty.call(colorThemes, saved)) ? saved as ActiveTheme : 'violet';
 };
 
 const setShade = (shade: number, rgb: [number, number, number]) => document.documentElement.style.setProperty(`--primary-${shade}`, rgb.join(' '));
@@ -52,7 +52,8 @@ export const applyCustomTheme = (hex: string) => {
     const shades = [50,100,200,300,400,500,600,700,800,900,950];
     const values = [.92,.82,.68,.5,.25,0,-.13,-.28,-.43,-.57,-.72];
     shades.forEach((shade,index) => setShade(shade, values[index] >= 0 ? mix(base,[255,255,255],values[index]) : mix(base,[0,0,0],-values[index])));
-    localStorage.setItem('komod-custom-color', `#${match[1]}${match[2]}${match[3]}`);
+    try { localStorage.setItem('komod-custom-color', `#${match[1]}${match[2]}${match[3]}`); }
+    catch { /* The selected palette still works when storage is full. */ }
 };
 export const applyTheme = (theme: ActiveTheme) => {
     if (theme === 'custom') { applyCustomTheme(localStorage.getItem('komod-custom-color') || '#a855f7'); return; }

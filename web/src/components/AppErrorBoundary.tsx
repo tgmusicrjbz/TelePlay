@@ -12,17 +12,11 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
 
     componentDidCatch(error: unknown, info: React.ErrorInfo) {
         console.error('[Komod] UI recovery boundary', error);
-        // If a fresh-shell recovery has already landed on the same render
-        // crash, the remaining cause is usually incompatible UI state from an
-        // older release. Perform one bounded deep recovery automatically. The
-        // marker in the URL prevents a reload loop if the actual build is bad.
-        const params=new URLSearchParams(window.location.search);
-        if(params.has('recover')&&!params.has('recover_reset')){
-            this.setState({recovering:'reset'});
-            window.setTimeout(()=>void recoverApplication('/',{resetUiState:true}),80);
-        } else if(!params.has('recover') && navigator.onLine) {
-            this.setState({recovering:'retry'});
-            window.setTimeout(()=>void recoverApplication().catch(()=>this.setState({recovering:null})),400);
+        // One automatic retry per navigation. Resetting local preferences
+        // is reserved for an explicit user action.
+        const params = new URLSearchParams(window.location.search);
+        if (!params.has('recover') && navigator.onLine && localStorage.getItem('komod-force-offline') !== '1') {
+            this.recover();
         }
         const token=localStorage.getItem('access_token');
         if(!token)return;

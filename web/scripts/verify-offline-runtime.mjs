@@ -153,3 +153,35 @@ for (const asset of coreAssets) {
 
 await runExtendableEvent('message', { data: { type: 'WARM_OFFLINE' } });
 console.log(`Offline runtime verified: navigation and ${coreAssets.length} mandatory assets work with the network unavailable.`);
+
+// A retained release is older in insertion order, so global match would
+// select its stale boot script even when a complete update is installed.
+const current = stores.get(shellNames[0]);
+const previous = new MemoryCache();
+await previous.put('/boot.js', new Response('stale', { headers: { 'Content-Type': 'text/javascript' } }));
+stores.clear();
+stores.set('komod-shell-previous', previous);
+stores.set(shellNames[0], current);
+const requestResource = (path, destination) => new Promise(resolve => {
+    listeners.get('fetch')({
+        request: { method: 'GET', mode: destination === 'document' ? 'navigate' : 'cors', destination, url: origin + path },
+        respondWith: resolve, waitUntil() {},
+    });
+});
+if ((await (await requestResource('/boot.js', 'script')).text()) === 'stale') throw new Error('Stale boot script');
+if (!(await requestResource('/?recover=1', 'document')).ok) throw new Error('Recovery lost offline navigation');
+networkOnline = true;
+const originalOpen = cacheStorage.open;
+cacheStorage.open = async () => { throw new Error('Storage disabled'); };
+try {
+    for (const [url, type] of [['/index.html', 'document'], ['/boot.js', 'script']]) {
+        if (!(await requestResource(url, type)).ok) throw new Error('Cache failure blocked ' + url);
+    }
+} finally {
+    cacheStorage.open = originalOpen;
+}
+context.fetch = async () => new Response('<html>proxy login</html>', { headers: { 'Content-Type': 'text/html' } });
+if (!(await (await requestResource('/?recover=2', 'document')).text()).includes('id="root"')) {
+    throw new Error('Invalid recovery response replaced the shell');
+}
+console.log('Verified retained versions, unavailable storage and invalid recovery responses.');

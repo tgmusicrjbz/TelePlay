@@ -1,3 +1,4 @@
+import { getServerOrigin } from './serverOrigin';
 import { useSyncExternalStore } from 'react';
 
 export type ConnectivityState = 'online' | 'offline' | 'checking';
@@ -14,17 +15,6 @@ const CHECKING_RETRY_MS = 8_000;
 const OFFLINE_RETRY_MS = 20_000;
 
 const forcedOffline = () => localStorage.getItem('komod-force-offline') === '1';
-
-const serverOrigin = () => {
-    if (['localhost', '127.0.0.1'].includes(window.location.hostname)) return window.location.origin;
-    const configured = String(localStorage.getItem('komod-server-origin') || '').trim().replace(/\/+$/, '');
-    if (!configured) return window.location.origin;
-    try {
-        const url = new URL(configured);
-        if (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) return url.origin;
-    } catch { /* Fall back to the current host. */ }
-    return window.location.origin;
-};
 
 const publish = (next: ConnectivityState) => {
     if (state === next) return;
@@ -68,7 +58,7 @@ export async function checkServerReachability(options: { force?: boolean; timeou
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), options.timeout ?? 2800);
         try {
-            const response = await fetch(`${serverOrigin()}/health`, { cache: 'no-store', signal: controller.signal });
+            const response = await fetch(`${getServerOrigin()}/health`, { cache: 'no-store', signal: controller.signal });
             if (!response.ok) throw new Error(`Health check failed with ${response.status}`);
             markServerReachable();
             return true;

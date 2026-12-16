@@ -6,33 +6,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cachedCurrentUser, clearCurrentAccountSession, syncCurrentAccount, updateCurrentAccountTokens } from './accounts';
 import { queueOfflineMutation, shouldQueueOffline } from './offlineMutations';
 import { isEffectivelyOnline, markServerReachable, markServerUnreachable } from './connectivity';
-import { isNativeApp } from './runtime';
+import { getServerOrigin } from './serverOrigin';
 import { moveFilesInList, moveFoldersInList, removeFilesFromList, removeFoldersFromList, updateFileInList, updateFolderInList } from './libraryCache';
 
-const normalizeServerOrigin = (value?: string | null) => {
-    const trimmed = String(value || '').trim().replace(/\/+$/, '');
-    if (!trimmed) return window.location.origin;
-    try {
-        const url = new URL(trimmed);
-        return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
-            ? url.origin
-            : window.location.origin;
-    } catch { return window.location.origin; }
-};
-
-// A saved reverse-proxy address belongs to the production app. Never let it
-// hijack requests while developing on localhost: Vite must proxy those calls
-// to the local API instance.
-const runningLocally = () => ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const bundledServerOrigin = normalizeServerOrigin(import.meta.env.VITE_API_ORIGIN);
-export const getServerOrigin = () => {
-    if (isNativeApp()) {
-        return normalizeServerOrigin(localStorage.getItem('komod-server-origin') || bundledServerOrigin);
-    }
-    return runningLocally()
-        ? window.location.origin
-        : normalizeServerOrigin(localStorage.getItem('komod-server-origin'));
-};
+export { getServerOrigin };
 export const resolveServerUrl = (value: string) => value.startsWith('/') ? `${getServerOrigin()}${value}` : value;
 
 // Types
@@ -452,6 +429,7 @@ api.interceptors.response.use(
                 return Promise.reject(error);
             }
 
+            originalRequest._retry = true;
             if (isRefreshing) {
                 return new Promise(function (resolve, reject) {
                     failedQueue.push({ resolve, reject });
@@ -465,7 +443,6 @@ api.interceptors.response.use(
                     });
             }
 
-            originalRequest._retry = true;
             isRefreshing = true;
 
             try {
@@ -476,9 +453,10 @@ api.interceptors.response.use(
 
                 const { data } = await axios.post(`${getServerOrigin()}/api/auth/refresh`, {
                     refresh_token: refreshToken,
-                });
+                }, { timeout: 8000 });
 
                 const { access_token, refresh_token } = data;
+                if (!access_token || !refresh_token) throw new Error('Invalid session refresh response');
 
                 localStorage.setItem('access_token', access_token);
                 localStorage.setItem('refresh_token', refresh_token);
@@ -1238,7 +1216,11 @@ const playlistDetailCacheKey = (id: number) => `komod-playlist:${playlistCacheSc
 const readJsonCache = <T>(key: string): T | undefined => {
     try {
         const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) as T : undefined;
+        if (!raw) return undefined;
+        const data = JSON.parse(raw);
+        if (key.startsWith('komod-files:') && !Array.isArray(data?.files)) return undefined;
+        if (/^komod-(folders|folder-tree|playlists):/.test(key) && !Array.isArray(data)) return undefined;
+        return data as T;
     } catch { return undefined; }
 };
 const writeJsonCache = (key: string, value: unknown) => {

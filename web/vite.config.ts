@@ -69,6 +69,9 @@ function injectOfflineBuildAssets() {
             const worker = await readFile(workerPath, 'utf8')
             const buildId = createHash('sha256')
                 .update(indexHtml)
+                .update(await readFile(path.join(outputDirectory, 'boot.js')))
+                .update(await readFile(path.join(outputDirectory, 'offline.html')))
+                .update(await readFile(path.join(outputDirectory, 'offline.js')))
                 .update(worker)
                 .update(assets.join('\n'))
                 .digest('hex')
@@ -90,6 +93,8 @@ function injectOfflineBuildAssets() {
 
 export default defineConfig({
     plugins: [react(), injectOfflineBuildAssets()],
+    // Consolidate identical license notices (notably one per Lucide icon).
+    esbuild: { legalComments: 'eof' },
     build: {
         manifest: true,
         rollupOptions: {

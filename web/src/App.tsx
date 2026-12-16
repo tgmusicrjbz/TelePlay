@@ -9,42 +9,19 @@ import { restoreSavedSession, saveAuthenticatedAccount } from './lib/accounts';
 import { syncOfflineTextOutbox } from './lib/offline';
 import { syncOfflineMutations } from './lib/offlineMutations';
 import { useAppStore } from './lib/store';
-import { checkServerReachability, isEffectivelyOnline, useConnectivity } from './lib/connectivity';
-import { clearBrokenAppShell } from './lib/appRecovery';
+import { isEffectivelyOnline, useConnectivity } from './lib/connectivity';
 
-function lazyWithRecovery(loader:()=>Promise<{default:()=>JSX.Element}>,key:string){
-    return lazy(async()=>{
-        const marker=`komod-lazy-retry:${key}`;
-        try{const module=await loader();sessionStorage.removeItem(marker);return module}
-        catch(error){
-            // `navigator.onLine` only means that the device has a network
-            // interface. Without a VPN the origin can still be unreachable.
-            // Never erase a healthy offline shell unless the server itself was
-            // reached immediately before recovery.
-            const serverReady=!sessionStorage.getItem(marker)
-                && await checkServerReachability({force:true,timeout:1800});
-            if(serverReady){
-                sessionStorage.setItem(marker,'1');
-                await clearBrokenAppShell();
-                const target=new URL(window.location.href);
-                target.searchParams.set('recover',String(Date.now()));
-                window.location.replace(target.toString());
-            }
-            throw error;
-        }
-    });
-}
-const GlobalContextMenu = lazyWithRecovery(() => import('./components/GlobalContextMenu'),'context-menu');
-const MediaPlayer = lazyWithRecovery(() => import('./components/MediaPlayer'),'player');
-const ContentPreview = lazyWithRecovery(() => import('./components/ContentPreview'),'preview');
-const AddToPlaylistDialog = lazyWithRecovery(() => import('./components/AddToPlaylistDialog'),'playlist-dialog');
-const FileDetailsSheet = lazyWithRecovery(() => import('./components/FileDetailsSheet'),'details');
-const FileAIToolsModal = lazyWithRecovery(() => import('./components/FileAIToolsModal'),'file-ai-tools');
-const PublicSharePage = lazyWithRecovery(() => import('./components/PublicSharePage'),'public-share');
-const FileBrowser = lazyWithRecovery(() => import('./components/FileBrowser'),'file-browser');
+const GlobalContextMenu = lazy(() => import('./components/GlobalContextMenu'));
+const MediaPlayer = lazy(() => import('./components/MediaPlayer'));
+const ContentPreview = lazy(() => import('./components/ContentPreview'));
+const AddToPlaylistDialog = lazy(() => import('./components/AddToPlaylistDialog'));
+const FileDetailsSheet = lazy(() => import('./components/FileDetailsSheet'));
+const FileAIToolsModal = lazy(() => import('./components/FileAIToolsModal'));
+const PublicSharePage = lazy(() => import('./components/PublicSharePage'));
+const FileBrowser = lazy(() => import('./components/FileBrowser'));
 const GroupCabinetPage = lazy(() => import('./components/GroupCabinetPage'));
 
-function LazyFallback(){return <div dir="rtl" className="fixed inset-x-0 bottom-5 z-[400] mx-auto flex w-fit items-center gap-2 rounded-2xl border border-white/10 bg-dark-900/95 px-4 py-3 text-xs text-dark-200 shadow-2xl"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-300 border-t-transparent"/>در حال آماده‌سازی…</div>}
+function LazyFallback(){return <div data-komod-boot="" dir="rtl" className="fixed inset-x-0 bottom-5 z-[400] mx-auto flex w-fit items-center gap-2 rounded-2xl border border-white/10 bg-dark-900/95 px-4 py-3 text-xs text-dark-200 shadow-2xl"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-300 border-t-transparent"/>در حال آماده‌سازی…</div>}
 
 function DeferredOverlays() {
     const previewFile = useAppStore(state => state.previewFile);
@@ -174,7 +151,9 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
         let syncing = false;
         const telegramIdentity = () => {
             const webApp = (window as Window & { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp;
-            const initData = webApp?.initData;
+            // The SDK may be blocked or arrive after React has routed to /login.
+            // Only the backend may authenticate this signed launch payload.
+            const initData = webApp?.initData || new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
             if (!initData) return null;
             try {
                 const rawUser = new URLSearchParams(initData).get('user');
@@ -183,8 +162,8 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
             } catch { return null; }
         };
         const sync = async () => {
-            if(twoFactorPending.current)return;
-            if (!await checkServerReachability()) { if (!cancelled) setReady(true); return; }
+            if (cancelled || syncing || twoFactorPending.current) return;
+            if (!isEffectivelyOnline()) { if (!cancelled) setReady(true); return; }
             const identity = telegramIdentity();
             if (!identity) { if (!cancelled) setReady(true); return; }
             const currentId = localStorage.getItem('komod-telegram-user-id');
@@ -207,7 +186,6 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
                 if (!cancelled) setReady(true);
                 return;
             }
-            if (syncing) return;
             syncing = true;
             // Keep the last working account until Telegram authentication for the
             // newly detected account succeeds. This makes transient/offline opens
@@ -232,6 +210,7 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
                     throw new Error(payload.detail||'Telegram authentication failed');
                 }
                 const data = await response.json() as AuthResponse;
+                if (cancelled) return;
                 saveAuthenticatedAccount(data);
                 localStorage.setItem('komod-telegram-user-id', identity.userId);
                 localStorage.setItem('komod-telegram-init-data', identity.initData);
@@ -245,9 +224,13 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
                 syncing = false;
             }
         };
-        void sync();
-        const onVisible = () => { if (!document.hidden) void sync(); };
-        const onOnline = () => void sync();
+        const synchronize = () => {
+            if (!cancelled) void sync().catch(() => { if (!cancelled) setReady(true); });
+        };
+        // Let StrictMode dispose its first effect before starting a login.
+        queueMicrotask(synchronize);
+        const onVisible = () => { if (!document.hidden) synchronize(); };
+        const onOnline = synchronize;
         document.addEventListener('visibilitychange', onVisible);
         window.addEventListener('online', onOnline);
         window.addEventListener('komod-telegram-ready', onOnline);
@@ -579,33 +562,15 @@ function BotLink({ code }: { code?: string }) {
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
     restoreSavedSession();
     const connectivity = useConnectivity();
-    const { data: user, isLoading, error } = useCurrentUser(connectivity === 'online');
+    const { data: user, error } = useCurrentUser(connectivity !== 'offline');
     const token = localStorage.getItem('access_token');
-    const online = connectivity === 'online';
-    const [authWaitExpired, setAuthWaitExpired] = useState(false);
-
-    useEffect(() => {
-        if (!isLoading) { setAuthWaitExpired(false); return; }
-        const timer = window.setTimeout(() => setAuthWaitExpired(true), 3000);
-        return () => window.clearTimeout(timer);
-    }, [isLoading]);
-
     if (!token) {
         return <Navigate to="/login" replace />;
     }
 
-    if (!online) return <>{children}</>;
-
-    if (isLoading && !authWaitExpired) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-dark-950">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-500 mx-auto mb-4"></div>
-                    <p className="text-dark-400">در حال بررسی ورود…</p>
-                </div>
-            </div>
-        );
-    }
+    // Validate the saved session in the background without unmounting the
+    // browser when a connectivity probe finishes or the app resumes.
+    if (connectivity === 'offline') return <>{children}</>;
 
     const authStatus = (error as { response?: { status?: number } } | null)?.response?.status;
     // Connectivity, rate-limit and server errors must not masquerade as an

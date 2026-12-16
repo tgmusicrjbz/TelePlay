@@ -2240,6 +2240,44 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
 
         picker.assert_awaited_once_with(message, -10055, 807)
 
+    async def test_lifespan_serves_health_while_telegram_is_unavailable(self):
+        from app import main
+        from contextlib import ExitStack
+        connecting = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def blocked_telegram():
+            connecting.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(main.settings, "local_dev_mode", False))
+            for name in ("verify_database_schema", "run_startup_maintenance", "stop_telegram_client"):
+                stack.enter_context(patch.object(main, name, new_callable=AsyncMock))
+            stack.enter_context(patch("app.secret_rotation.rotate_persisted_user_secrets", return_value=(0, 0)))
+            stack.enter_context(patch.object(main, "start_telegram_client", side_effect=blocked_telegram))
+            for service in (main.source_monitor_service, main.telegram_monitor_pool, main.drive_importer,
+                            main.drive_exporter, main.media_studio, main.link_importer, main.tts_queue, main.stt_queue):
+                stack.enter_context(patch.object(service, "stop", new_callable=AsyncMock))
+            async with asyncio.timeout(2):
+                async with main.lifespan(main.app):
+                    await connecting.wait()
+                    self.assertEqual(await main.health(), {"status": "healthy"})
+            self.assertTrue(stopped.is_set())
+
+    async def test_telegram_startup_retries_without_restarting_dependent_workers(self):
+        from app import main
+        with patch.object(main, "start_telegram_client", side_effect=[TimeoutError(), None]) as connect, \
+                patch.object(main, "start_dependent_workers", new_callable=AsyncMock) as workers, \
+                patch.object(main.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+            await main.start_external_workers()
+        self.assertEqual(connect.await_count, 2)
+        sleep.assert_awaited_once_with(2)
+        workers.assert_awaited_once()
+
     async def test_optional_telegram_setup_does_not_block_web_startup(self):
         main_client = SimpleNamespace()
         helper_client = SimpleNamespace()

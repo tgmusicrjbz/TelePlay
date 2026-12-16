@@ -28,7 +28,7 @@ if (worker.includes('__KOMOD_BUILD_ID__') || worker.includes('__KOMOD_CORE_BUILD
 if (!/^[a-f0-9]{12}$/.test(buildInfo.build_id) || !indexHtml.includes(`<meta name="komod-build-id" content="${buildInfo.build_id}"`) || !worker.includes(`const BUILD_ID = '${buildInfo.build_id}'`)) {
     throw new Error('Displayed, published and offline build identifiers differ.');
 }
-if (!indexHtml.includes('<script src="/boot.js"></script>')) {
+if (!indexHtml.includes('<script async src="/boot.js"></script>')) {
     throw new Error('The external boot script is missing from the application shell.');
 }
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml)) {
@@ -37,14 +37,11 @@ if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml)) {
 if (!bootSource.includes("serviceWorker.register('/sw.js'")) {
     throw new Error('The service worker is not registered during the earliest boot stage.');
 }
-if (!bootSource.includes('/health?recover_probe=') || !bootSource.includes('/index.html?recover_probe=')) {
-    throw new Error('Boot recovery can erase the offline shell without checking both the health endpoint and application HTML.');
+if (!bootSource.includes('/index.html?recover_probe=') || bootSource.includes('caches.delete(') || bootSource.includes('.unregister(')) {
+    throw new Error('Early boot must verify the HTML and preserve installed offline shells.');
 }
-if (appSource.includes("if(navigator.onLine&&!sessionStorage.getItem(marker))")) {
-    throw new Error('Lazy bundle recovery still trusts navigator.onLine and may erase a healthy offline shell.');
-}
-if (!appSource.includes('checkServerReachability({force:true,timeout:1800})') || !recoverySource.includes('originIsReachable')) {
-    throw new Error('Application recovery is not guarded by a real origin reachability probe.');
+if (appSource.includes('clearBrokenAppShell(') || !recoverySource.includes('options.resetUiState && await originIsReachable()')) {
+    throw new Error('Cache deletion must be limited to explicit, online resets.');
 }
 if (!worker.includes('previousShell') || !worker.includes("key.startsWith('komod-shell-')")) {
     throw new Error('Service worker does not retain the previous shell for open offline clients.');

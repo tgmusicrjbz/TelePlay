@@ -18,33 +18,17 @@ const RECOVERY_PRESERVED_LOCAL_KEYS = new Set([
 
 type RecoveryOptions = { resetUiState?: boolean };
 
-const firstSuccessful = <T>(probes: Promise<T>[]): Promise<T> => new Promise((resolve, reject) => {
-    let failures = 0;
-    probes.forEach(probe => void probe.then(resolve, () => {
-        failures += 1;
-        if (failures === probes.length) reject(new Error('All recovery probes failed'));
-    }));
-});
-
 export async function originIsReachable(timeout = 5000): Promise<boolean> {
     if (!navigator.onLine) return false;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeout);
     try {
-        const stamp = Date.now();
-        const healthProbe = fetch(`/health?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
-            .then(response => {
-                if (!response.ok) throw new Error('Health endpoint is unavailable');
-                return true;
-            });
-        const shellProbe = fetch(`/index.html?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
-            .then(async response => {
-                if (!response.ok) throw new Error('Application shell is unavailable');
-                const html = await response.text();
-                if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('Application shell is invalid');
-                return true;
-            });
-        return await firstSuccessful([healthProbe, shellProbe]);
+        const response = await fetch(`/index.html?recover_probe=${Date.now()}`, {
+            cache: 'no-store', signal: controller.signal,
+        });
+        if (!response.ok) return false;
+        const html = await response.text();
+        return html.includes('id="root"') && html.includes('/boot.js');
     } catch {
         return false;
     } finally {
@@ -54,7 +38,7 @@ export async function originIsReachable(timeout = 5000): Promise<boolean> {
 }
 
 export function buildRecoveryUrl(path?: string, timestamp = Date.now()): string {
-    const target = new URL(path || `${window.location.pathname}${window.location.search}`, window.location.origin);
+    const target = new URL(path || `${window.location.pathname}${window.location.search}${window.location.hash}`, window.location.origin);
     target.searchParams.set('recover', String(timestamp));
     return target.toString();
 }
@@ -109,23 +93,13 @@ export async function clearBrokenAppShell(allKomodCaches = false): Promise<void>
 
 export async function recoverApplication(path?: string, options: RecoveryOptions = {}): Promise<void> {
     if (options.resetUiState) clearStaleUiState();
-    // Keep the last known-good shell when the origin is blocked or the device
-    // is offline. Deleting it here makes the next navigation fall through to
-    // the browser's generic "You are offline" page.
-    if (await originIsReachable()) {
-        // Never let a browser-specific service-worker operation keep the
-        // recovery button spinning forever. Navigation proceeds after the
-        // deadline and the recover query still bypasses the cached shell.
+    // A successful health check doesn't guarantee that all new chunks are
+    // available. Keep the last complete shell through ordinary recovery.
+    if (options.resetUiState && await originIsReachable()) {
         await Promise.race([
-            clearBrokenAppShell(Boolean(options.resetUiState)),
+            clearBrokenAppShell(true),
             new Promise<void>(resolve => window.setTimeout(resolve, 4000)),
         ]);
-    } else if ('serviceWorker' in navigator) {
-        const registration = await Promise.race([
-            navigator.serviceWorker.ready.catch(() => null),
-            new Promise<null>(resolve => window.setTimeout(() => resolve(null), 1200)),
-        ]);
-        registration?.active?.postMessage({ type: 'WARM_OFFLINE' });
     }
     const target = new URL(buildRecoveryUrl(path));
     if (options.resetUiState) target.searchParams.set('recover_reset', '1');

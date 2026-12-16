@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { saveAuthenticatedAccount } from './accounts';
+import { restoreSavedSession, saveAuthenticatedAccount } from './accounts';
 import type { AuthResponse } from './api';
 
 describe('login session persistence', () => {
     beforeEach(() => localStorage.clear());
+
+    it.each(['null', '{}', '[null]', 'broken'])('ignores malformed account lists (%s)', raw => {
+        localStorage.setItem('komod-saved-accounts', raw);
+        expect(restoreSavedSession()).toBe(false);
+    });
 
     it('stores both tokens where the API client reads them after login', () => {
         const auth: AuthResponse = {

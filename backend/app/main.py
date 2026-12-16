@@ -9,6 +9,7 @@ import traceback
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Form
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -118,6 +119,49 @@ async def persist_error_log(request_id: str, method: str, path: str, message: st
         logger.exception("Could not persist request error [%s]", request_id)
 
 
+async def start_external_workers() -> None:
+    """Let the UI and database-backed routes serve while Telegram reconnects."""
+    delay = 2
+    while True:
+        try:
+            await start_telegram_client()
+            break
+        except Exception:
+            logger.exception("Telegram unavailable, retrying in %s seconds", delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60)
+
+    # Start dependent jobs only after the main client can deliver their results.
+    # A worker failure must not restart an already connected client.
+    try:
+        await start_dependent_workers()
+    except Exception:
+        logger.exception("External worker startup failed")
+
+
+async def start_dependent_workers() -> None:
+    logger.info("Telegram client started")
+    if link_importer.available:
+        try:
+            await link_importer.start()
+            from .instagram_inbox import recover_stale_instagram_events
+            await recover_stale_instagram_events()
+        except Exception:
+            logger.exception("Background link importer could not start; the rest of the app remains available")
+    await drive_importer.start()
+    await drive_exporter.start()
+    await media_studio.recover()
+    # Recovery also supports users who configured only personal Gemini keys.
+    await tts_queue.start()
+    await stt_queue.start()
+    if telegram_monitor_pool.available:
+        try:
+            await telegram_monitor_pool.start()
+        except Exception:
+            logger.exception("Telegram monitor accounts could not start; non-Telegram monitors remain available")
+    await source_monitor_service.start()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - verify DB and start/stop external workers."""
@@ -155,48 +199,30 @@ async def lifespan(app: FastAPI):
             logger.info("Persistent secret rotation finished: rotated=%s unreadable=%s", rotated, unreadable)
     except Exception:
         logger.exception("Persistent secret rotation failed; startup will continue with the configured key ring")
+    tasks = [asyncio.create_task(run_startup_maintenance(), name="startup-maintenance")]
     if settings.local_dev_mode:
         logger.warning("Local development mode is active: external Telegram, Drive and monitor workers are disabled")
     else:
-        await start_telegram_client()
-        logger.info("Telegram client started")
-        if link_importer.available:
-            try:
-                await link_importer.start()
-                from .instagram_inbox import recover_stale_instagram_events
-                await recover_stale_instagram_events()
-            except Exception:
-                logger.exception("Background link importer could not start; the rest of the app remains available")
-        await drive_importer.start()
-        await drive_exporter.start()
-        await media_studio.recover()
-        # Recovery also supports users who configured only personal Gemini keys.
-        await tts_queue.start()
-        await stt_queue.start()
-        if telegram_monitor_pool.available:
-            try:
-                await telegram_monitor_pool.start()
-            except Exception:
-                logger.exception("Telegram monitor accounts could not start; non-Telegram monitors remain available")
-        await source_monitor_service.start()
-    maintenance_task = asyncio.create_task(run_startup_maintenance(), name="startup-maintenance")
+        tasks.append(asyncio.create_task(start_external_workers(), name="external-startup"))
 
-    yield
-
-    logger.info("Shutting down...")
-    maintenance_task.cancel()
-    await asyncio.gather(maintenance_task, return_exceptions=True)
-    if not settings.local_dev_mode:
-        await source_monitor_service.stop()
-        await telegram_monitor_pool.stop()
-        await drive_importer.stop()
-        await drive_exporter.stop()
-        await media_studio.stop()
-        await link_importer.stop()
-        await tts_queue.stop()
-        await stt_queue.stop()
-        await stop_telegram_client()
-        logger.info("Telegram client stopped")
+    try:
+        yield
+    finally:
+        logger.info("Shutting down...")
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if not settings.local_dev_mode:
+            await source_monitor_service.stop()
+            await telegram_monitor_pool.stop()
+            await drive_importer.stop()
+            await drive_exporter.stop()
+            await media_studio.stop()
+            await link_importer.stop()
+            await tts_queue.stop()
+            await stt_queue.stop()
+            await stop_telegram_client()
+            logger.info("Telegram client stopped")
 
 
 app = FastAPI(
@@ -341,7 +367,10 @@ async def receive_shared_link(
 
 # Mount static files (assets) - checking if directory exists first to avoid dev errors
 if os.path.exists("app/static/assets"):
-    app.mount("/assets", StaticFiles(directory="app/static/assets"), name="assets")
+    # Compress only the built frontend. Media streams and range requests
+    # must keep their original byte offsets and streaming behavior.
+    assets = GZipMiddleware(StaticFiles(directory="app/static/assets"), minimum_size=1024, compresslevel=5)
+    app.mount("/assets", assets, name="assets")
 
 # ... (API routers are included above) ...
 
@@ -356,7 +385,7 @@ async def serve_spa(full_path: str):
     # Check if the file exists in static directory (e.g. logo.png, favicon.ico)
     static_file_path = f"app/static/{full_path}"
     if os.path.exists(static_file_path) and os.path.isfile(static_file_path):
-        headers = {"Cache-Control": "no-cache, no-store, must-revalidate"} if full_path in {"sw.js", "index.html"} else None
+        headers = {"Cache-Control": "no-cache, no-store, must-revalidate"} if full_path in {"sw.js", "boot.js", "build-info.json", "index.html"} else None
         return FileResponse(static_file_path, headers=headers)
         
     # Serve index.html for generic SPA routes

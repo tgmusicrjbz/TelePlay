@@ -11,7 +11,12 @@ export interface SavedAccount {
 const KEY = 'komod-saved-accounts';
 
 export function savedAccounts(): SavedAccount[] {
-    try { return JSON.parse(localStorage.getItem(KEY) || '[]'); }
+    try {
+        const items = JSON.parse(localStorage.getItem(KEY) || '[]');
+        return Array.isArray(items) ? items.filter(item =>
+            item?.user && Number.isFinite(item.telegramId) && typeof item.accessToken === 'string'
+        ) : [];
+    }
     catch { return []; }
 }
 

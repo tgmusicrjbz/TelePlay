@@ -29,6 +29,11 @@ describe('application recovery', () => {
         expect(await originIsReachable(100)).toBe(true);
     });
 
+    it('rejects a proxy login page even if health is green', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>proxy login</html>'));
+        expect(await originIsReachable(100)).toBe(false);
+    });
+
     it('clears only Komod shell caches and lazy retry markers', async () => {
         sessionStorage.setItem('komod-lazy-retry:chunk', '1');
         sessionStorage.setItem('keep-me', '1');

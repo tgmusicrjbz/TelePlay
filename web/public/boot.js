@@ -27,6 +27,10 @@
   window.addEventListener('online', scheduleFonts);
 })();
 (() => {
+  const notifyTelegram = () => {
+    try { window.Telegram?.WebApp?.ready?.(); } catch { /* Optional host bridge. */ }
+  };
+  window.addEventListener('komod-app-ready', notifyTelegram, { once: true });
   let requested = false;
   const loadTelegram = () => {
     if (requested || !navigator.onLine) return;
@@ -34,7 +38,10 @@
     const script = document.createElement('script');
     script.src = 'https://telegram.org/js/telegram-web-app.js';
     script.async = true;
-    script.onload = () => window.dispatchEvent(new Event('komod-telegram-ready'));
+    script.onload = () => {
+      if (document.getElementById('root')?.childElementCount) notifyTelegram();
+      window.dispatchEvent(new Event('komod-telegram-ready'));
+    };
     script.onerror = () => { requested = false; };
     document.head.appendChild(script);
   };
@@ -46,15 +53,15 @@
   const bootStatus = document.getElementById('komod-startup-status');
   let ready = false;
   let recovering = false;
-  const reloadKey = 'komod-auto-recovery-reloads';
   let rootObserver;
-  const firstSuccessful = probes => new Promise((resolve, reject) => {
-    let failures = 0;
-    probes.forEach(probe => Promise.resolve(probe).then(resolve, () => {
-      failures += 1;
-      if (failures === probes.length) reject(new Error('All recovery probes failed'));
-    }));
-  });
+  const retryMarkup = recovery.innerHTML;
+  const storageBlocked = (() => {
+    try {
+      localStorage.getItem('access_token');
+      sessionStorage.getItem('komod-force-offline');
+      return false;
+    } catch { return true; }
+  })();
   const setBootStatus = (message, loading = true) => {
     if (!bootStatus) return;
     const copy = bootStatus.querySelector('[data-komod-startup-copy]');
@@ -71,16 +78,37 @@
   const finishReady = () => {
     if (ready) return;
     ready = true;
-    sessionStorage.removeItem(reloadKey);
     rootObserver?.disconnect();
     if (bootStatus) bootStatus.style.display = 'none';
     if (recovery) recovery.style.display = 'none';
+    window.dispatchEvent(new Event('komod-app-ready'));
   };
   const root = document.getElementById('root');
   if (root && 'MutationObserver' in window) {
     rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
     rootObserver.observe(root, { childList: true });
   }
+  // A stalled render-blocking stylesheet can also hold back module
+  // execution. Retry it independently and release the parser's original link.
+  const stylesheet = document.querySelector('link[rel="stylesheet"][href^="/assets/index-"]');
+  if (stylesheet) {
+    const retryStyle = () => {
+      if (!stylesheet.isConnected || !navigator.onLine) return;
+      // Chromium can expose an empty CSSStyleSheet for a failed request.
+      try { if (stylesheet.sheet?.cssRules.length) return; }
+      catch { /* An unreadable same-origin stylesheet should also be retried. */ }
+      const replacement = stylesheet.cloneNode();
+      const url = new URL(stylesheet.href);
+      url.searchParams.set('retry', '1');
+      replacement.href = url.href;
+      stylesheet.replaceWith(replacement);
+    };
+    stylesheet.addEventListener('error', retryStyle, { once: true });
+    if (document.readyState === 'complete') retryStyle();
+    else window.addEventListener('load', retryStyle, { once: true });
+    setTimeout(retryStyle, 8000);
+  }
+  if (rootHasContent()) { finishReady(); return; }
   const recoverApplication = async (silent = false) => {
     if (recovering || ready) return;
     recovering = true;
@@ -90,73 +118,69 @@
       recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)"><span class="komod-boot-spinner" aria-hidden="true"></span></span><span>در حال بازیابی…</span>';
       setBootStatus('در حال دریافت نسخهٔ سالم برنامه…');
     }
-    let reachable = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
     try {
-      if (navigator.onLine) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 6000);
-        const stamp = Date.now();
-        const healthProbe = fetch(`/health?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
-          .then(response => { if (!response.ok) throw new Error('health unavailable'); return true; });
-        const shellProbe = fetch(`/index.html?recover_probe=${stamp}`, { cache: 'no-store', signal: controller.signal })
-          .then(async response => {
-            if (!response.ok) throw new Error('shell unavailable');
-            const html = await response.text();
-            if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('invalid shell');
-            return true;
-          });
-        try { reachable = await firstSuccessful([healthProbe, shellProbe]); }
-        catch { reachable = false; }
-        finally { clearTimeout(timer); controller.abort(); }
-      }
-      if (ready || rootHasContent()) { recovering = false; return; }
-      if (reachable) {
-        const tasks = [];
-        if ('serviceWorker' in navigator) tasks.push(navigator.serviceWorker.getRegistrations().then(items => Promise.allSettled(items.map(item => item.unregister()))));
-        if ('caches' in window) tasks.push(caches.keys().then(keys => Promise.allSettled(keys.filter(key => key.startsWith('komod-shell-')).map(key => caches.delete(key)))));
-        await Promise.allSettled(tasks);
-      } else if ('serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.getRegistration().catch(() => null);
-        registration?.active?.postMessage({ type: 'WARM_OFFLINE' });
-      }
-    } catch {}
-    if (!reachable) {
+      // A health endpoint can be up while the frontend is missing. Only
+      // navigate after verifying the shell, and never delete offline caches.
+      const response = await fetch(`/index.html?recover_probe=${Date.now()}`, {
+        cache: 'no-store', signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('Shell unavailable');
+      const html = await response.text();
+      if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('Invalid shell');
+    } catch {
+      if (ready || rootHasContent()) return;
       recovering = false;
-      if (recovery) {
-        recovery.disabled = false;
-        recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)">↻</span><span>تلاش دوباره</span>';
-      }
-      setBootStatus(navigator.onLine ? 'سرور هنوز پاسخ نداده است؛ اتصال یا VPN را بررسی کن و دوباره تلاش کن.' : 'اینترنت دستگاه قطع است؛ برای بازیابی نسخهٔ برنامه باید آنلاین شوی.', false);
+      recovery.disabled = false;
+      recovery.innerHTML = retryMarkup;
+      recovery.style.display = 'flex';
+      setBootStatus('دریافت برنامه ممکن نشد. اتصال را بررسی کن و دوباره تلاش کن.', false);
       return;
+    } finally {
+      clearTimeout(timer);
     }
-    const previous = JSON.parse(sessionStorage.getItem(reloadKey) || 'null');
-    const reloads = previous && Date.now() - previous.since < 5 * 60 * 1000 ? previous.count : 0;
-    if (silent && reloads >= 2) {
-      recovering = false;
-      if (recovery) recovery.style.display = 'flex';
-      return;
-    }
-    sessionStorage.setItem(reloadKey, JSON.stringify({ since: reloads ? previous.since : Date.now(), count: reloads + 1 }));
-    if (!silent) setBootStatus('نسخهٔ سالم دریافت شد؛ در حال بازکردن کمد…');
+    if (ready || rootHasContent()) return;
     const target = new URL(location.href);
-    target.searchParams.delete('recover');
+    // A URL marker survives disabled session storage and broken entry scripts.
+    if (silent && target.searchParams.has('recover')) {
+      recovering = false;
+      recovery.style.display = 'flex';
+      setBootStatus('برنامه هنوز باز نشده است. دوباره تلاش کن.', false);
+      return;
+    }
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
+  window.addEventListener('error', event => {
+    const script = event.target;
+    if (script instanceof HTMLScriptElement && script.type === 'module' && !ready && !storageBlocked) {
+      void recoverApplication(true);
+    }
+  }, true);
+  // A fast module failure may predate this async script. Once deferred
+  // modules have finished, a completely empty root warrants an early retry.
+  const checkEmptyRoot = () => setTimeout(() => {
+    if (!ready && !storageBlocked && !root?.childElementCount) void recoverApplication(true);
+  }, 1500);
+  if (document.readyState === 'complete') checkEmptyRoot();
+  else window.addEventListener('load', checkEmptyRoot, { once: true });
   // Recover a stalled boot automatically, with a bounded reload count. Keep
   // the manual button for a server that cannot be reached yet.
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    setBootStatus('در حال آماده‌سازی کمد…');
+    if (storageBlocked) {
+      setBootStatus('مرورگر اجازهٔ ذخیره‌سازی نمی‌دهد. دسترسی داده‌های سایت را فعال کن یا کمد را در مرورگر دیگری باز کن.', false);
+      recovery.style.display = 'flex';
+    } else setBootStatus('در حال آماده‌سازی کمد…');
   }, 3000);
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
-    void recoverApplication(true);
-  }, 7000);
+    if (!storageBlocked) void recoverApplication(true);
+  }, 20000);
   setTimeout(() => {
     if (!ready && !rootHasContent() && !recovering && recovery) recovery.style.display = 'flex';
   }, 12000);
-  window.addEventListener('online', () => { if (!ready && !rootHasContent()) void recoverApplication(true); });
+  window.addEventListener('online', () => { if (!ready && recovery.style.display === 'flex' && !rootHasContent()) void recoverApplication(true); });
   recovery?.addEventListener('click', () => void recoverApplication());
-  window.addEventListener('komod-app-ready', finishReady);
 })();

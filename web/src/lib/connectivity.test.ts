@@ -28,6 +28,20 @@ describe('connectivity probes', () => {
         expect(fetchMock).toHaveBeenCalledWith(`${window.location.origin}/health`, expect.objectContaining({ cache: 'no-store' }));
     });
 
+    it('probes the configured API from a native localhost WebView', async () => {
+        vi.stubGlobal('Capacitor', { isNativePlatform: () => true });
+        try {
+            localStorage.setItem('komod-server-origin', 'https://api.example/');
+            const fetchMock = vi.fn().mockResolvedValue(new Response(''));
+            vi.stubGlobal('fetch', fetchMock);
+            const connectivity = await import('./connectivity');
+            await connectivity.checkServerReachability({ force: true });
+            expect(fetchMock).toHaveBeenCalledWith('https://api.example/health', expect.any(Object));
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('rejects an insecure remote server origin', async () => {
         localStorage.setItem('komod-server-origin', 'http://unsafe.example');
         const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 200 }));
