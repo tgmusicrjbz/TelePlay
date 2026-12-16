@@ -213,6 +213,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         try { localStorage.setItem(playbackCheckpointKey, JSON.stringify({position,updatedAt:now})); } catch { /* storage may be unavailable */ }
     },[playbackCheckpointKey]);
 
+    useEffect(() => {
+        const media = videoRef.current;
+        return () => {backgroundPlaybackRequested.current=false;playRequestVersion.current++;media?.pause()};
+    }, [playbackEntryKey]);
     useEffect(() => setThumbnailFailed(false), [file.id]);
     useEffect(() => {
         const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === containerRef.current);
@@ -719,17 +723,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     useEffect(() => {
         const keepPlaybackAlive = () => {
+            if (!document.hidden || restoredPausedSession.current) return;
             const media = videoRef.current;
             if (!media || !backgroundPlaybackRequested.current || !media.paused || media.ended) return;
             void media.play().catch(() => undefined);
         };
         document.addEventListener('visibilitychange', keepPlaybackAlive);
-        window.addEventListener('pageshow', keepPlaybackAlive);
-        window.addEventListener('pagehide', keepPlaybackAlive);
         return () => {
             document.removeEventListener('visibilitychange', keepPlaybackAlive);
-            window.removeEventListener('pageshow', keepPlaybackAlive);
-            window.removeEventListener('pagehide', keepPlaybackAlive);
         };
     }, [file.id]);
 
@@ -1255,6 +1256,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                             </button>
                             <button
                                 onClick={onClose}
+                                aria-label="بستن پخش"
                                 className="p-2 text-white hover:bg-white/20 rounded-full transition-colors"
                             >
                                 <X className="w-6 h-6" />

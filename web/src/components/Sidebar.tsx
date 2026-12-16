@@ -67,7 +67,6 @@ export default function Sidebar() {
                     </button>;
                 })}
             </nav>
-            <span className="mb-1 h-1 w-8 rounded-full bg-white/10" aria-hidden="true" />
         </aside>
 
         <nav className={`komod-bottom-dock ${isSharedWorkspace ? 'grid-cols-4' : 'grid-cols-5'} md:hidden`} aria-label="نوار اصلی">

@@ -8,6 +8,7 @@ import OfflineDownloadProgressPanel from './components/OfflineDownloadProgress';
 import { restoreSavedSession, saveAuthenticatedAccount } from './lib/accounts';
 import { syncOfflineTextOutbox } from './lib/offline';
 import { syncOfflineMutations } from './lib/offlineMutations';
+import PlayerCloudSync from './components/PlayerCloudSync';
 import { useAppStore } from './lib/store';
 import { isEffectivelyOnline, useConnectivity } from './lib/connectivity';
 
@@ -39,47 +40,6 @@ function DeferredOverlays() {
         {detailsFile && <FileDetailsSheet />}
         {aiToolsFile && <FileAIToolsModal />}
     </Suspense>;
-}
-
-function PlayerCloudSync() {
-    const connectivity = useConnectivity();
-    const playQueue = useAppStore(state => state.playQueue);
-    const queueIndex = useAppStore(state => state.queueIndex);
-    const repeatMode = useAppStore(state => state.repeatMode);
-    const startQueue = useAppStore(state => state.startQueue);
-    const setRepeatMode = useAppStore(state => state.setRepeatMode);
-    const setPlayerMinimized = useAppStore(state => state.setPlayerMinimized);
-    const [hydrated, setHydrated] = useState(false);
-    useEffect(() => {
-        if (connectivity !== 'online') return;
-        // Queue state is private. Keep a workspace-scoped local queue while
-        // browsing shared content, but never hydrate or publish it through
-        // the shared workspace request context.
-        if (localStorage.getItem('komod-active-workspace')) {
-            setHydrated(false);
-            return;
-        }
-        let cancelled = false;
-        void api.get('/files/player-state').then(({data}) => {
-            if (cancelled) return;
-            if (!useAppStore.getState().playQueue.length && data.files?.length) {
-                startQueue(data.files, Math.max(0, data.current_index));
-                setRepeatMode(data.repeat_mode || 'off');
-                setPlayerMinimized(true);
-            }
-        }).catch(() => undefined).finally(() => { if (!cancelled) setHydrated(true); });
-        return () => { cancelled = true; };
-    }, [connectivity, setPlayerMinimized, setRepeatMode, startQueue]);
-    useEffect(() => {
-        if (!hydrated || connectivity !== 'online') return;
-        if (localStorage.getItem('komod-active-workspace')) return;
-        const timer = window.setTimeout(() => void api.put('/files/player-state', {
-            file_ids: playQueue.map(item => item.id), current_index: queueIndex,
-            repeat_mode: repeatMode, position: 0,
-        }).catch(() => undefined), 900);
-        return () => window.clearTimeout(timer);
-    }, [connectivity, hydrated, playQueue, queueIndex, repeatMode]);
-    return null;
 }
 
 function AuthCallback() {

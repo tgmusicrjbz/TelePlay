@@ -422,7 +422,7 @@ export default function SettingsPage() {
         return () => window.removeEventListener('popstate', returnToFiles);
     }, [view, setActiveSection]);
 
-    return <SettingsSectionContext.Provider value={selectedSubsection}><div className="mx-auto w-full max-w-5xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8">
+    return <SettingsSectionContext.Provider value={selectedSubsection}><div className="app-section mx-auto w-full max-w-5xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8">
         <header className="mb-4 flex min-w-0 items-start gap-3">
             {view !== 'home' && <button className="btn-icon mt-1 shrink-0 text-primary-300" onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className="min-w-0 flex-1"><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
@@ -439,6 +439,8 @@ export default function SettingsPage() {
                 </>}
             </div>
         </header>
+
+        {user?.is_admin && view === 'home' && <AdminVersionCard compact/>}
 
         {sectionLinks.length>1&&<SectionJumpNav items={sectionLinks} active={selectedSubsection} onChange={setActiveSubsection} mobileGrid={view.startsWith('admin')}/>}
 

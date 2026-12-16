@@ -299,3 +299,64 @@
 .player-redesigned[data-media-kind="video"] [data-track-counter] { top: 3.25rem; font-size: .65rem; }
 .player-redesigned[data-media-kind="video"] [data-primary-play] { background: rgb(var(--primary-500)); border: 0; box-shadow: 0 12px 35px rgb(var(--primary-500) / .3); }
 .player-redesigned[data-media-kind="video"][data-audio-surface="false"] [data-player-bottom] { border-radius: 1rem; background: rgb(0 0 0 / .35); }
+/* Section roots share the width and origin supplied by the main scroll area. */
+[data-main-scroll] > .app-section { width: 100%; max-width: 80rem; margin-inline: auto; padding-top: 0; padding-inline: 0; }
+/* Card actions belong alongside the caption, never over the artwork. */
+.playlist-redesigned [data-playlist-card="grid"],
+.playlist-redesigned [data-playlist-card="dense"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: .25rem; }
+.playlist-redesigned [data-playlist-card="grid"] > span:first-child,
+.playlist-redesigned [data-playlist-card="dense"] > span:first-child { grid-column: 1 / -1; }
+.playlist-redesigned .playlist-card-actions { position: static; align-self: start; gap: 0; background: none; border: 0; box-shadow: none; padding: 0; }
+.playlist-redesigned .playlist-card-actions button { color: rgb(var(--dark-400)); }
+.playlist-redesigned .playlist-card-actions button[hidden] { display: none; }
+.playlist-redesigned [data-playlist-card="dense"] .playlist-card-actions button { min-width: 1.75rem; width: 1.75rem; height: 2rem; }
+@media (min-width: 768px) {
+  .mini-player[data-mini-player-mode="bar"] { right: auto; left: calc(50% - 3rem); transform: translateX(-50%); width: min(30rem, calc(100vw - 8rem)); }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-content { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .8rem; padding-inline: .8rem; }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-media { max-width: none; }
+  .mini-player[data-mini-player-mode="bar"] .mini-bar-actions { gap: .4rem; }
+}
+@media (min-width: 1200px) {
+  .mini-player[data-mini-player-mode="bar"] { left: calc(50% - 6.25rem); width: min(30rem, calc(100vw - 15rem)); }
+}
+/* The mobile audio player uses the same icon strip and transport as desktop. */
+@media (max-width: 999px) {
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-surface] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 3rem minmax(.5rem, 1fr) auto auto auto auto auto minmax(2rem, 1fr); gap: .75rem; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-desktop-actions] { position: relative; inset: auto; transform: none; grid-column: 1; grid-row: 3; display: flex; align-items: center; justify-content: center; justify-self: center; gap: .1rem; width: max-content; max-width: 100%; padding: .35rem; border-radius: 999px; background: rgb(var(--dark-900) / .8); border: 1px solid rgb(var(--app-white) / .07); z-index: 45; }
+  .player-redesigned[data-media-kind="audio"] [data-player-desktop-actions] > button,
+  .player-redesigned[data-media-kind="audio"] [data-player-desktop-actions] > div > button { display: grid; place-items: center; position: relative; min-width: 1.9rem; min-height: 2.5rem; padding: .3rem; border-radius: .75rem; color: rgb(var(--dark-300)); }
+  .player-redesigned[data-media-kind="audio"] [data-player-shortcuts] { display: none; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-cover] { grid-column: 1; grid-row: 4; justify-self: center; width: min(65cqw, 32cqh, 20rem) !important; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] { grid-column: 1; grid-row: 5; padding-top: 0; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-bottom] > div:first-child { grid-column: 1; grid-row: 6; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-transport] { grid-column: 1; grid-row: 7; width: 100%; justify-content: center; gap: .3rem !important; padding-inline: 2.25rem; }
+  .player-redesigned[data-media-kind="audio"] [data-player-transport] > button:not([data-primary-play]) { display: flex; align-items: center; justify-content: center; width: 2rem; min-width: 2rem; min-height: 2.5rem; padding: .25rem; }
+  .player-redesigned[data-media-kind="audio"] [data-player-transport] > [data-desktop-queue-edge],
+  .player-redesigned[data-media-kind="audio"] [data-player-transport] > .desktop-player-volume { display: flex; position: absolute; top: 50%; transform: translateY(-50%); align-items: center; justify-content: center; width: 2rem; height: 2.5rem; color: rgb(var(--dark-300)); }
+  .player-redesigned[data-media-kind="audio"] [data-desktop-queue-edge] { left: 0; }
+  .player-redesigned[data-media-kind="audio"] [data-player-transport] > .desktop-player-volume { right: 0; }
+  .player-redesigned[data-media-kind="audio"] .desktop-player-volume > button { display: grid; place-items: center; width: 2rem; height: 2.5rem; }
+  .player-redesigned[data-media-kind="audio"] .desktop-volume-popover { position: absolute; top: 50%; right: 0; transform: translateY(-50%); display: flex; align-items: center; direction: ltr; gap: .35rem; padding: .35rem; width: 9rem; background: rgb(var(--dark-900)); border: 1px solid rgb(var(--app-white) / .1); border-radius: 1rem; z-index: 90; }
+  .player-redesigned[data-media-kind="audio"] .desktop-volume-popover input { width: 5rem; min-width: 0; accent-color: rgb(var(--primary-400)); }
+  .player-redesigned[data-media-kind="audio"] [data-player-desktop-actions] > div.relative { position: static; }
+  .player-redesigned[data-media-kind="audio"] .desktop-player-speed-menu,
+  .player-redesigned[data-media-kind="audio"] .desktop-player-more-menu { position: absolute; top: calc(100% + .5rem); left: 50%; transform: translateX(-50%); width: min(14rem, 85vw); max-height: 45cqh; overflow-y: auto; padding: .4rem; border: 1px solid rgb(var(--app-white) / .1); border-radius: 1rem; background: rgb(var(--dark-900)); z-index: 90; }
+  .player-redesigned[data-media-kind="audio"] .desktop-player-more-menu { display: flex; flex-direction: column; }
+  .player-redesigned[data-media-kind="audio"] .desktop-player-more-menu button { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; width: 100%; min-height: 2.75rem; padding-inline: .5rem; text-align: right; font-size: .75rem; }
+}
+@media (max-width: 999px) and (max-height: 600px) {
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-surface] { gap: .35rem; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-cover] { width: min(42cqw, 24cqh) !important; }
+}
+@media (min-width: 560px) and (max-width: 999px) and (max-height: 600px) {
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-surface] { max-width: 52rem; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr); grid-template-rows: 3rem auto minmax(.25rem, 1fr) auto auto auto minmax(.25rem, 1fr); column-gap: 1rem; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-desktop-actions] { grid-column: 1 / -1; grid-row: 2; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-cover] { grid-column: 1; grid-row: 4 / 7; align-self: center; width: min(35cqh, 10rem) !important; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] { grid-column: 2; grid-row: 4; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-bottom] > div:first-child { grid-column: 2; grid-row: 5; }
+  .player-redesigned[data-media-kind="audio"]:not([data-inline="true"]) [data-player-transport] { grid-column: 2; grid-row: 6; }
+  .player-redesigned[data-media-kind="audio"] [data-track-counter] { top: 1.25rem; }
+}
+@media (min-width: 768px) {
+  .mini-player[data-mini-player-mode="bar"][data-minimized-items-tray="true"] { width: min(40rem, calc(100vw - 15rem)); }
+}

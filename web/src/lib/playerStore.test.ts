@@ -11,6 +11,7 @@ const media = (id: number): TelegramFile => ({
 
 describe('player store', () => {
     beforeEach(() => {
+        localStorage.clear();
         useAppStore.setState({
             autoAdvance: false,
             playQueue: [],
@@ -48,4 +49,21 @@ describe('player store', () => {
         useAppStore.getState().startQueue([media(3)], 0);
         expect(useAppStore.getState().queueSource).toBe('other');
     });
+    it('closes atomically and removes the queue snapshot, retaining only dismissal', () => {
+        useAppStore.getState().startQueue([media(1), media(2)]);
+        useAppStore.getState().setPlayerMinimized(true);
+        useAppStore.getState().setPreviewFile(null);
+        expect(useAppStore.getState().previewFile).toBeNull();
+        expect(useAppStore.getState().playQueue).toHaveLength(0);
+        expect(useAppStore.getState().isPlayerMinimized).toBe(false);
+        expect(localStorage.getItem('komod-player-state:guest:own')).toBeNull();
+        expect(localStorage.getItem('komod-player-state:guest:own:closed')).toBe('true');
+    });
+    it('closes a running queue when another tab dismisses it', () => {
+        useAppStore.getState().startQueue([media(1)]);
+        window.dispatchEvent(new StorageEvent('storage', {key: 'komod-player-state:guest:own:closed', newValue: 'true'}));
+        expect(useAppStore.getState().previewFile).toBeNull();
+        expect(useAppStore.getState().playQueue).toHaveLength(0);
+    });
+
 });

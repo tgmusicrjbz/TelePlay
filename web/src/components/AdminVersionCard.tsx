@@ -5,7 +5,7 @@ import { buildRecoveryUrl } from '../lib/appRecovery';
 
 type BuildInfo = { version:string|null; frontend_build:string|null; backend_build:string };
 
-export default function AdminVersionCard() {
+export default function AdminVersionCard({compact = false}: {compact?: boolean}) {
     const loadedBuild = document.querySelector<HTMLMetaElement>('meta[name="komod-build-id"]')?.content || null;
     const { data, isLoading, isFetching, isError, refetch } = useQuery({
         queryKey: ['adminVersion'],
@@ -16,6 +16,11 @@ export default function AdminVersionCard() {
     const updateAvailable = Boolean(loadedBuild && data?.frontend_build && loadedBuild !== data.frontend_build);
     const current = Boolean(loadedBuild && data?.frontend_build && loadedBuild === data.frontend_build);
 
+    if (compact) return <div className="mt-2 flex min-h-8 items-center gap-2 text-[11px] text-dark-400" aria-label="نسخه رابط برنامه">
+        <span title={`رابط بارگذاری‌شده: ${loadedBuild || 'نامشخص'}`}>نسخه رابط</span><span role="status" className={updateAvailable||isError?'text-amber-300':current?'text-emerald-300':''}>{isLoading?'در حال بررسی…':isError?'بررسی ناموفق':updateAvailable?'به‌روزرسانی موجود':current?'به‌روز':'نامشخص'}</span>
+        <button type="button" className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-white/5" disabled={isFetching} aria-label="بررسی دوباره نسخه" onClick={()=>void refetch()}><RefreshCw className={`h-3.5 w-3.5 ${isFetching?'animate-spin':''}`}/></button>
+        {updateAvailable&&<button type="button" className="text-primary-200" onClick={()=>window.location.assign(buildRecoveryUrl())}>به‌روزرسانی</button>}
+    </div>;
     return <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[.07] pt-2 text-[11px] text-dark-400" aria-label="نسخهٔ برنامه">
         <strong className="text-dark-200">نسخهٔ برنامه</strong>
         {data?.version&&<code dir="ltr" className="text-dark-300">v{data.version}</code>}

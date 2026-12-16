@@ -40,6 +40,12 @@ function playerStorageKey() {
     return `komod-player-state:${account}:${workspace}`;
 }
 
+export function playerWasDismissed() { try {return localStorage.getItem(`${playerStorageKey()}:closed`) === 'true'} catch {return false} }
+function setPlayerDismissed(closed: boolean) {
+    if (closed) localStorage.setItem(`${playerStorageKey()}:closed`, 'true');
+    else localStorage.removeItem(`${playerStorageKey()}:closed`);
+}
+
 function restorableMedia(file: unknown): file is TelegramFile {
     if (!file || typeof file !== 'object') return false;
     const item = file as TelegramFile;
@@ -56,7 +62,7 @@ function loadPlayerState(): SavedPlayerState {
     const empty: SavedPlayerState = { version: 1, queue: [], queueIndex: -1, current: null, repeatMode: 'off', autoAdvance: true, queueSource: 'other' };
     try {
         const raw = JSON.parse(localStorage.getItem(playerStorageKey()) || 'null') as Partial<SavedPlayerState> | null;
-        if (!raw || raw.version !== 1) return empty;
+        if (!raw || raw.version !== 1 || playerWasDismissed()) return empty;
         const queue = Array.isArray(raw.queue) ? normalizeQueueEntries(raw.queue.filter(restorableMedia).slice(0, 250)) : [];
         const requestedIndex = Number(raw.queueIndex);
         const queueIndex = queue.length ? Math.min(Math.max(Number.isInteger(requestedIndex) ? requestedIndex : 0, 0), queue.length - 1) : -1;
@@ -162,7 +168,7 @@ interface AppState {
     queueSource: QueueSource;
     repeatMode: 'off' | 'all' | 'one';
     autoAdvance: boolean;
-    startQueue: (files: TelegramFile[], index?: number, source?: QueueSource) => void;
+    startQueue: (files: TelegramFile[], index?: number, source?: QueueSource, restored?: boolean) => void;
     playQueueItem: (index: number) => void;
     playNext: () => boolean;
     playPrevious: () => boolean;
@@ -274,9 +280,12 @@ export const useAppStore = create<AppState>((set) => ({
     // Opening a file is an explicit user action, so show the full player. The
     // state restored during app bootstrap is assigned above and stays paused
     // and minimized until the user presses play.
-    setPreviewFile: (file) => set(file
-        ? { previewFile: file, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false }
-        : { previewFile: null }),
+    setPreviewFile: (file) => {
+        try {setPlayerDismissed(!file)} catch { /* Playback works without storage. */ }
+        set(file
+            ? { previewFile: file, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false }
+            : { previewFile: null, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false });
+    },
     contentPreviewFile: null,
     isContentPreviewMinimized: false,
     contentPreviewHistory: [],
@@ -338,10 +347,11 @@ export const useAppStore = create<AppState>((set) => ({
     queueSource: restoredPlayer.queueSource || 'other',
     repeatMode: restoredPlayer.repeatMode,
     autoAdvance: restoredPlayer.autoAdvance,
-    startQueue: (files, index = 0, queueSource = 'other') => set((state) => {
+    startQueue: (files, index = 0, queueSource = 'other', restored = false) => set((state) => {
+        try {setPlayerDismissed(false)} catch { /* optional persistence */ }
         const queue = normalizeQueueEntries(files);
         const safeIndex = queue.length ? Math.min(Math.max(index, 0), queue.length - 1) : -1;
-        return { playQueue: queue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: false, playerRestoredFromStorage: false, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
+        return { playQueue: queue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: restored, playerRestoredFromStorage: restored, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
     }),
     playQueueItem: (index) => set((state) => {
         if (index < 0 || index >= state.playQueue.length) return state;
@@ -457,4 +467,8 @@ useAppStore.subscribe((state) => {
     } catch {
         // Playback must continue even when browser storage is unavailable/full.
     }
+});
+
+window.addEventListener('storage', event => {
+    if (event.key === `${playerStorageKey()}:closed` && event.newValue === 'true') useAppStore.getState().setPreviewFile(null);
 });
