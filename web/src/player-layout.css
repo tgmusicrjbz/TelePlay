@@ -2,41 +2,51 @@
 .player-redesigned { container-type: size; }
 .player-redesigned[data-audio-surface="true"] { background: radial-gradient(ellipse at 50% 30%, rgb(var(--primary-500) / .16), transparent 65%), rgb(var(--dark-950)); }
 .player-redesigned [data-primary-play] { background: linear-gradient(135deg, rgb(var(--primary-300)), rgb(var(--primary-600))); border: 1px solid rgb(var(--primary-100) / .28); box-shadow: 0 8px 30px rgb(var(--primary-500) / .28), inset 0 1px 2px rgb(255 255 255 / .3); }
+:root.light .player-redesigned [data-primary-play] {
+  background-image: linear-gradient(135deg, rgb(var(--light-fill-400, 140 82 195)), rgb(var(--light-fill-600, 126 36 208)));
+}
+/* Keep the artwork, title and transport together in a centered stage. */
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] {
-  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 3rem minmax(7rem, 1fr) auto auto .5rem;
-  gap: clamp(.35rem, 1.4cqh, 1rem); max-width: 34rem; margin-inline: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 3rem minmax(1rem, 1fr) auto auto auto auto minmax(1rem, 1fr);
+  gap: .75rem; max-width: 28rem; margin-inline: auto;
   padding: max(.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(.75rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   overflow-y: auto; overscroll-behavior: contain;
 }
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-top] { position: relative; inset: auto; grid-row: 1; padding: 0; background: none; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-track-counter] { top: 1.3rem; left: 50%; right: auto; transform: translateX(-50%); padding: 0; border: 0; background: none; box-shadow: none; color: rgb(var(--dark-400)); font-size: .75rem; font-weight: 500; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] { position: relative; inset: auto; grid-row: 2; min-width: 0; min-height: 0; padding: .5rem 0; animation: none; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div {
-  flex-shrink: 1; width: min(65cqw, 39cqh, 23rem) !important; height: auto !important; min-height: 0; aspect-ratio: 1;
-  margin-bottom: clamp(.5rem, 2cqh, 1.5rem) !important; border-radius: clamp(1.25rem, 4cqw, 2rem);
-  border: 1px solid rgb(var(--app-white) / .12); box-shadow: 0 24px 60px rgb(0 0 0 / .3);
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-track-counter] { top: 4.5rem; left: 50%; right: auto; transform: translateX(-50%); padding: 0; border: 0; background: none; box-shadow: none; color: rgb(var(--dark-400)); font-size: .75rem; font-weight: 500; }
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] { display: contents; }
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) {
+  grid-row: 3; justify-self: center; flex-shrink: 0; width: min(68cqw, 38cqh, 20rem) !important; height: auto !important; aspect-ratio: 1;
+  margin: 0 !important; border-radius: 1.5rem; border: 1px solid rgb(var(--app-white) / .12); box-shadow: 0 20px 50px rgb(0 0 0 / .3);
 }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > p { flex-shrink: 0; max-width: 100%; text-align: center; font-size: clamp(1rem, 2.6cqh, 1.65rem); line-height: 1.7; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > p:last-child { color: rgb(var(--dark-400)); font-size: .75rem; }
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] {
+  grid-row: 4; width: 100% !important; height: auto !important; margin: 0 !important; min-width: 0;
+  text-align: center; background: none; box-shadow: none;
+}
+.player-redesigned [data-player-track-info] > p { text-align: center; max-width: 100%; font-size: clamp(1rem, 2.5cqh, 1.5rem); line-height: 1.7; }
+.player-redesigned [data-player-track-info] > p:last-child { color: rgb(var(--dark-400)); font-size: .75rem; }
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] { display: contents; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] > div:first-child { grid-row: 3; margin: 0; min-height: 2rem; direction: ltr; gap: .75rem; }
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] > div:first-child { grid-row: 5; margin: 0; min-height: 2rem; direction: ltr; gap: .75rem; }
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] > div:first-child > div { height: .3rem; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-transport] { position: relative; inset: auto; transform: none; grid-row: 4; justify-self: center; gap: 1rem !important; bottom: auto !important; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-primary-play] { width: clamp(3.25rem, 9cqh, 4.5rem); height: clamp(3.25rem, 9cqh, 4.5rem); }
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-transport] { position: relative; inset: auto; transform: none; grid-row: 6; justify-self: center; gap: 1rem !important; bottom: auto !important; }
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-primary-play] { width: clamp(3.25rem, 8cqh, 4rem); height: clamp(3.25rem, 8cqh, 4rem); }
 .player-redesigned[data-media-kind="video"][data-audio-surface="false"] [data-player-bottom] { border-radius: 1.5rem; background: rgb(var(--dark-950) / .75); padding-block: .9rem; direction: ltr; }
-.player-redesigned button:focus-visible, .komod-side-rail button:focus-visible, .playlist-redesigned button:focus-visible { outline: 2px solid rgb(var(--primary-300)); outline-offset: 3px; }
-/* Landscape phones and wide desktop windows get independent artwork/control columns. */
+.player-redesigned button:focus-visible, .komod-side-rail button:focus-visible, .playlist-redesigned button:focus-visible { outline: 2px solid rgb(var(--accent-ink, var(--primary-300))); outline-offset: 3px; }
 @media (min-width: 560px) and (max-height: 620px), (min-width: 1000px) {
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { max-width: 68rem; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: 3rem 1fr auto auto 1fr; column-gap: clamp(1.5rem, 5cqw, 5rem); padding-inline: max(1.5rem, env(safe-area-inset-left)); }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] {
+    max-width: 52rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: 3rem minmax(1rem, 1fr) auto auto auto minmax(1rem, 1fr); column-gap: 2rem;
+  }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-top] { grid-column: 1 / -1; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] { grid-column: 1; grid-row: 2 / -1; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div { width: min(38cqw, 58cqh, 26rem) !important; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] > div:first-child,
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-transport] { grid-column: 2; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { grid-column: 1; grid-row: 3 / 6; align-self: center; justify-self: end; width: min(34cqw, 48cqh, 20rem) !important; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] { grid-column: 2; grid-row: 3; align-self: end; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] > div:first-child { grid-column: 2; grid-row: 4; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-transport] { grid-column: 2; grid-row: 5; align-self: start; }
 }
-@media (max-width: 699px) and (max-height: 560px) {
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { grid-template-rows: 2.5rem minmax(6rem, 1fr) auto auto .25rem; gap: .2rem; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div { width: min(40cqw, 22cqh) !important; }
+@media (max-width: 559px) and (max-height: 600px) {
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { gap: .4rem; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { width: min(58cqw, 30cqh) !important; }
 }
 .playlist-catalog-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
 .playlist-catalog-dense { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
@@ -70,9 +80,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .player-redesigned *, .playlist-redesigned [data-playlist-card] { animation: none !important; transition: none !important; } }
 
-@media (max-height: 420px) and (min-width: 560px) {
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div { width: min(30cqw, 44cqh) !important; }
-}
 .player-redesigned[data-audio-surface="true"][data-media-kind="video"]:not([data-inline="true"]) [data-player-transport] { gap: .25rem !important; }
 
 /* Secondary controls live in one top panel, leaving only transport below. */
@@ -93,7 +100,7 @@
   border: 0; border-radius: .85rem; background: rgb(var(--app-white) / .035); font-size: .75rem;
 }
 .player-redesigned [data-player-tools] button[title]::after { content: attr(title); font-size: .65rem; line-height: 1.6; text-align: center; }
-.player-redesigned [data-player-tools] button[aria-pressed="true"] { background: rgb(var(--primary-500) / .15); color: rgb(var(--primary-200)); }
+.player-redesigned [data-player-tools] button[aria-pressed="true"] { background: rgb(var(--primary-500) / .15); color: rgb(var(--accent-ink, var(--primary-200))); }
 .player-redesigned [data-player-tools] > div:has(> div:not(.hidden)) { grid-column: 1 / -1; }
 .player-redesigned [data-player-tools] > div > div { position: static; transform: none; width: 100%; max-width: none; max-height: none; margin-top: .5rem; }
 .player-redesigned [data-player-tools] .player-tools-audio { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
@@ -101,3 +108,36 @@
 .player-redesigned .player-tools-volume input { min-width: 0; width: 100%; accent-color: rgb(var(--primary-400)); direction: ltr; }
 .playlist-filter-pills button { box-shadow: none; }
 .playlist-redesigned [data-playlist-card="dense"] { gap: .65rem; }
+
+.player-redesigned [data-player-tools-heading] { grid-column: 1 / -1; position: sticky; top: -.65rem; z-index: 1; display: flex; align-items: center; justify-content: space-between; background: rgb(var(--dark-900)); padding: .3rem .25rem .6rem; font-size: .8rem; }
+.player-redesigned [data-player-tools-heading] button { display: grid; place-items: center; min-width: 2.75rem; min-height: 2.75rem; border-radius: 50%; }
+.player-redesigned [data-player-tools] button:disabled { opacity: .35; }
+.player-redesigned [data-player-tools] { touch-action: pan-y; scrollbar-width: thin; }
+.playlist-catalog-toolbar { flex-wrap: nowrap; }
+.playlist-catalog-toolbar > label { min-width: 0; }
+.playlist-catalog-toolbar .playlist-sort-control { min-width: 0; flex: 0 0 auto; }
+.playlist-catalog-toolbar .playlist-sort-control > button { width: 2.5rem; padding: 0; }
+.playlist-catalog-toolbar .playlist-sort-control > button span,
+.playlist-catalog-toolbar .playlist-sort-control > button > svg:last-child { display: none; }
+.playlist-catalog-toolbar .playlist-sort-control > div { width: 11rem; left: 0; right: auto; }
+@media (min-width: 640px) {
+  .playlist-catalog-toolbar .playlist-sort-control > button { width: auto; padding-inline: .75rem; }
+  .playlist-catalog-toolbar .playlist-sort-control > button span,
+  .playlist-catalog-toolbar .playlist-sort-control > button > svg:last-child { display: block; }
+}
+
+.player-redesigned [data-player-shortcuts] { display: none; }
+@media (max-width: 999px) {
+  .player-redesigned [data-player-top] [data-player-tools-toggle],
+  .player-redesigned [data-player-top] [data-player-queue-toggle] { display: none; }
+  .player-redesigned [data-player-shortcuts] { position: absolute; bottom: 4.5rem; left: 50%; transform: translateX(-50%); z-index: 35; display: flex; justify-content: center; gap: .75rem; }
+  .player-redesigned [data-player-shortcuts] button { display: flex; align-items: center; justify-content: center; min-height: 2.75rem; gap: .5rem; padding-inline: .85rem; border-radius: 999px; background: rgb(var(--app-white) / .04); color: rgb(var(--dark-300)); font-size: .75rem; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { grid-template-rows: 3rem minmax(1rem, 1fr) auto auto auto auto auto minmax(1rem, 1fr); }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-shortcuts] { position: static; transform: none; grid-row: 7; justify-self: center; }
+  .player-redesigned [data-player-surface] [data-player-tools] { inset: auto auto max(.5rem, env(safe-area-inset-bottom)) 1rem; max-height: min(72cqh, 36rem); }
+}
+@media (min-width: 560px) and (max-width: 999px) and (max-height: 620px) {
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { grid-template-rows: 3rem minmax(.5rem, 1fr) auto auto auto auto minmax(.5rem, 1fr); }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-shortcuts] { grid-column: 2; grid-row: 6; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { grid-row: 3 / 7; }
+}

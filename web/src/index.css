@@ -221,7 +221,7 @@ body {
 .komod-side-item:hover { color: rgb(var(--dark-100)); background: rgb(var(--app-white) / .045); transform: translateY(-1px); }
 .komod-side-item.is-active {
   border-color: rgb(var(--primary-300) / .14);
-  color: rgb(var(--primary-100));
+  color: rgb(var(--accent-ink, var(--primary-100)));
   background: linear-gradient(145deg, rgb(var(--primary-500) / .18), rgb(var(--primary-500) / .07));
   box-shadow: inset 0 1px 0 rgb(var(--app-white) / .05), 0 8px 22px rgb(var(--primary-950) / .13);
 }
@@ -290,7 +290,7 @@ body {
 .komod-dock-item:active { transform: scale(.94); }
 .komod-dock-item.is-active {
   border-color: rgb(var(--primary-300) / .16);
-  color: rgb(var(--primary-100));
+  color: rgb(var(--accent-ink, var(--primary-100)));
   background: linear-gradient(155deg, rgb(var(--primary-500) / .23), rgb(var(--primary-500) / .075));
   box-shadow: inset 0 1px 0 rgb(var(--app-white) / .07), 0 7px 22px rgb(var(--primary-950) / .2);
   transform: translateY(-.15rem);
@@ -304,7 +304,7 @@ body {
   border-radius: .8rem;
   transition: transform 180ms cubic-bezier(.2,.8,.2,1), color 180ms ease;
 }
-.komod-dock-item.is-active .komod-dock-icon { color: rgb(var(--primary-200)); transform: scale(1.08); }
+.komod-dock-item.is-active .komod-dock-icon { color: rgb(var(--accent-ink, var(--primary-200))); transform: scale(1.08); }
 .komod-dock-label {
   max-width: 100%;
   overflow: hidden;
@@ -701,7 +701,7 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid rgb(var(--primary-400) / .85);
+  outline: 2px solid rgb(var(--accent-ink, var(--primary-400)) / .85);
   outline-offset: 2px;
 }
 
@@ -727,7 +727,7 @@ a,
   border-radius: .75rem;
   background: rgb(var(--dark-900) / .98);
   padding: .65rem .9rem;
-  color: rgb(var(--primary-100));
+  color: rgb(var(--accent-ink, var(--primary-100)));
   box-shadow: 0 12px 28px rgb(0 0 0 / .3);
   transition: transform .16s ease;
 }
@@ -885,13 +885,15 @@ a,
 }
 :root.light {
   color-scheme: light;
+  --accent-ink: var(--light-accent-ink, 107 33 168);
+  --status-tone: 0%;
   --app-white: 15 23 42;
   --dark-50: 2 6 23;
   --dark-100: 15 23 42;
   --dark-200: 30 41 59;
   --dark-300: 51 65 85;
   --dark-400: 71 85 105;
-  --dark-500: 100 116 139;
+  --dark-500: 76 90 112;
   --dark-600: 148 163 184;
   --dark-700: 203 213 225;
   --dark-800: 241 245 249;
@@ -899,6 +901,40 @@ a,
   --dark-900: 255 255 255;
   --dark-950: 248 250 252;
 }
+
+/* Filled controls pair a solid color with white text, including on hover. */
+:where(:root.light) .btn-primary {
+  color: #fff;
+  background-image: linear-gradient(to right, rgb(var(--light-fill-600, 126 36 208)), rgb(var(--light-fill-500, 140 70 210)));
+}
+
+:where(:root.light) .btn-primary:hover {
+  background-image: linear-gradient(to right, rgb(var(--light-fill-500, 140 70 210)), rgb(var(--light-fill-400, 140 82 195)));
+}
+
+:where(:root.light) .text-white:is(.bg-primary-400, .bg-primary-500, .bg-primary-600, .bg-primary-700, .bg-red-500, .bg-red-600, .bg-emerald-500),
+:where(:root.light) .hover\:text-white:hover:is(.hover\:bg-primary-500),
+:where(:root.light) .text-white:hover:is(.hover\:bg-primary-400, .hover\:bg-primary-500, .hover\:bg-primary-700, .hover\:bg-red-500, .hover\:bg-emerald-500) {
+  color: #fff;
+  background-color: rgb(var(--filled-control));
+}
+
+:where(:root.light) .bg-primary-400,
+:where(:root.light) .hover\:bg-primary-400:hover { --filled-control: var(--light-fill-400, 140 82 195); }
+:where(:root.light) .bg-primary-500,
+:where(:root.light) .hover\:bg-primary-500:hover { --filled-control: var(--light-fill-500, 140 70 210); }
+:where(:root.light) .bg-primary-600 { --filled-control: var(--light-fill-600, 126 36 208); }
+:where(:root.light) .bg-primary-700,
+:where(:root.light) .hover\:bg-primary-700:hover { --filled-control: var(--light-fill-700, 107 33 168); }
+:where(:root.light) .bg-red-500,
+:where(:root.light) .hover\:bg-red-500:hover { --filled-control: 185 28 28; }
+:where(:root.light) .bg-red-600 { --filled-control: 220 38 38; }
+:where(:root.light) .bg-emerald-500,
+:where(:root.light) .hover\:bg-emerald-500:hover { --filled-control: 4 120 87; }
+
+:where(:root.light) .placeholder\:text-dark-600::placeholder,
+:where(:root.light) .text-dark-600,
+:where(:root.light) .text-dark-700 { color: rgb(var(--dark-500)); }
 
 :root[data-appearance="black"] {
   --dark-50: 250 250 250;
@@ -1074,7 +1110,7 @@ a,
 
 :root.light[data-appearance="paper"] {
   --app-white: 50 38 24; --dark-50: 45 34 23; --dark-100: 61 47 32; --dark-200: 82 65 46;
-  --dark-300: 107 86 63; --dark-400: 132 108 82; --dark-500: 157 132 103;
+  --dark-300: 107 86 63; --dark-400: 112 89 65; --dark-500: 119 95 70;
   --dark-600: 196 175 145; --dark-700: 224 208 182; --dark-800: 244 235 220;
   --dark-850: 250 246 238; --dark-900: 255 253 247; --dark-950: 248 242 231;
   --surface-soft: rgb(244 235 220 / .68); --surface-raised: rgb(255 253 247 / .92); --surface-strong: rgb(255 253 247 / .97);
@@ -1083,7 +1119,7 @@ a,
 
 :root.light[data-appearance="mist"] {
   --app-white: 15 23 42; --dark-50: 15 23 42; --dark-100: 30 41 59; --dark-200: 51 65 85;
-  --dark-300: 71 85 105; --dark-400: 100 116 139; --dark-500: 126 140 158;
+  --dark-300: 71 85 105; --dark-400: 76 90 108; --dark-500: 82 97 117;
   --dark-600: 167 178 191; --dark-700: 207 215 224; --dark-800: 235 240 244;
   --dark-850: 246 248 250; --dark-900: 255 255 255; --dark-950: 241 245 249;
   --surface-soft: rgb(235 240 244 / .7); --surface-raised: rgb(255 255 255 / .93); --surface-strong: rgb(255 255 255 / .98);
@@ -1092,25 +1128,37 @@ a,
 
 :root.light[data-appearance="lavender"] {
   --app-white: 31 22 53; --dark-50: 31 22 53; --dark-100: 48 36 75; --dark-200: 68 52 98;
-  --dark-300: 91 72 123; --dark-400: 116 95 148; --dark-500: 143 121 174;
+  --dark-300: 91 72 123; --dark-400: 99 79 133; --dark-500: 107 87 141;
   --dark-600: 184 166 207; --dark-700: 218 207 232; --dark-800: 239 233 247;
   --dark-850: 249 246 253; --dark-900: 253 251 255; --dark-950: 245 241 250;
   --surface-soft: rgb(239 233 247 / .7); --surface-raised: rgb(253 251 255 / .93); --surface-strong: rgb(253 251 255 / .98);
 }
 :root.light[data-appearance="lavender"] body { background: linear-gradient(140deg, #fdfbff 0%, #eee9f8 100%); color: #281d3f; }
 
-/* File, folder and pack menus intentionally remain dark in every app theme. */
-.black-glass-menu {
+/* Dark menus and video overlays need their local foreground palette. */
+:is(.black-glass-menu, .dark-media-overlay),
+:where(:root.light) .video-player:is([data-public-player="true"], [data-audio-surface="false"]) {
   --app-white: 255 255 255;
+  --accent-ink: initial;
+  --status-tone: 100%;
+}
+
+.black-glass-menu,
+:where(:root.light) .video-player:is([data-public-player="true"], [data-audio-surface="false"]) {
+  --dark-100: 241 245 249;
   --dark-200: 226 232 240;
   --dark-300: 203 213 225;
   --dark-400: 148 163 184;
   --dark-500: 100 116 139;
+  --dark-600: 71 85 105;
   --dark-700: 51 65 85;
   --dark-800: 30 41 59;
   --dark-900: 15 23 42;
   --dark-950: 2 6 23;
   color: #f8fafc;
+}
+
+.black-glass-menu {
   border: 1px solid rgb(255 255 255 / .105);
   background:
     radial-gradient(circle at 16% 0%, rgb(255 255 255 / .07), transparent 32%),
@@ -1239,6 +1287,10 @@ a,
 
 .text-gradient {
   @apply bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent;
+}
+
+:where(:root.light) .text-gradient {
+  background-image: linear-gradient(to right, rgb(var(--light-fill-400, 140 82 195)), rgb(var(--light-fill-600, 126 36 208)));
 }
 
 .glow-text {

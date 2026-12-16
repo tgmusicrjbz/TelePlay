@@ -222,7 +222,7 @@ export default function FileCard({
 
                 {/* Duration badge */}
                 {!compact&&!textFirst&&cardDisplay.fileDuration&&file.duration && (
-                    <div className="absolute bottom-1.5 right-1.5 bg-black/60 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-medium text-white shadow-sm">
+                    <div className="absolute bottom-1.5 right-1.5 dark-media-overlay bg-black/60 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-medium text-white shadow-sm">
                         {formatDuration(file.duration)}
                     </div>
                 )}

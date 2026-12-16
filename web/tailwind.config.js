@@ -1,3 +1,18 @@
+import colors from 'tailwindcss/colors.js';
+
+const statusColors = [
+    'amber', 'blue', 'cyan', 'emerald', 'fuchsia', 'orange', 'pink', 'purple',
+    'red', 'rose', 'sky', 'slate', 'violet', 'yellow',
+];
+const rgbChannels = hex => hex.slice(1).match(/../g).map(channel => parseInt(channel, 16)).join(' ');
+const withOpacity = hex => `rgb(${rgbChannels(hex)} / <alpha-value>)`;
+const statusText = Object.fromEntries(statusColors.map(name => [
+    name,
+    Object.fromEntries([100, 200, 300, 400].map(shade => [
+        shade, `color-mix(in srgb, ${withOpacity(colors[name][shade])} var(--status-tone, 100%), ${withOpacity(colors[name][800])})`,
+    ])),
+]));
+
 /** @type {import('tailwindcss').Config} */
 export default {
     content: [
@@ -7,6 +22,12 @@ export default {
     darkMode: 'class',
     theme: {
         extend: {
+            textColor: {
+                ...statusText,
+                primary: Object.fromEntries([100, 200, 300, 400].map(shade => [
+                    shade, `rgb(var(--accent-ink, var(--primary-${shade})) / <alpha-value>)`,
+                ])),
+            },
             fontFamily: {
                 sans: ['Vazirmatn', 'system-ui', 'sans-serif'],
             },

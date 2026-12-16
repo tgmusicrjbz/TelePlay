@@ -43,22 +43,56 @@ export const getStoredTheme = (): ActiveTheme => {
     return saved === 'custom' || (saved && Object.prototype.hasOwnProperty.call(colorThemes, saved)) ? saved as ActiveTheme : 'violet';
 };
 
-const setShade = (shade: number, rgb: [number, number, number]) => document.documentElement.style.setProperty(`--primary-${shade}`, rgb.join(' '));
-const mix = (base: [number,number,number], target: [number,number,number], amount: number): [number,number,number] => base.map((value,index) => Math.round(value + (target[index] - value) * amount)) as [number,number,number];
+type RGB = [number, number, number];
+const shadeSteps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+const mix = (base: RGB, target: RGB, amount: number): RGB => base.map((value, index) => Math.round(value + (target[index] - value) * amount)) as RGB;
+
+const luminance = (rgb: RGB) => {
+    const [red, green, blue] = rgb.map(channel => {
+        const srgb = channel / 255;
+        return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+
+const darkenToLuminance = (rgb: RGB, limit: number): RGB => {
+    if (luminance(rgb) <= limit) return rgb;
+    let lower = 0;
+    let upper = 1;
+    for (let step = 0; step < 10; step++) {
+        const scale = (lower + upper) / 2;
+        if (luminance(mix([0, 0, 0], rgb, scale)) <= limit) lower = scale;
+        else upper = scale;
+    }
+    return mix([0, 0, 0], rgb, lower);
+};
+
+const applyPalette = (palette: readonly string[]) => {
+    const style = document.documentElement.style;
+    shadeSteps.forEach((shade, index) => style.setProperty(`--primary-${shade}`, palette[index]));
+
+    // Keep accent labels readable on tinted light surfaces and white labels readable on solid fills.
+    const fillLimits = [0.17, 0.145, 0.12, 0.095];
+    fillLimits.forEach((limit, index) => {
+        const shade = palette[index + 4].split(' ').map(Number) as RGB;
+        style.setProperty(`--light-fill-${shadeSteps[index + 4]}`, darkenToLuminance(shade, limit).join(' '));
+    });
+    const ink = palette[7].split(' ').map(Number) as RGB;
+    style.setProperty('--light-accent-ink', darkenToLuminance(ink, 0.095).join(' '));
+};
+
 export const applyCustomTheme = (hex: string) => {
     const match = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex);
     if (!match) return;
-    const base: [number,number,number] = [parseInt(match[1],16),parseInt(match[2],16),parseInt(match[3],16)];
-    const shades = [50,100,200,300,400,500,600,700,800,900,950];
+    const base: RGB = [parseInt(match[1],16),parseInt(match[2],16),parseInt(match[3],16)];
     const values = [.92,.82,.68,.5,.25,0,-.13,-.28,-.43,-.57,-.72];
-    shades.forEach((shade,index) => setShade(shade, values[index] >= 0 ? mix(base,[255,255,255],values[index]) : mix(base,[0,0,0],-values[index])));
+    applyPalette(values.map(value => (
+        value >= 0 ? mix(base, [255, 255, 255], value) : mix(base, [0, 0, 0], -value)
+    ).join(' ')));
     try { localStorage.setItem('komod-custom-color', `#${match[1]}${match[2]}${match[3]}`); }
     catch { /* The selected palette still works when storage is full. */ }
 };
 export const applyTheme = (theme: ActiveTheme) => {
     if (theme === 'custom') { applyCustomTheme(localStorage.getItem('komod-custom-color') || '#a855f7'); return; }
-    colorThemes[theme].shades.forEach((value, index) => {
-        const shade = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950][index];
-        document.documentElement.style.setProperty(`--primary-${shade}`, value);
-    });
+    applyPalette(colorThemes[theme].shades);
 };
