@@ -1303,6 +1303,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
                     {/* Transport controls: queue navigation for music, seeking for video. */}
                     <div data-player-controls data-player-transport dir="ltr" className={`absolute left-1/2 z-30 flex -translate-x-1/2 items-center ${isVideo && !audioOnly && !videoHidden ? `top-1/2 -translate-y-1/2 ${compactInline?'gap-0.5':'gap-2 sm:gap-5'}` : `${compactInline?'bottom-20 gap-0.5':'bottom-32 gap-2 sm:gap-5'}`}`}>
+                        {hasQueue && <button type="button" data-desktop-queue-edge data-contextual-tooltip data-tooltip-placement="bottom" data-player-queue-toggle onClick={() => {setShowTools(false);setShowQueue(true)}} title="صف پخش" aria-label="صف پخش"><ListMusic className="h-5 w-5"/></button>}
                         {!isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" data-desktop-transport disabled={!canShuffle} onClick={shuffleAndContinue} title="پخش تصادفی" aria-label="پخش تصادفی"><Shuffle className="h-5 w-5"/></button>}
                         {isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!hasQueue} onClick={(e) => { e.stopPropagation(); playPrevious(); }} className="rounded-full p-2 text-white/65 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title="ویدیوی قبلی"><SkipBack className="h-5 w-5"/></button>}
                         <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!isVideo && !hasQueue} onClick={(e) => { e.stopPropagation(); isVideo ? handleSkip(-10) : playPrevious(); }} className="rounded-full p-3 text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title={isVideo ? '۱۰ ثانیه عقب' : 'ترک قبلی'}>{isVideo ? <RotateCcw className="h-6 w-6"/> : <SkipBack className="h-7 w-7"/>}</button>
@@ -1310,20 +1311,37 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!isVideo && !hasQueue} onClick={(e) => { e.stopPropagation(); isVideo ? handleSkip(10) : playNext(); }} className="rounded-full p-3 text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title={isVideo ? '۱۰ ثانیه جلو' : 'ترک بعدی'}>{isVideo ? <RotateCw className="h-6 w-6"/> : <SkipForward className="h-7 w-7"/>}</button>
                         {isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!hasQueue} onClick={(e) => { e.stopPropagation(); playNext(); }} className="rounded-full p-2 text-white/65 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title="ویدیوی بعدی"><SkipForward className="h-5 w-5"/></button>}
                         {!isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" data-desktop-transport aria-pressed={repeatMode !== 'off'} onClick={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} title={repeatMode === 'one' ? 'تکرار همین آهنگ' : repeatMode === 'all' ? 'تکرار همه' : 'تکرار خاموش'} aria-label="تکرار"><Repeat2 className="h-5 w-5"/>{repeatMode === 'one' && <span className="absolute -top-0.5 right-0 text-[10px]">۱</span>}</button>}
+                        <div data-player-volume className="desktop-player-volume">
+                            <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" onClick={() => setShowVolumePopover(open => !open)} aria-expanded={showVolumePopover} aria-label="تنظیم صدا"><Volume2 className="h-5 w-5"/></button>
+                            {showVolumePopover && <div className="desktop-volume-popover" onPointerUp={event => event.stopPropagation()}><button type="button" aria-label={isMuted ? 'وصل صدا' : 'قطع صدا'} onClick={toggleMute}>{isMuted ? <VolumeX className="h-4 w-4"/> : <Volume2 className="h-4 w-4"/>}</button><input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={handleVolumeChange} aria-label="شدت صدا"/></div>}
+                        </div>
                     </div>
 
                     <div data-player-desktop-actions dir="rtl" data-player-controls>
-                        <div data-player-volume className="desktop-player-volume" dir="ltr">
-                            <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" onClick={toggleMute} aria-label={isMuted ? 'وصل صدا' : 'قطع صدا'} title={isMuted ? 'وصل صدا' : 'قطع صدا'}>{isMuted || volume === 0 ? <VolumeX className="h-4 w-4"/> : <Volume2 className="h-4 w-4"/>}</button>
-                            <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={handleVolumeChange} aria-label="شدت صدا"/>
-                        </div>
+                        <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="۱۰ ثانیه عقب" onClick={() => handleSkip(-10)}><RotateCcw className="h-5 w-5"/></button>
                         <div data-player-speed-menu className="relative">
-                            <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" onClick={() => {setShowTools(false);setShowSpeedMenu(open => !open);setShowSleepMenu(false)}} aria-expanded={showSpeedMenu} aria-label="سرعت پخش" title="سرعت پخش"><Gauge className="h-4 w-4"/><span dir="ltr">{playbackSpeedLabel(playbackSpeed)}</span></button>
+                            <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" onClick={() => {setShowSpeedMenu(open => !open);setShowMoreMenu(false);setShowSleepMenu(false)}} aria-expanded={showSpeedMenu} aria-label="سرعت پخش"><Gauge className="h-5 w-5"/></button>
                             {showSpeedMenu && <div className="desktop-player-speed-menu">{speedMenuContent}</div>}
                         </div>
-                        {hasQueue && <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" data-player-queue-toggle onClick={() => {setShowTools(false);setShowQueue(true)}} title="صف پخش" aria-label="صف پخش"><ListMusic className="h-4 w-4"/></button>}
-                        <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" onClick={() => setPlaylistFile(file)} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus className="h-5 w-5"/></button>
-                        <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" data-player-tools-toggle aria-label="ابزارهای پخش" aria-expanded={showTools} onClick={() => {setShowTools(open => !open);setShowMoreMenu(false);setShowSpeedMenu(false);setShowSleepMenu(false);setShowVolumePopover(false)}}><MoreHorizontal className="h-5 w-5"/></button>
+                        <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="۱۰ ثانیه جلو" onClick={() => handleSkip(10)}><RotateCw className="h-5 w-5"/></button>
+                        <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="افزودن به پلی‌لیست" onClick={() => setPlaylistFile(file)}><ListPlus className="h-5 w-5"/></button>
+                        <div data-player-sleep-menu className="relative">
+                            <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="تایمر خواب" aria-expanded={showSleepMenu} onClick={() => {setShowSleepMenu(open => !open);setShowSpeedMenu(false);setShowMoreMenu(false)}}><Clock3 className="h-5 w-5"/></button>
+                            {showSleepMenu && <div className="desktop-player-speed-menu">{sleepMenuContent}</div>}
+                        </div>
+                        <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="قفل لمس" onClick={lockControls}><LockKeyhole className="h-5 w-5"/></button>
+                        <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label={isFullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} onClick={toggleFullscreen}>{isFullscreen ? <Minimize className="h-5 w-5"/> : <Maximize className="h-5 w-5"/>}</button>
+                        {isVideo && <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="چرخش تصویر" onClick={() => void toggleVideoOrientation()}><MonitorSmartphone className="h-5 w-5"/></button>}
+                        <div data-player-more-menu className="relative">
+                            <button type="button" data-contextual-tooltip data-tooltip-placement="bottom" aria-label="گزینه‌های بیشتر" aria-expanded={showMoreMenu} onClick={() => {setShowMoreMenu(open => !open);setShowSpeedMenu(false);setShowSleepMenu(false)}}><MoreHorizontal className="h-5 w-5"/></button>
+                            {showMoreMenu && <div className="desktop-player-more-menu" role="menu" aria-label="گزینه‌های بیشتر" onPointerUp={event => event.stopPropagation()}>
+                                <button role="menuitem" onClick={() => {setShowMoreMenu(false);downloadCurrentFile()}}><Download className="h-4 w-4"/>دانلود فایل</button>
+                                {hasQueue && <button role="menuitemcheckbox" aria-checked={autoAdvance} onClick={() => setAutoAdvance(!autoAdvance)}><ListEnd className="h-4 w-4"/>پخش پیوسته<span className="mr-auto text-[10px]">{autoAdvance ? 'روشن' : 'خاموش'}</span></button>}
+                                {isVideo && <><button role="menuitem" disabled={preparingAudio} onClick={() => void toggleAudioOnly()}><Headphones className="h-4 w-4"/>{preparingAudio ? 'آماده‌سازی…' : audioOnly ? 'بازگشت به ویدیو' : 'فقط صدا'}</button><button role="menuitemcheckbox" aria-checked={videoHidden} onClick={() => {setVideoHidden(value => {if(!value && audioOnly)setAudioOnly(false);return !value});setShowMoreMenu(false)}}><EyeOff className="h-4 w-4"/>خاموش کردن تصویر</button><button role="menuitem" onClick={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')}><Repeat2 className="h-4 w-4"/>{repeatMode === 'off' ? 'تکرار خاموش' : repeatMode === 'all' ? 'تکرار صف' : 'تکرار همین ویدیو'}</button></>}
+                                {!inline && queueSource === 'playlist' && playlistEntry._playlistItemId && <button role="menuitem" onClick={removeCurrentPlaylistItem}><Trash2 className="h-4 w-4"/>حذف از پلی‌لیست</button>}
+                                {!inline && <button role="menuitem" className="text-red-300" onClick={deleteCurrentFromCabinet}><Trash2 className="h-4 w-4"/>حذف از کمد</button>}
+                            </div>}
+                        </div>
                     </div>
 
                     <div data-player-shortcuts dir="rtl">
