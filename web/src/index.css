@@ -1144,7 +1144,8 @@ a,
 }
 
 .black-glass-menu,
-:where(:root.light) .video-player:is([data-public-player="true"], [data-audio-surface="false"]) {
+:where(:root.light) :is(.dark-media-overlay, .video-player[data-public-player="true"], .video-player[data-audio-surface="false"]) {
+  --dark-50: 248 250 252;
   --dark-100: 241 245 249;
   --dark-200: 226 232 240;
   --dark-300: 203 213 225;
@@ -1153,6 +1154,7 @@ a,
   --dark-600: 71 85 105;
   --dark-700: 51 65 85;
   --dark-800: 30 41 59;
+  --dark-850: 23 32 50;
   --dark-900: 15 23 42;
   --dark-950: 2 6 23;
   color: #f8fafc;

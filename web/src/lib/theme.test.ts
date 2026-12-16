@@ -3,7 +3,9 @@ import { applyAppearanceMode, applyCustomTheme, applyTheme, colorThemes, getStor
 
 const readLuminance = (property: string) => {
     const weights = [0.2126, 0.7152, 0.0722];
-    return document.documentElement.style.getPropertyValue(property).split(' ').reduce((sum, channel, index) => {
+    const color = document.documentElement.style.getPropertyValue(property);
+    expect(color).toMatch(/^\d+ \d+ \d+$/);
+    return color.split(' ').reduce((sum, channel, index) => {
         const srgb = Number(channel) / 255;
         const linear = srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
         return sum + weights[index] * linear;
