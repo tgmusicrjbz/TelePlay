@@ -1335,7 +1335,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         {(!isVideo || audioOnly || videoHidden) && !isMinimized && (
                             <div data-player-artwork className={`absolute z-10 flex flex-col items-center justify-center text-center animate-scale-in ${compactInline?'inset-x-2 top-12 bottom-28':'inset-x-4 top-16 bottom-44'}`}>
                                 <div data-player-cover className={`shrink-0 ${compactInline?'mb-2 w-28 sm:w-36':'mb-6 w-60 sm:w-72 lg:w-80'}`}>
-                                    <div data-player-cover-art className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl bg-dark-800 shadow-[0_12px_30px_rgba(0,0,0,.35)]">
+                                    <div data-player-cover-art className={`relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl shadow-[0_12px_30px_rgba(0,0,0,.35)] ${authorizedThumbnailUrl && !audioOnly && !thumbnailFailed ? 'bg-dark-800' : 'bg-gradient-to-br from-primary-500/20 to-pink-500/20'}`}>
                                         {authorizedThumbnailUrl && !audioOnly && !thumbnailFailed ? (
                                             <img
                                                 src={authorizedThumbnailUrl}

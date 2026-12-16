@@ -87,23 +87,31 @@ try {
     assert.ok(speechSource.indexOf("label:'تنظیمات'") < speechSource.indexOf("sttPanel==='settings'&&<ModelUsageCard"), 'the STT model card must render below the panel tabs');
     assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the landscape-only secondary action row');
     assert.equal(mediaPlayerSource.includes('data-player-loading-spinner'), true, 'player loading must use the visual spinner without redundant status copy');
-    assert.equal(stylesSource.includes('bottom: 11rem;'), true, 'audio loading animation must sit below the cover art');
+    const coverStart = mediaPlayerSource.indexOf('<div data-player-cover ');
+    const trackInfoStart = mediaPlayerSource.indexOf('<div data-player-track-info>', coverStart);
+    assert.ok(coverStart >= 0 && trackInfoStart > coverStart, 'the audio cover must precede its track information');
+    assert.match(
+        mediaPlayerSource.slice(coverStart, trackInfoStart),
+        /data-player-cover-art[\s\S]*<span data-player-loading-audio role="status"/,
+        'the audio loading animation must follow the cover art inside its layout group',
+    );
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
     assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue && queueSource === 'playlist'"), true, 'track counter must only appear for playlist playback');
     assert.equal(mediaPlayerSource.includes("showMoreMenu && !target.closest('[data-player-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
-    assert.equal(mediaPlayerSource.includes("hasMinimizedReader ? 'w-[17rem]' : 'w-[8.5rem]'"), true, 'the compact tray must grow only when it contains both minimized items');
+    const compactTrayWidths = mediaPlayerSource.match(/hasMinimizedReader \? 'w-\[([\d.]+)rem\]' : 'w-\[([\d.]+)rem\]'/);
+    assert.ok(compactTrayWidths && Number(compactTrayWidths[1]) > Number(compactTrayWidths[2]), 'the compact tray must grow only when it contains both minimized items');
     assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMinimized'), true, 'minimized media must render directly as a badge');
     assert.equal(mediaPlayerSource.includes('aria-label="نمایش نوار پخش پایین"'), true, 'the compact badge must be able to open the full bottom mini-player');
     assert.equal(mediaPlayerSource.includes('aria-label="جمع‌کردن به نشان کوچک"'), true, 'the bottom mini-player must be able to collapse back into the badge');
     assert.equal(mediaPlayerSource.includes('isMiniPlayerBadge'), false, 'restoring media must not flash an intermediate expanded mini player');
     assert.equal(mediaPlayerSource.includes('aria-label="بستن پخش"'), true, 'the minimized media badge must have a small corner close button');
-    assert.equal(mediaPlayerSource.includes('h-full w-[8.5rem] shrink-0 items-center'), true, 'the collapsed player must remain a compact floating badge');
+    assert.ok(mediaPlayerSource.includes(`h-full w-[${compactTrayWidths[2]}rem] shrink-0 items-center`), 'the collapsed player badge must fit the tray width for media alone');
     assert.equal(mediaPlayerSource.includes('data-minimized-items-tray={isMinimized && hasMinimizedReader'), true, 'simultaneous text and media badges must render inside one component tray');
     assert.equal(mediaPlayerSource.includes("miniPlayerMode === 'bar'"), true, 'the old bottom mini-player layout must remain available as a second mode');
     assert.equal(mediaPlayerSource.includes('transition-colors duration-150'), true, 'restoring media must not animate the rounded badge frame into the full player');
     assert.equal(mediaPlayerSource.includes('document.activeElement instanceof HTMLElement) document.activeElement.blur()'), true, 'restoring media must clear the temporary focus ring');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
-    assert.equal(stylesSource.includes('[data-player-audio-actions] {\n    display: none;'), true, 'duplicated audio actions must be hidden in short landscape mode');
+    assert.match(stylesSource, /\[data-player-audio-actions\]\s*\{\s*display: none;/, 'the base player must hide duplicated audio actions in short landscape mode');
 
     const { moveQueueEntry, nextQueueIndex, previousQueueIndex } = await vite.ssrLoadModule('/src/lib/playerQueue.ts');
 

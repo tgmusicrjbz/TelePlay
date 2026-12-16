@@ -16,9 +16,12 @@
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-top] { position: relative; inset: auto; grid-row: 1; padding: 0; background: none; }
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-track-counter] { top: 4.5rem; left: 50%; right: auto; transform: translateX(-50%); padding: 0; border: 0; background: none; box-shadow: none; color: rgb(var(--dark-400)); font-size: .75rem; font-weight: 500; }
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] { display: contents; }
-.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) {
-  grid-row: 3; justify-self: center; flex-shrink: 0; width: min(68cqw, 38cqh, 20rem) !important; height: auto !important; aspect-ratio: 1;
-  margin: 0 !important; border-radius: 1.5rem; border: 1px solid rgb(var(--app-white) / .12); box-shadow: 0 20px 50px rgb(0 0 0 / .3);
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover] {
+  grid-row: 3; justify-self: center; flex-shrink: 0; width: min(68cqw, 38cqh, 20rem) !important;
+  margin: 0 !important;
+}
+.player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover-art] {
+  border-radius: 1.5rem; border: 1px solid rgb(var(--app-white) / .12); box-shadow: 0 20px 50px rgb(0 0 0 / .3);
 }
 .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] {
   grid-row: 4; width: 100% !important; height: auto !important; margin: 0 !important; min-width: 0;
@@ -39,14 +42,14 @@
     grid-template-rows: 3rem minmax(1rem, 1fr) auto auto auto minmax(1rem, 1fr); column-gap: 2rem;
   }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-top] { grid-column: 1 / -1; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { grid-column: 1; grid-row: 3 / 6; align-self: center; justify-self: end; width: min(34cqw, 48cqh, 20rem) !important; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover] { grid-column: 1; grid-row: 3 / 6; align-self: center; justify-self: end; width: min(34cqw, 48cqh, 20rem) !important; }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] { grid-column: 2; grid-row: 3; align-self: end; }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-bottom] > div:first-child { grid-column: 2; grid-row: 4; }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-transport] { grid-column: 2; grid-row: 5; align-self: start; }
 }
 @media (max-width: 559px) and (max-height: 600px) {
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { gap: .4rem; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { width: min(58cqw, 30cqh) !important; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover] { width: min(58cqw, 30cqh) !important; }
 }
 .playlist-catalog-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
 .playlist-catalog-dense { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
@@ -139,7 +142,7 @@
 @media (min-width: 560px) and (max-width: 999px) and (max-height: 620px) {
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { grid-template-rows: 3rem minmax(.5rem, 1fr) auto auto auto auto minmax(.5rem, 1fr); }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-shortcuts] { grid-column: 2; grid-row: 6; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { grid-row: 3 / 7; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover] { grid-row: 3 / 7; }
 }
 
 /* Desktop listening: one visual column with frequently used controls nearby. */
@@ -153,7 +156,7 @@
     grid-template-rows: 3rem minmax(.5rem, 1fr) auto auto auto auto auto minmax(.5rem, 1fr);
     gap: .65rem;
   }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) {
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover] {
     grid-column: 1; grid-row: 4; justify-self: center; width: min(30cqh, 20rem) !important;
   }
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > [data-player-track-info] { grid-column: 1; grid-row: 5; }
@@ -180,5 +183,5 @@
 }
 @media (min-width: 1000px) and (max-height: 600px) {
   .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-surface] { gap: .4rem; }
-  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-artwork] > div:not([data-player-track-info]) { width: 25cqh !important; }
+  .player-redesigned[data-audio-surface="true"]:not([data-inline="true"]) [data-player-cover] { width: 25cqh !important; }
 }
