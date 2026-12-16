@@ -1303,27 +1303,27 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
                     {/* Transport controls: queue navigation for music, seeking for video. */}
                     <div data-player-controls data-player-transport dir="ltr" className={`absolute left-1/2 z-30 flex -translate-x-1/2 items-center ${isVideo && !audioOnly && !videoHidden ? `top-1/2 -translate-y-1/2 ${compactInline?'gap-0.5':'gap-2 sm:gap-5'}` : `${compactInline?'bottom-20 gap-0.5':'bottom-32 gap-2 sm:gap-5'}`}`}>
-                        {!isVideo && <button data-desktop-transport disabled={!canShuffle} onClick={shuffleAndContinue} title="پخش تصادفی" aria-label="پخش تصادفی"><Shuffle className="h-5 w-5"/></button>}
-                        {isVideo && <button disabled={!hasQueue} onClick={(e) => { e.stopPropagation(); playPrevious(); }} className="rounded-full p-2 text-white/65 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title="ویدیوی قبلی"><SkipBack className="h-5 w-5"/></button>}
-                        <button disabled={!isVideo && !hasQueue} onClick={(e) => { e.stopPropagation(); isVideo ? handleSkip(-10) : playPrevious(); }} className="rounded-full p-3 text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title={isVideo ? '۱۰ ثانیه عقب' : 'ترک قبلی'}>{isVideo ? <RotateCcw className="h-6 w-6"/> : <SkipBack className="h-7 w-7"/>}</button>
-                        {isVideo ? <button data-primary-play onClick={(e) => { e.stopPropagation(); togglePlay(e); }} className={`flex items-center justify-center rounded-full bg-primary-500 text-white shadow-2xl shadow-primary-500/35 transition duration-200 hover:scale-105 hover:bg-primary-400 active:scale-95 ${compactInline?'h-14 w-14':'h-20 w-20'}`} aria-label={isPlaying ? 'توقف' : 'پخش'}>{isPlaying ? <Pause className={compactInline?'h-6 w-6':'h-9 w-9'}/> : <Play className={`${compactInline?'h-6 w-6':'h-9 w-9'} ml-1`}/>}</button> : <button data-primary-play onClick={(e) => { e.stopPropagation(); togglePlay(e); }} aria-label={isPlaying ? 'مکث' : 'پخش'} className={`flex items-center justify-center rounded-full bg-primary-500 text-white shadow-xl shadow-primary-500/30 transition hover:scale-105 hover:bg-primary-400 ${compactInline?'h-14 w-14':'h-20 w-20'}`}>{isPlaying ? <Pause className={compactInline?'h-6 w-6':'h-9 w-9'}/> : <Play className={`${compactInline?'h-6 w-6':'h-9 w-9'} ml-1`}/>}</button>}
-                        <button disabled={!isVideo && !hasQueue} onClick={(e) => { e.stopPropagation(); isVideo ? handleSkip(10) : playNext(); }} className="rounded-full p-3 text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title={isVideo ? '۱۰ ثانیه جلو' : 'ترک بعدی'}>{isVideo ? <RotateCw className="h-6 w-6"/> : <SkipForward className="h-7 w-7"/>}</button>
-                        {isVideo && <button disabled={!hasQueue} onClick={(e) => { e.stopPropagation(); playNext(); }} className="rounded-full p-2 text-white/65 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title="ویدیوی بعدی"><SkipForward className="h-5 w-5"/></button>}
-                        {!isVideo && <button data-desktop-transport aria-pressed={repeatMode !== 'off'} onClick={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} title={repeatMode === 'one' ? 'تکرار همین آهنگ' : repeatMode === 'all' ? 'تکرار همه' : 'تکرار خاموش'} aria-label="تکرار"><Repeat2 className="h-5 w-5"/>{repeatMode === 'one' && <span className="absolute -top-0.5 right-0 text-[10px]">۱</span>}</button>}
+                        {!isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" data-desktop-transport disabled={!canShuffle} onClick={shuffleAndContinue} title="پخش تصادفی" aria-label="پخش تصادفی"><Shuffle className="h-5 w-5"/></button>}
+                        {isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!hasQueue} onClick={(e) => { e.stopPropagation(); playPrevious(); }} className="rounded-full p-2 text-white/65 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title="ویدیوی قبلی"><SkipBack className="h-5 w-5"/></button>}
+                        <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!isVideo && !hasQueue} onClick={(e) => { e.stopPropagation(); isVideo ? handleSkip(-10) : playPrevious(); }} className="rounded-full p-3 text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title={isVideo ? '۱۰ ثانیه عقب' : 'ترک قبلی'}>{isVideo ? <RotateCcw className="h-6 w-6"/> : <SkipBack className="h-7 w-7"/>}</button>
+                        {isVideo ? <button data-contextual-tooltip data-tooltip-placement="bottom" data-primary-play onClick={(e) => { e.stopPropagation(); togglePlay(e); }} className={`flex items-center justify-center rounded-full bg-primary-500 text-white shadow-2xl shadow-primary-500/35 transition duration-200 hover:scale-105 hover:bg-primary-400 active:scale-95 ${compactInline?'h-14 w-14':'h-20 w-20'}`} aria-label={isPlaying ? 'توقف' : 'پخش'}>{isPlaying ? <Pause className={compactInline?'h-6 w-6':'h-9 w-9'}/> : <Play className={`${compactInline?'h-6 w-6':'h-9 w-9'} ml-1`}/>}</button> : <button data-contextual-tooltip data-tooltip-placement="bottom" data-primary-play onClick={(e) => { e.stopPropagation(); togglePlay(e); }} aria-label={isPlaying ? 'مکث' : 'پخش'} className={`flex items-center justify-center rounded-full bg-primary-500 text-white shadow-xl shadow-primary-500/30 transition hover:scale-105 hover:bg-primary-400 ${compactInline?'h-14 w-14':'h-20 w-20'}`}>{isPlaying ? <Pause className={compactInline?'h-6 w-6':'h-9 w-9'}/> : <Play className={`${compactInline?'h-6 w-6':'h-9 w-9'} ml-1`}/>}</button>}
+                        <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!isVideo && !hasQueue} onClick={(e) => { e.stopPropagation(); isVideo ? handleSkip(10) : playNext(); }} className="rounded-full p-3 text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title={isVideo ? '۱۰ ثانیه جلو' : 'ترک بعدی'}>{isVideo ? <RotateCw className="h-6 w-6"/> : <SkipForward className="h-7 w-7"/>}</button>
+                        {isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" disabled={!hasQueue} onClick={(e) => { e.stopPropagation(); playNext(); }} className="rounded-full p-2 text-white/65 transition hover:bg-white/10 hover:text-white disabled:opacity-30" title="ویدیوی بعدی"><SkipForward className="h-5 w-5"/></button>}
+                        {!isVideo && <button data-contextual-tooltip data-tooltip-placement="bottom" data-desktop-transport aria-pressed={repeatMode !== 'off'} onClick={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} title={repeatMode === 'one' ? 'تکرار همین آهنگ' : repeatMode === 'all' ? 'تکرار همه' : 'تکرار خاموش'} aria-label="تکرار"><Repeat2 className="h-5 w-5"/>{repeatMode === 'one' && <span className="absolute -top-0.5 right-0 text-[10px]">۱</span>}</button>}
                     </div>
 
                     <div data-player-desktop-actions dir="rtl" data-player-controls>
                         <div data-player-volume className="desktop-player-volume" dir="ltr">
-                            <button type="button" onClick={toggleMute} aria-label={isMuted ? 'وصل صدا' : 'قطع صدا'} title={isMuted ? 'وصل صدا' : 'قطع صدا'}>{isMuted || volume === 0 ? <VolumeX className="h-4 w-4"/> : <Volume2 className="h-4 w-4"/>}</button>
+                            <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" onClick={toggleMute} aria-label={isMuted ? 'وصل صدا' : 'قطع صدا'} title={isMuted ? 'وصل صدا' : 'قطع صدا'}>{isMuted || volume === 0 ? <VolumeX className="h-4 w-4"/> : <Volume2 className="h-4 w-4"/>}</button>
                             <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={handleVolumeChange} aria-label="شدت صدا"/>
                         </div>
                         <div data-player-speed-menu className="relative">
-                            <button type="button" onClick={() => {setShowTools(false);setShowSpeedMenu(open => !open);setShowSleepMenu(false)}} aria-expanded={showSpeedMenu} aria-label="سرعت پخش" title="سرعت پخش"><Gauge className="h-4 w-4"/><span dir="ltr">{playbackSpeedLabel(playbackSpeed)}</span></button>
+                            <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" onClick={() => {setShowTools(false);setShowSpeedMenu(open => !open);setShowSleepMenu(false)}} aria-expanded={showSpeedMenu} aria-label="سرعت پخش" title="سرعت پخش"><Gauge className="h-4 w-4"/><span dir="ltr">{playbackSpeedLabel(playbackSpeed)}</span></button>
                             {showSpeedMenu && <div className="desktop-player-speed-menu">{speedMenuContent}</div>}
                         </div>
-                        {hasQueue && <button type="button" data-player-queue-toggle onClick={() => {setShowTools(false);setShowQueue(true)}} title="صف پخش" aria-label="صف پخش"><ListMusic className="h-4 w-4"/><span>صف پخش</span></button>}
-                        <button type="button" onClick={() => setPlaylistFile(file)} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus className="h-5 w-5"/></button>
-                        <button type="button" data-player-tools-toggle aria-label="ابزارهای پخش" aria-expanded={showTools} onClick={() => {setShowTools(open => !open);setShowMoreMenu(false);setShowSpeedMenu(false);setShowSleepMenu(false);setShowVolumePopover(false)}}><MoreHorizontal className="h-5 w-5"/><span>بیشتر</span></button>
+                        {hasQueue && <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" data-player-queue-toggle onClick={() => {setShowTools(false);setShowQueue(true)}} title="صف پخش" aria-label="صف پخش"><ListMusic className="h-4 w-4"/></button>}
+                        <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" onClick={() => setPlaylistFile(file)} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus className="h-5 w-5"/></button>
+                        <button data-contextual-tooltip data-tooltip-placement="bottom" type="button" data-player-tools-toggle aria-label="ابزارهای پخش" aria-expanded={showTools} onClick={() => {setShowTools(open => !open);setShowMoreMenu(false);setShowSpeedMenu(false);setShowSleepMenu(false);setShowVolumePopover(false)}}><MoreHorizontal className="h-5 w-5"/></button>
                     </div>
 
                     <div data-player-shortcuts dir="rtl">
@@ -1334,21 +1334,28 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         {/* Audio Visualization / Thumbnail for non-video files in Fullscreen */}
                         {(!isVideo || audioOnly || videoHidden) && !isMinimized && (
                             <div data-player-artwork className={`absolute z-10 flex flex-col items-center justify-center text-center animate-scale-in ${compactInline?'inset-x-2 top-12 bottom-28':'inset-x-4 top-16 bottom-44'}`}>
-                                {authorizedThumbnailUrl && !audioOnly && !thumbnailFailed ? (
-                                    <div className={`${compactInline?'mb-2 h-28 w-28 sm:h-36 sm:w-36':'mb-6 h-60 w-60 sm:h-72 sm:w-72 lg:h-80 lg:w-80'} overflow-hidden rounded-3xl bg-dark-800 shadow-[0_12px_30px_rgba(0,0,0,.35)]`}>
-                                         <img
-                                            src={authorizedThumbnailUrl}
-                                            alt={file.file_name}
-                                            className="h-full w-full object-cover"
-                                            onError={() => setThumbnailFailed(true)}
-                                         />
+                                <div data-player-cover className={`shrink-0 ${compactInline?'mb-2 w-28 sm:w-36':'mb-6 w-60 sm:w-72 lg:w-80'}`}>
+                                    <div data-player-cover-art className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl bg-dark-800 shadow-[0_12px_30px_rgba(0,0,0,.35)]">
+                                        {authorizedThumbnailUrl && !audioOnly && !thumbnailFailed ? (
+                                            <img
+                                                src={authorizedThumbnailUrl}
+                                                alt={file.file_name}
+                                                className="h-full w-full object-cover"
+                                                onError={() => setThumbnailFailed(true)}
+                                            />
+                                        ) : (
+                                            <>
+                                                <div className="absolute inset-0 animate-pulse bg-gradient-to-tr from-primary-500/10 to-transparent"/>
+                                                {audioOnly ? <Headphones className="h-24 w-24 text-primary-300 drop-shadow-lg" /> : videoHidden ? <EyeOff className="h-24 w-24 text-primary-300 drop-shadow-lg" /> : isVideo ? <Film className="h-24 w-24 text-primary-300 drop-shadow-lg" /> : <span className="text-8xl transform transition-transform duration-500 group-hover:scale-125 drop-shadow-lg">🎵</span>}
+                                            </>
+                                        )}
                                     </div>
-                                ) : (
-                                    <div className={`relative flex items-center justify-center overflow-hidden rounded-3xl bg-gradient-to-br from-primary-500/20 to-pink-500/20 shadow-[0_12px_30px_rgba(0,0,0,.35)] ${compactInline?'mb-2 h-28 w-28 sm:h-36 sm:w-36':'mb-6 h-60 w-60 sm:h-72 sm:w-72 lg:h-80 lg:w-80'}`}>
-                                         <div className="absolute inset-0 bg-gradient-to-tr from-primary-500/10 to-transparent animate-pulse"></div>
-                                        {audioOnly ? <Headphones className="h-24 w-24 text-primary-300 drop-shadow-lg" /> : videoHidden ? <EyeOff className="h-24 w-24 text-primary-300 drop-shadow-lg" /> : isVideo ? <Film className="h-24 w-24 text-primary-300 drop-shadow-lg" /> : <span className="text-8xl transform transition-transform duration-500 group-hover:scale-125 drop-shadow-lg">🎵</span>}
-                                    </div>
-                                )}
+                                    {isLoading && showLoadingStatus && !error && (
+                                        <span data-player-loading-audio role="status" aria-label="در حال بارگذاری صدا" className="pointer-events-none mt-1 flex h-4 items-center justify-center gap-0.5">
+                                            <i/><i/><i/><i/>
+                                        </span>
+                                    )}
+                                </div>
                                 <div data-player-track-info>
                                 <p dir="auto" className={`max-w-[80vw] truncate text-start font-bold text-white drop-shadow-md ${compactInline?'text-sm':'text-2xl'}`}>{cleanFileName}</p>
                                 {audioOnly && <p className="mb-2 text-sm text-dark-300">حالت فقط صدا فعاله</p>}
@@ -1362,7 +1369,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     <div data-player-controls data-player-bottom className={`absolute z-30 rounded-2xl border border-white/[.08] bg-black/35 shadow-[0_10px_35px_rgba(0,0,0,.28)] backdrop-blur-xl ${compactInline?'bottom-2 left-2 right-2 px-2 py-2':'bottom-3 left-3 right-3 px-3 py-3 sm:bottom-4 sm:left-5 sm:right-5 sm:px-4 sm:py-3.5'}`}>
                         {/* Progress bar */}
                         <div className="group/progress mb-4 flex items-center gap-2.5 sm:gap-4">
-                            {isLoading&&showLoadingStatus&&!error&&(!isVideo||audioOnly||videoHidden)&&<span data-player-loading-inline role="status" aria-label="در حال بارگذاری صدا" className="pointer-events-none flex h-5 shrink-0 items-center gap-0.5"><i/><i/><i/><i/></span>}
                             <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPersianMetaTime(safeCurrentTime)}</span>
                             <div className={`relative h-2 flex-1 cursor-pointer overflow-visible rounded-full bg-white/15 ${safeDuration<=0?'animate-pulse':''}`}>
                                 {/* Buffered progress can be added here */}
