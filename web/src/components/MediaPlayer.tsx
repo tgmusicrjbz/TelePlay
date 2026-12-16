@@ -3,7 +3,6 @@
  */
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { X, Repeat, Repeat1, SlidersHorizontal, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCcw, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, RectangleHorizontal, Smartphone, MonitorSmartphone, Film, LockKeyhole, UnlockKeyhole, MoreHorizontal, Save, History, EyeOff, ListEnd, FileText, PanelBottomOpen, PanelBottomClose } from 'lucide-react';
-import AudioWaveform from './AudioWaveform';
 import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -1097,7 +1096,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     {/* Secondary tools stay away from the transport controls. */}
                     <div data-player-controls data-player-tools className={`absolute left-1/2 z-40 flex w-max max-w-[calc(100%-0.75rem)] -translate-x-1/2 flex-nowrap items-center justify-center gap-0.5 rounded-2xl border border-white/10 bg-black/45 shadow-xl backdrop-blur-md ${compactInline?'top-12 p-0.5':'top-28 p-1 sm:top-28 sm:gap-1 sm:p-1.5'}`}>
                         {isVideo && <div data-player-more-menu className="relative">
-                            <button onClick={() => { setShowMoreMenu(open => !open); setShowSpeedMenu(false); setShowSleepMenu(false); }} className={`rounded-lg p-2 transition-all ${showMoreMenu || repeatMode !== 'off' || audioOnly || sleepMode !== 'off' ? 'bg-primary-500/25 text-primary-200' : 'text-white/80 hover:bg-white/10'}`} title="گزینه‌های بیشتر" aria-expanded={showMoreMenu}><MoreHorizontal className="h-5 w-5"/></button>
+                            <button onClick={() => { setShowMoreMenu(open => !open); setShowSpeedMenu(false); setShowSleepMenu(false); }} className="rounded-lg p-2 text-white/80 transition-colors hover:bg-white/10" title="گزینه‌های بیشتر" aria-expanded={showMoreMenu}><MoreHorizontal className="h-5 w-5"/></button>
                             {showMoreMenu && <div role="menu" aria-label="گزینه‌های بیشتر ویدیو" dir="rtl" onPointerDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} className="absolute left-0 top-[calc(100%+.45rem)] z-[110] box-border max-h-[min(60dvh,22rem)] w-44 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-black/90 p-1.5 text-right shadow-2xl shadow-black/60 backdrop-blur-2xl">
                                 <div className="space-y-1">
                                 <button className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs transition ${videoHidden?'bg-primary-500/20 text-primary-200':'text-dark-200 hover:bg-white/[.07]'}`} onClick={()=>{setVideoHidden(value=>{if(!value&&audioOnly)setAudioOnly(false);return !value});setShowMoreMenu(false)}}><EyeOff className="h-4 w-4 shrink-0"/><span>{videoHidden?'روشن کردن تصویر':'خاموش کردن تصویر'}</span></button>
@@ -1145,7 +1144,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <div className="group/progress mb-4 flex items-center gap-2.5 sm:gap-4">
                             {isLoading&&showLoadingStatus&&!error&&(!isVideo||audioOnly||videoHidden)&&<span data-player-loading-inline role="status" aria-label="در حال بارگذاری صدا" className="pointer-events-none flex h-5 shrink-0 items-center gap-0.5"><i/><i/><i/><i/></span>}
                             <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPersianMetaTime(safeCurrentTime)}</span>
-                            <div className={`relative h-2 flex-1 cursor-pointer overflow-visible rounded-full bg-white/15 ${safeDuration<=0?'animate-pulse':''}`}>
+                            <div data-seek-rail className={`relative h-2 flex-1 cursor-pointer overflow-visible rounded-full bg-white/15 ${safeDuration<=0?'animate-pulse':''}`}>
                                 {/* Buffered progress can be added here */}
                                 <div
                                     className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-primary-600 via-primary-500 to-primary-300 shadow-lg shadow-primary-500/30"
@@ -1464,14 +1463,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <div className="group/progress mb-4 flex items-center gap-2.5 sm:gap-4">
                             <span dir="ltr" className="font-player min-w-[42px] text-center text-[11px] font-semibold tracking-wide text-white/85">{formatPersianMetaTime(safeCurrentTime)}</span>
                             <div data-seek-rail className={`relative h-2 flex-1 cursor-pointer overflow-visible rounded-full bg-white/15 ${safeDuration<=0?'animate-pulse':''}`}>
-                                {!isVideo ? <AudioWaveform fileId={file.id} revision={`${file.file_unique_id || file.id}:${file.file_size || 0}`} progress={progressPercent}/> : <>
                                 {/* Buffered progress can be added here */}
                                 <div
                                     className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-primary-600 via-primary-500 to-primary-300 shadow-lg shadow-primary-500/30"
                                     style={{ width: `${progressPercent}%` }}
                                 />
                                 {safeDuration>0&&<span className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-md shadow-black/40" style={{ left: `clamp(6px, ${progressPercent}%, calc(100% - 6px))` }}/>}
-                                </>}
                                 <input
                                     type="range"
                                     min={0}

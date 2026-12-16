@@ -5,14 +5,12 @@ import re
 import asyncio
 import logging
 import mimetypes
-import json
-import time
 import shutil
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select
 from passlib.context import CryptContext
@@ -30,7 +28,6 @@ from ..streaming import stream_file as stream_file_generator
 from ..services import select_best_thumbnail, telegram_text_with_links
 from ..storage_sync import purge_deleted_storage_messages
 from ..media_metadata import extract_embedded_cover
-from ..audio_waveform import cache_path as waveform_cache_path, build_waveform
 from ..config import get_settings
 
 # Logger for internal debugging (not exposed to users)
@@ -183,57 +180,6 @@ async def stored_message_response(file: File, message, range_header: str | None,
         status_code=206 if range_header else 200,
         headers=headers,
     )
-
-
-_waveform_tasks: dict[str, asyncio.Task] = {}
-_waveform_errors: dict[str, float] = {}
-_waveform_workers = asyncio.Semaphore(2)
-
-
-async def _prepare_waveform(key: str, target: Path, message_id: int, channel_id: int | None):
-    try:
-        async with _waveform_workers:
-            message = await get_message_from_channel(message_id, channel_id)
-            if message is None:
-                raise RuntimeError("Missing waveform source")
-            with tempfile.TemporaryDirectory(prefix="komod-wave-source-") as temporary:
-                source = await download_playable_media(message, Path(temporary) / "source")
-                await build_waveform(Path(source), target)
-    except Exception:
-        logger.exception("Waveform preparation failed")
-        if len(_waveform_errors) >= 64:
-            _waveform_errors.pop(next(iter(_waveform_errors)))
-        _waveform_errors[key] = time.monotonic()
-    finally:
-        _waveform_tasks.pop(key, None)
-
-
-@router.get("/{file_id:int}/waveform")
-async def get_audio_waveform(
-    file_id: int, request: Request, db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    file = await accessible_media_file(db, file_id, current_user)
-    if file is None or file.file_type not in {"audio", "video"}:
-        raise HTTPException(status_code=404, detail="Media not found")
-    if file.is_hidden:
-        require_vault_access(request, current_user)
-    target = waveform_cache_path(file.id, file.file_unique_id or "", file.file_size or 0)
-    if target.is_file():
-        try:
-            return JSONResponse(json.loads(target.read_text(encoding="utf-8")), headers={"Cache-Control": "private, max-age=86400"})
-        except (ValueError, OSError):
-            target.unlink(missing_ok=True)
-    if not shutil.which("ffmpeg"):
-        raise HTTPException(status_code=503, detail="Waveform analysis unavailable")
-    key = target.stem
-    if time.monotonic() - _waveform_errors.get(key, -1000) < 60:
-        raise HTTPException(status_code=502, detail="Waveform preparation failed")
-    if key not in _waveform_tasks:
-        if len(_waveform_tasks) >= 16:
-            raise HTTPException(status_code=503, detail="Waveform worker busy")
-        _waveform_tasks[key] = asyncio.create_task(_prepare_waveform(key, target, file.channel_message_id, file.storage_channel_id))
-    return JSONResponse({"state": "pending"}, status_code=202, headers={"Retry-After": "2"})
 
 
 @router.post("/{file_id:int}/audio-variant")
