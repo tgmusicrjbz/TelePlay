@@ -85,7 +85,7 @@ try {
     assert.equal(speechSource.includes('فایل قابل تبدیل'), false, 'STT folder counts must use concise file wording');
     assert.equal(speechSource.includes('تبدیل مستقل به صف اضافه شد'), false, 'STT enqueue feedback must not describe jobs as independent');
     assert.ok(speechSource.indexOf("label:'تنظیمات'") < speechSource.indexOf("sttPanel==='settings'&&<ModelUsageCard"), 'the STT model card must render below the panel tabs');
-    assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the landscape-only secondary action row');
+    assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the mobile utility row');
     assert.equal(mediaPlayerSource.includes('data-player-loading-spinner'), true, 'player loading must use the visual spinner without redundant status copy');
     const coverStart = mediaPlayerSource.indexOf('<div data-player-cover ');
     const trackInfoStart = mediaPlayerSource.indexOf('<div data-player-track-info>', coverStart);
@@ -96,7 +96,7 @@ try {
         'the audio loading animation must follow the cover art inside its layout group',
     );
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
-    assert.equal(mediaPlayerSource.includes("const showTrackCounter = hasQueue;"), true, 'track counter must appear for every playback queue');
+    assert.equal(mediaPlayerSource.includes("className=\"counter-pill\" data-track-counter"), true, 'track counter must appear for every playback queue');
     assert.equal(mediaPlayerSource.includes("showMoreMenu && !target.closest('[data-player-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
     const compactTrayWidths = mediaPlayerSource.match(/hasMinimizedReader \? 'w-\[([\d.]+)rem\]' : 'w-\[([\d.]+)rem\]'/);
     assert.ok(compactTrayWidths && Number(compactTrayWidths[1]) > Number(compactTrayWidths[2]), 'the compact tray must grow only when it contains both minimized items');
@@ -111,7 +111,8 @@ try {
     assert.equal(mediaPlayerSource.includes('transition-colors duration-150'), true, 'restoring media must not animate the rounded badge frame into the full player');
     assert.equal(mediaPlayerSource.includes('document.activeElement instanceof HTMLElement) document.activeElement.blur()'), true, 'restoring media must clear the temporary focus ring');
     assert.equal(stylesSource.includes('@media (orientation: landscape) and (max-height: 620px)'), true, 'short landscape players must use the compact control layout');
-    assert.match(stylesSource, /\[data-player-audio-actions\]\s*\{\s*display: none;/, 'the base player must hide duplicated audio actions in short landscape mode');
+    const playerStyles = await readFile(path.resolve(process.cwd(), 'src/components/komod-player.css'), 'utf8');
+    assert.match(playerStyles, /@container komod-player \(max-height: 480px\) and \(min-width: 480px\)/, 'the player must use its own dimensions for landscape layout');
 
     const { moveQueueEntry, nextQueueIndex, previousQueueIndex } = await vite.ssrLoadModule('/src/lib/playerQueue.ts');
 

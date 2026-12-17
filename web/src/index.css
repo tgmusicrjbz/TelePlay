@@ -1498,10 +1498,6 @@ body {
     font-size: .625rem;
   }
 
-  .video-player[data-media-kind="audio"] [data-player-audio-actions] {
-    display: none;
-  }
-
   .video-player[data-media-kind="audio"] [data-player-transport],
   .video-player[data-media-kind="video"] [data-player-transport]:not(.top-1\/2) {
     bottom: 3.7rem !important;
