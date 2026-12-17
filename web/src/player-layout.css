@@ -393,14 +393,13 @@
 
 .classic-video-player [data-player-track-info] { display: contents; }
 
-/* Give both players a grounded control surface without enclosing the video rail. */
+/* Keep the audio controls framed and the video controls over the picture. */
 .player-redesigned:not([data-inline="true"]) [data-player-desktop-actions],
 .classic-video-player [data-player-tools] { border-radius: 1.25rem; border: 1px solid rgb(var(--app-white) / .1); background: rgb(var(--dark-900) / .85); box-shadow: 0 8px 24px rgb(0 0 0 / .15); }
-.player-redesigned[data-media-kind="audio"] [data-player-transport],
-.classic-video-player [data-player-transport] { border: 1px solid rgb(var(--app-white) / .1); border-radius: 1.5rem; background: rgb(var(--dark-900) / .8); box-shadow: 0 12px 32px rgb(0 0 0 / .18); padding-block: .65rem; }
+.player-redesigned[data-media-kind="audio"] [data-player-transport] { border: 1px solid rgb(var(--app-white) / .1); border-radius: 1.5rem; background: rgb(var(--dark-900) / .8); box-shadow: 0 12px 32px rgb(0 0 0 / .18); padding-block: .65rem; }
 .player-redesigned[data-media-kind="audio"] [data-desktop-queue-edge] { left: .65rem; }
 .player-redesigned[data-media-kind="audio"] [data-player-transport] > .desktop-player-volume { right: .65rem; }
-.classic-video-player [data-player-transport] { width: max-content; max-width: calc(100% - 2rem); padding-inline: .75rem; gap: .75rem !important; }
+.classic-video-player [data-player-transport] { width: max-content; max-width: calc(100% - 2rem); padding: .65rem .75rem; gap: 1.25rem !important; }
 .classic-video-player [data-player-transport] > button:not([data-primary-play]) { display: grid; place-items: center; min-width: 2.5rem; min-height: 2.5rem; padding: .5rem; color: rgb(var(--dark-300)); }
 .classic-video-player [data-primary-play] { width: clamp(3.25rem, 8vh, 4rem); height: clamp(3.25rem, 8vh, 4rem); flex-shrink: 0; }
 .classic-video-player [data-player-bottom] { left: 0 !important; right: 0 !important; bottom: 0; width: 100% !important; max-width: none !important; transform: none !important; border: 0; border-radius: 0; background: linear-gradient(transparent, rgb(0 0 0 / .7)); box-shadow: none; backdrop-filter: none; padding: 1.5rem 1rem .75rem; }
@@ -428,6 +427,6 @@
 @media (max-width: 999px) {
   .player-redesigned[data-media-kind="audio"] [data-player-shuffle] { left: .5rem; }
   .player-redesigned[data-media-kind="audio"] [data-player-repeat] { right: .5rem; }
-  .classic-video-player [data-player-transport] { gap: .35rem !important; }
+  .classic-video-player [data-player-transport] { gap: .65rem !important; }
   .classic-video-player [data-player-transport] > button:not([data-primary-play]) { min-width: 2rem; padding: .35rem; }
 }
