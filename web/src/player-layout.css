@@ -51,6 +51,18 @@
 .playlist-catalog-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
 .playlist-catalog-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
 .playlist-catalog-dense { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr)); }
+.playlist-cover-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .09), transparent);
+  animation: playlist-cover-shimmer 1.35s linear infinite;
+}
+@keyframes playlist-cover-shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .playlist-cover-shimmer::after { animation: none; }
+}
 .playlist-redesigned [data-playlist-card="list"] { min-height: 5.5rem; padding: .6rem; }
 .playlist-redesigned [data-playlist-card="list"] > span:first-child { width: 4rem; height: 4rem; border-radius: .85rem; }
 .playlist-redesigned [data-playlist-card="dense"] { padding: .4rem; border-radius: 1rem; gap: .4rem; }

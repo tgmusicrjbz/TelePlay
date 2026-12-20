@@ -69,7 +69,7 @@ try {
     assert.equal(browserSource.includes('selectionMoreButtonRef.current?.getBoundingClientRect()'), true, 'mobile selection actions must stay anchored below the three-dot button');
     assert.equal(browserSource.includes('flex items-end bg-black/60 p-3'), false, 'mobile selection actions must not fall back to a bottom sheet');
     const fileCardSource = await readFile(path.resolve(process.cwd(), 'src/components/FileCard.tsx'), 'utf8');
-    assert.equal(fileCardSource.includes('!selectionMode && <div className="relative z-30">'), true, 'list cards must hide their overflow menu while multi-selection is active');
+    assert.match(fileCardSource, /!selectionMode && <div className="relative z-30\b[^"]*">\s*<button\s+aria-label="گزینه‌های فایل"/, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');
     assert.equal(contentPreviewSource.includes('data-minimized-reader-badge'), true, 'a minimized text reader must render as a floating badge');
     assert.equal(contentPreviewSource.includes('h-14 w-[8.5rem] touch-none select-none items-center rounded-full'), true, 'the minimized text badge must match the compact media badge and remain draggable');
@@ -84,7 +84,8 @@ try {
     assert.equal(speechSource.includes('نتایج جست‌وجو در همه کمد'), true, 'the STT picker must distinguish global search from folder browsing');
     assert.equal(speechSource.includes('فایل قابل تبدیل'), false, 'STT folder counts must use concise file wording');
     assert.equal(speechSource.includes('تبدیل مستقل به صف اضافه شد'), false, 'STT enqueue feedback must not describe jobs as independent');
-    assert.ok(speechSource.indexOf("label:'تنظیمات'") < speechSource.indexOf("sttPanel==='settings'&&<ModelUsageCard"), 'the STT model card must render below the panel tabs');
+    const sttView = speechSource.slice(speechSource.indexOf("{speechMode === 'stt' && <>"));
+    assert.match(sttView, /aria-label="مسیر کار"[\s\S]+\{sttModelCard\}/, 'the STT model card must render below the workflow navigation');
     assert.equal(mediaPlayerSource.includes('data-player-audio-actions'), true, 'audio controls must expose the mobile utility row');
     assert.equal(mediaPlayerSource.includes('data-player-loading-spinner'), true, 'player loading must use the visual spinner without redundant status copy');
     const coverStart = mediaPlayerSource.indexOf('<div data-player-cover ');

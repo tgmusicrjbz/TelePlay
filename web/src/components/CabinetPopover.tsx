@@ -1,17 +1,18 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function CabinetPopover({ anchor, label, onClose, children, above = false, restoreFocus = true }: {
+export default function CabinetPopover({ anchor, label, onClose, children, above = false, focusKey }: {
     anchor: HTMLElement | { left: number; right: number; top: number; bottom: number };
     label: string;
     onClose: () => void;
     children: ReactNode;
     above?: boolean;
-    restoreFocus?: boolean;
+    focusKey?: string;
 }) {
     const ref = useRef<HTMLDivElement>(null);
     const closeRef = useRef(onClose);
     const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+    const positioned = position !== null;
     useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
     useLayoutEffect(() => {
         const panel = ref.current;
@@ -35,12 +36,11 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
         const observer = new ResizeObserver(place);
         observer.observe(panel);
         place();
-        const frame = requestAnimationFrame(() => panel.focus({ preventScroll: true }));
         const outside = (event: PointerEvent) => {
             if (event.target instanceof Node && !panel.contains(event.target) && !trigger?.contains(event.target)) closeRef.current();
         };
         const keyboard = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && panel.contains(document.activeElement)) {
+            if (event.key === 'Escape') {
                 event.stopPropagation();
                 closeRef.current();
             }
@@ -51,14 +51,16 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
         window.addEventListener('scroll', place, true);
         return () => {
             observer.disconnect();
-            cancelAnimationFrame(frame);
             document.removeEventListener('pointerdown', outside, true);
             document.removeEventListener('keydown', keyboard, true);
             window.removeEventListener('resize', place);
             window.removeEventListener('scroll', place, true);
-            if (restoreFocus && panel.contains(document.activeElement)) previous?.focus({ preventScroll: true });
+            if (panel.contains(document.activeElement)) previous?.focus({ preventScroll: true });
         };
-    }, [anchor, above, restoreFocus]);
+    }, [anchor, above]);
+    useLayoutEffect(() => {
+        if (positioned) ref.current?.focus({ preventScroll: true });
+    }, [anchor, focusKey, positioned]);
 
     return createPortal(<div ref={ref} dir="rtl" role="dialog" aria-label={label} tabIndex={-1}
         className="black-glass-menu fixed z-[310] max-h-[calc(100dvh-1rem)] w-[min(18rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-2xl border border-white/[.08] p-1.5 text-right shadow-2xl outline-none"

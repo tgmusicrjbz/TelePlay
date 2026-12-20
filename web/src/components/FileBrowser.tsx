@@ -5,7 +5,7 @@ import CabinetPopover from './CabinetPopover';
 import { lazy, Suspense, useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronRight, Home, Clipboard, ArrowUp, Film, Music, Image as ImageIcon, FileText, StickyNote, FolderInput, Trash2, Pencil, X, SlidersHorizontal, Boxes, ArrowDown, ArrowDownUp, Plus, CheckSquare, Square, ListChecks, ListPlus, Upload, Star, RefreshCw, Link2, DownloadCloud, Download, Send, Eye, EyeOff, Minus, Play, Tags, Cloud, FileAudio, Sparkles, Combine, MoreVertical, UploadCloud } from 'lucide-react';
+import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronRight, Home, Clipboard, ArrowUp, Film, Music, Image as ImageIcon, FileText, StickyNote, FolderInput, Trash2, Pencil, X, Boxes, ArrowDown, ArrowDownUp, Plus, CheckSquare, Square, ListChecks, ListPlus, Upload, Star, RefreshCw, Link2, DownloadCloud, Download, Send, Eye, EyeOff, Minus, Play, Tags, Cloud, FileAudio, Sparkles, Combine, MoreVertical, UploadCloud } from 'lucide-react';
 import { api, useFiles, useFolders, useFolderTree, useUpdateFile, useUpdateFolder, useDeleteFolder, useDeleteFiles, useMoveFiles, TelegramFile, Folder, Pack, useActivityFeed, useDeleteFolders, useMoveFolders, canPreviewText, SortCriterion, SortField, serializeSort, useBatchUpdateFiles, BatchFileEdit, useUploadFile, useImportLink, useTagSettings, useUnlockVault, useWorkspaces, sendFilesToTelegram, useTTSJobs, useSTTJobs, SavedFilter, useSavedFilters, useUpdateSavedFilters, usePacks, useExpandSmartSearch, formatFileSize, LibraryChangeDetail, useDeletePack, useUpdatePack, useAccountPreferences } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { cacheAllTextNotes, queueOfflineText, saveFileOffline, savePackOffline } from '../lib/offline';
@@ -187,6 +187,7 @@ export default function FileBrowser() {
     const [showSort, setShowSort] = useState(false);
     const sortButtonRef = useRef<HTMLButtonElement>(null);
     const [desktopMore, setDesktopMore] = useState<HTMLElement | null>(null);
+    useEffect(() => { if (activeSection !== 'files') setDesktopMore(null); }, [activeSection]);
     const [showBatchEdit, setShowBatchEdit] = useState(false);
     const [showCreatePack, setShowCreatePack] = useState(false);
     const [showCombineTexts,setShowCombineTexts]=useState(false);
@@ -620,10 +621,10 @@ export default function FileBrowser() {
     if (hiddenOnly) displayFiles = displayFiles?.filter(item => item.is_hidden);
 
     // Folder and file visibility is controlled from one shared content switcher.
-    const { data: folders, isLoading: foldersLoading, error: foldersError, refetch: refetchFolders } = useFolders(currentFolderId, folderSortValue, favoriteOnly, showHidden);
+    const { data: folders, isLoading: foldersLoading, isFetching: foldersFetching, error: foldersError, refetch: refetchFolders } = useFolders(currentFolderId, folderSortValue, favoriteOnly, showHidden);
     // When the default drawer is flattened into the root, files and packs must
     // use the same effective location. Otherwise the «pack» filter looks empty.
-    const { data: packs = [], refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery));
+    const { data: packs = [], isLoading: packsLoading, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery));
     const visibleFolders = (hiddenOnly ? hiddenFolderRoots : folders)?.filter(folder => {
         if (hiddenOnly && !folder.is_hidden) return false;
         if (currentFolderId === null && rootFilesMode === 'files' && folder.is_default) return false;
@@ -1421,11 +1422,12 @@ export default function FileBrowser() {
         }catch(error:any){addToast(error?.response?.data?.detail||'لغو صف انجام نشد.','error')}
     };
     const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
-    const showCounterSkeleton = (showFolders && foldersLoading) || (showFiles && (isLoading || (filesFetching && page === 1))) || (hiddenOnly && folderTreeLoading);
+    const showCounterSkeleton = (showPacks && packsLoading) || (showFolders && (foldersLoading || foldersFetching)) || (showFiles && (isLoading || (filesFetching && page === 1))) || (hiddenOnly && folderTreeLoading);
     const sectionTitle = activeSection === 'activity' ? 'فعالیت' : (breadcrumbs[breadcrumbs.length - 1]?.name || 'کمد من');
     const shownFolderCount = showFolders ? visibleFolders?.length || 0 : 0;
     const shownPackCount = showPacks ? visiblePacks.length : 0;
     const shownFileCount = showFiles ? displayFiles?.length || 0 : 0;
+    const transcriptFileIds = new Set(globalSTTJobs.filter(job => job.state === 'done' && (job.content || job.file_id)).map(job => job.source_file_id));
     const cabinetItemsLayout = viewMode === 'list' ? 'flex flex-col gap-2' : viewMode === 'compact' ? 'grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:gap-2' : viewMode === 'dense' ? 'grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6' : 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5';
     const splitDrawerContents = currentFolderId !== null && shownFolderCount > 0 && shownFileCount > 0;
     const toggleFileType = (type: string | null) => {
@@ -1441,7 +1443,7 @@ export default function FileBrowser() {
         setSelectedPackIds(new Set());
     };
     const scopeSortFields:SortField[]=contentScope==='files'?['name','type','size','duration','created','updated']:contentScope==='folders'?['name','count','created','updated']:['name','created','updated'];
-    const currentSort = sortCriteria[0] ?? { field: 'created', direction: 'desc' } as const;
+    const currentSort: SortCriterion = sortCriteria[0] ?? { field: 'created', direction: 'desc' };
     const updateSort = (index: number, next: SortCriterion) => { setActiveSavedFilterId(null); setSortCriteria(sortCriteria.map((item, itemIndex) => itemIndex === index ? next : item)); };
     const applySavedFilter = (filter: SavedFilter) => {
         const [rawField, rawDirection] = (filter.sort || 'created:desc').split(':');
@@ -1547,6 +1549,7 @@ export default function FileBrowser() {
         addToast('موارد پایان‌یافته از صف پاک شدند.');
     };
     const cancelSelection = () => {
+        setDesktopMore(null);
         setShowSelectionMore(false);
         setShowSelectionDelete(false);
         clearSelection();
@@ -1682,6 +1685,18 @@ export default function FileBrowser() {
     const moveSelectionHint=(x:number,y:number)=>{const start=selectionHintStart.current;if(start&&Math.hypot(x-start.x,y-start.y)>12){clearSelectionHintTimer();setSelectionHint(null)}};
     const selectionHintStyle=selectionHint?{left:selectionHint.x,top:selectionHint.y,maxWidth:Math.max(56,Math.min(256,2*Math.min(selectionHint.x,window.innerWidth-selectionHint.x)-12)),overflowWrap:'anywhere' as const}:undefined;
 
+    const renderCabinetFiles = () => showFiles && displayFiles?.map((file) => (
+                                        <FileCard
+                                            key={file.id}
+                                            file={file}
+                                            hasTranscript={transcriptFileIds.has(file.id)}
+                                            viewMode={viewMode}
+                                            selected={selectedFileIds.has(file.id)}
+                                            selectionMode={selectionMode}
+                                            onSelect={(multi) => { if (multi) setSelectionMode(true); selectFile(file.id, selectionMode || multi); }}
+                                            onPlay={() => handleFileOpen(file)}
+                                        />
+                                    ));
     const desktopSelectionButton = 'flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-dark-200 hover:bg-white/[.07] lg:px-3';
     const selectionExtraActions = (desktop: boolean) => <>
                                 {selectedPacksForActions.length===1&&selectedItems.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedPack(false)}><Boxes className="h-4 w-4"/>بازکردن جعبه</button>}
@@ -1930,6 +1945,7 @@ export default function FileBrowser() {
                                         <Icon aria-hidden="true" className="h-3.5 w-3.5"/>{label}
                                     </button>;
                                 })}
+                                {fileTypeFilter.length > 0 && <button type="button" onClick={() => setShowSaveFilter(value => !value)} className="min-h-9 shrink-0 rounded-xl px-2 text-xs text-dark-400 hover:text-white">ذخیره فیلتر</button>}
                             </div>}
                             {showSaveFilter && <div className="flex items-center gap-2">
                                 <input autoFocus value={savedFilterName} onChange={event => setSavedFilterName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void saveCurrentFilter(); }} className="input h-10 min-w-0 flex-1" placeholder="نام کشوی هوشمند" maxLength={40}/>
@@ -2039,22 +2055,13 @@ export default function FileBrowser() {
                                     {/* Mixed-media packs live beside folders. */}
                                     {showPacks && visiblePacks.map(pack => <PackCard key={`pack-${pack.id}`} pack={pack} viewMode={viewMode} selected={selectedPackIds.has(pack.id)} selectionMode={selectionMode} onSelect={()=>{setSelectionMode(true);setSelectedPackIds(current=>{const next=new Set(current);if(next.has(pack.id))next.delete(pack.id);else next.add(pack.id);return next})}} onOpen={()=>setOpenPackId(pack.id)}/>)}
 
-                                    {splitDrawerContents && <>
-                                        <h2 className="col-span-full mt-3 border-t border-white/[.07] pt-4 text-sm font-semibold text-dark-300">فایل‌ها</h2>
-                                    </>}
-                                    {/* Files */}
-                                    {showFiles && displayFiles?.map((file) => (
-                                        <FileCard
-                                            key={file.id}
-                                            file={file}
-                                            viewMode={viewMode}
-                                            selected={selectedFileIds.has(file.id)}
-                                            selectionMode={selectionMode}
-                                            onSelect={(multi) => { if (multi) setSelectionMode(true); selectFile(file.id, selectionMode || multi); }}
-                                            onPlay={() => handleFileOpen(file)}
-                                        />
-                                    ))}
+                                    {!splitDrawerContents && renderCabinetFiles()}
                                     </div>
+                                    {splitDrawerContents && <section aria-labelledby="cabinet-files-heading" className="mt-5 border-t border-white/[.07] pt-4">
+                                        <h2 id="cabinet-files-heading" className="mb-3 text-sm font-semibold text-dark-300">فایل‌ها</h2>
+                                        <div className={cabinetItemsLayout}>{renderCabinetFiles()}</div>
+                                    </section>}
+
                                 </div>
                             ) : (
                                 <EmptyState

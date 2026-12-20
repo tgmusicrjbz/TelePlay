@@ -1,3 +1,4 @@
+import { formatPersianDate } from '../lib/api';
 import DrawerIcon from './DrawerIcon';
 /**
  * FolderCard component - displays a folder in grid or list view with drag-drop support
@@ -133,21 +134,27 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
 
                 <div className="min-w-0 flex-1">
                     <p className={`flex items-center gap-1.5 font-medium truncate text-sm transition-colors ${selected ? 'text-primary-300' : 'text-white group-hover:text-primary-300'}`}><span className="truncate">{folder.name}</span></p>
-                    {cardDisplay.folderCount&&folder.file_count>0&&<p className="text-xs text-dark-400 mt-0.5">
+                    {cardDisplay.folderCount&&folder.file_count>0&&<p className="mt-0.5 text-xs text-dark-400 md:hidden">
                         {folder.file_count.toLocaleString('fa-IR')} فایل
                     </p>}
                     {cardDisplay.folderDescription&&folder.description && <p dir="auto" className="text-xs text-dark-400 truncate mt-1" title={folder.description}>{folder.description}</p>}
                 </div>
 
+                <div className="hidden w-[14rem] shrink-0 grid-cols-[1fr_2fr] items-center gap-2 text-xs text-dark-300 md:grid lg:w-[19rem]">
+                    <span>{cardDisplay.folderCount && `${folder.file_count.toLocaleString('fa-IR')} فایل`}</span>
+                    {folder.updated_at && <time className="truncate text-dark-400" dateTime={folder.updated_at}>{formatPersianDate(folder.updated_at)}</time>}
+                </div>
+                {selectionMode && <span className="hidden w-8 shrink-0 md:block" aria-hidden="true"/>}
                 {!selectionMode && <div className="relative z-30 flex items-center gap-2">
                     <button
+                        aria-label="گزینه‌های کشو" aria-haspopup="dialog" aria-expanded={showMenu}
                         onClick={(e) => {
                             e.stopPropagation();
                             if (showMenu) {
                                 setActiveContextMenu(null);
                             } else {
                                 const rect = e.currentTarget.getBoundingClientRect();
-                                setActiveContextMenu({ type: 'folder', item: folder, x: rect.right, y: rect.bottom });
+                                setActiveContextMenu({ type: 'folder', item: folder, x: rect.right, y: rect.bottom, anchorTop: rect.top });
                             }
                         }}
                         className={`p-2 rounded-lg transition-colors ${showMenu ? 'bg-white/10 text-white' : 'hover:bg-white/[0.08] text-dark-300'}`}
@@ -195,13 +202,14 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                 <div className="relative z-30 flex items-center gap-1">
                 {selectionMode && <button onClick={handleSelectClick} className="absolute left-0 top-0 z-30 flex h-11 w-11 items-center justify-center" aria-label={selected ? 'لغو انتخاب کشو' : 'انتخاب کشو'}><span className={`flex h-6 w-6 items-center justify-center rounded-md border ${selected ? 'border-primary-400 bg-primary-500 text-white' : 'border-white/30 bg-dark-900/90'}`}>{selected && <Check className="h-4 w-4"/>}</span></button>}
                 {!selectionMode && <button
+                    aria-label="گزینه‌های کشو" aria-haspopup="dialog" aria-expanded={showMenu}
                     onClick={(e) => {
                         e.stopPropagation();
                         if (showMenu) {
                             setActiveContextMenu(null);
                         } else {
                             const rect = e.currentTarget.getBoundingClientRect();
-                            setActiveContextMenu({ type: 'folder', item: folder, x: rect.right, y: rect.bottom });
+                            setActiveContextMenu({ type: 'folder', item: folder, x: rect.right, y: rect.bottom, anchorTop: rect.top });
                         }
                     }}
                     className={`${compact?'p-1':'p-1.5'} rounded-lg transition-colors ${showMenu ? 'bg-white/10 text-white' : 'hover:bg-white/[0.08] text-dark-300'}`}

@@ -2,7 +2,7 @@
  * FileCard component - displays a single file in grid or list view
  */
 import { useEffect, useRef, useState } from 'react';
-import { Play, MoreVertical, Film, Music, FileText, Image, Check, Star, Pin, Link2 } from 'lucide-react';
+import { Play, MoreVertical, StickyNote, Film, Music, FileText, Image, Check, Star, Pin, Link2 } from 'lucide-react';
 import { TelegramFile, formatFileSize, formatDuration, useUpdateFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import TagChips from './TagChips';
@@ -11,6 +11,7 @@ import BlurredPreview from './BlurredPreview';
 
 interface FileCardProps {
     file: TelegramFile;
+    hasTranscript?: boolean;
     viewMode: 'grid' | 'dense' | 'compact' | 'list';
     selected: boolean;
     selectionMode?: boolean;
@@ -20,6 +21,7 @@ interface FileCardProps {
 
 export default function FileCard({
     file,
+    hasTranscript = false,
     viewMode,
     selected,
     selectionMode = false,
@@ -32,7 +34,14 @@ export default function FileCard({
     const updateFile = useUpdateFile();
     const cardDisplay=useCardDisplayPreferences();
     const [thumbnailFailed, setThumbnailFailed] = useState(false);
-    const textFirst = Boolean(file.prefer_text_view);
+    const isMedia = file.file_type === 'audio' || file.file_type === 'video';
+    const textFirst = Boolean(file.prefer_text_view) && !isMedia;
+    const transcriptBadge = isMedia && (hasTranscript || (file.prefer_text_view && file.description)) && (
+        <span title={hasTranscript ? 'رونویسی آماده است' : 'متن پیوست موجود است'} aria-label={hasTranscript ? 'رونویسی آماده است' : 'متن پیوست موجود است'}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[.07] bg-dark-800 px-1.5 py-0.5 text-[10px] text-dark-300">
+            <StickyNote aria-hidden="true" className="h-3 w-3"/><span className="hidden sm:inline">{hasTranscript ? 'رونویسی' : 'متن پیوست'}</span>
+        </span>
+    );
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressed = useRef(false);
     const toggleFavorite = async (event: React.MouseEvent) => {
@@ -130,7 +139,8 @@ export default function FileCard({
                     <bdi dir="auto" className={`block truncate text-right text-sm font-medium ${selected ? 'text-primary-200' : 'text-white'}`}>{file.file_name}</bdi>
                     {cardDisplay.fileDescription&&file.description && <p dir="auto" className="mt-0.5 line-clamp-2 text-right text-xs text-dark-400" title={file.description}>{file.description}</p>}
                     {cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
-                    <div className="flex items-center gap-3 text-xs text-dark-400 mt-1">
+                    {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
+                    <div className="flex items-center gap-3 text-xs text-dark-400 mt-1 md:hidden">
                         {file.is_shortcut && <span className="flex items-center gap-1 text-primary-300" title="این فایل تکراری است و بدون مصرف دوباره فضای کانال به نسخه اصلی وصل شده"><Link2 className="h-3 w-3"/> بدون مصرف فضای اضافه</span>}
                         {cardDisplay.fileType&&<span className="flex items-center gap-1">
                             {getSmallIcon()}
@@ -147,22 +157,29 @@ export default function FileCard({
                             <>
                                 <span className="w-1 h-1 rounded-full bg-dark-600"></span>
                                 <span className="text-primary-400">
-                                    {Math.round((file.last_pos / file.duration) * 100)}%
+                                    {(file.last_pos / file.duration).toLocaleString('fa-IR', {style:'percent'})}
                                 </span>
                             </>
                         )}
                     </div>
                 </div>
 
-                {!selectionMode && <div className="relative z-30">
+                <div className="hidden w-[14rem] shrink-0 grid-cols-3 items-center gap-2 text-xs text-dark-300 md:grid lg:w-[19rem]">
+                    <span>{cardDisplay.fileType && <span className="inline-flex items-center gap-1.5 rounded-md border border-white/[.07] bg-dark-800 px-1.5 py-1">{getSmallIcon()}{typeLabel}</span>}</span>
+                    <span>{cardDisplay.fileSize && file.file_size > 0 ? formatFileSize(file.file_size) : null}</span>
+                    <span>{cardDisplay.fileDuration && isMedia && file.duration ? <bdi dir="ltr" className="inline-block tabular-nums">{formatDuration(file.duration)}</bdi> : null}</span>
+                </div>
+                {selectionMode && <span className="hidden w-8 shrink-0 md:block" aria-hidden="true"/>}
+                {!selectionMode && <div className="relative z-30 shrink-0">
                     <button
+                        aria-label="گزینه‌های فایل" aria-haspopup="dialog" aria-expanded={showMenu}
                         onClick={(e) => {
                             e.stopPropagation();
                             if (showMenu) {
                                 setActiveContextMenu(null);
                             } else {
                                 const rect = e.currentTarget.getBoundingClientRect();
-                                setActiveContextMenu({ type: 'file', item: file, x: rect.right, y: rect.bottom });
+                                setActiveContextMenu({ type: 'file', item: file, x: rect.right, y: rect.bottom, anchorTop: rect.top });
                             }
                         }}
                         className={`p-2 rounded-lg transition-colors ${showMenu ? 'bg-white/10 text-white' : 'hover:bg-white/[0.08] text-dark-300'}`}
@@ -239,9 +256,10 @@ export default function FileCard({
 
             <div className="flex min-w-0 items-start justify-between gap-1">
                 <div className="min-w-0 flex-1">
-                    <bdi dir="auto" className={`block truncate font-medium transition-colors ${compact?'px-0.5 text-[10px]':dense?'text-xs':'text-sm'} ${selected ? 'text-primary-200' : 'text-white group-hover:text-primary-300'}`} title={file.file_name}>
+                    <bdi dir="auto" className={`block truncate text-right font-medium transition-colors ${compact?'px-0.5 text-[10px]':dense?'text-xs':'text-sm'} ${selected ? 'text-primary-200' : 'text-white group-hover:text-primary-300'}`} title={file.file_name}>
                         {file.file_name}
                     </bdi>
+                    {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     {!tight&&cardDisplay.fileDescription&&file.description && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={file.description}>{file.description}</p>}
                     {!tight&&cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
                     {!tight&&<div className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
@@ -259,15 +277,16 @@ export default function FileCard({
                     </div>}
                 </div>
 
-                {!selectionMode && <div className={`z-30 shrink-0 transition-opacity ${compact?'absolute left-1 top-1':'relative'}`}>
+                {!selectionMode && <div className={`z-30 shrink-0 transition-opacity ${compact?'absolute left-1 top-1 md:relative md:left-auto md:top-auto':'relative'}`}>
                    <button
+                        aria-label="گزینه‌های فایل" aria-haspopup="dialog" aria-expanded={showMenu}
                         onClick={(e) => {
                             e.stopPropagation();
                             if (showMenu) {
                                 setActiveContextMenu(null);
                             } else {
                                 const rect = e.currentTarget.getBoundingClientRect();
-                                setActiveContextMenu({ type: 'file', item: file, x: rect.right, y: rect.bottom });
+                                setActiveContextMenu({ type: 'file', item: file, x: rect.right, y: rect.bottom, anchorTop: rect.top });
                             }
                         }}
                         className={`${compact?'border border-white/10 bg-dark-950/70 p-1':'p-1.5'} rounded-lg transition-colors ${showMenu ? 'bg-white/10 text-white' : 'hover:bg-white/[0.08] text-dark-300'}`}

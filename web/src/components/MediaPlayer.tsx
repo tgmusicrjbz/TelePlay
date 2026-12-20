@@ -626,7 +626,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setMinimized(true);
         const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void };
         try { orientation?.unlock?.(); } catch { /* unsupported by this WebView */ }
-        setVideoOrientation('auto');
         try { (window as Window & { Telegram?: { WebApp?: { exitFullscreen?: () => void } } }).Telegram?.WebApp?.exitFullscreen?.(); } catch { /* optional API */ }
         try {
             if (document.fullscreenElement) await document.exitFullscreen();

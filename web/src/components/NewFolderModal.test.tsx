@@ -21,7 +21,7 @@ describe('NewFolderModal',()=>{
         render(<NewFolderModal parentId={12} onClose={onClose}/>);
         fireEvent.change(screen.getByPlaceholderText('نام کشو'),{target:{value:'  سفر  '}});
         fireEvent.change(screen.getByPlaceholderText('توضیحات کشو (اختیاری)'),{target:{value:' عکس‌ها '}});
-        fireEvent.click(screen.getByRole('button',{name:'آیکون 🎵'}));
+        fireEvent.click(screen.getByRole('button',{name:'آیکون موسیقی'}));
         fireEvent.click(screen.getByRole('button',{name:'رنگ #3B82F6'}));
         fireEvent.click(screen.getByRole('button',{name:'ساخت کشو'}));
         expect(mutateAsync).toHaveBeenCalledWith({name:'سفر',description:'عکس‌ها',parent_id:12,icon:'🎵',color:'#3B82F6'});
