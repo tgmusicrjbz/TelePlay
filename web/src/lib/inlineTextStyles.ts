@@ -192,7 +192,7 @@ export function rangeForInlineSelection(root:Element,source:string,selection:Inl
         const start=Number(block.getAttribute('data-md-start')),end=Number(block.getAttribute('data-md-end'));
         return start<=selection.start&&end>=selection.end;
     });
-    const block=blocks.at(-1);
+    const block=blocks[blocks.length - 1];
     if(!block)return null;
     const blockStart=Number(block.getAttribute('data-md-start'));
     const ordinal=source.slice(blockStart,selection.start).split(visibleText).length-1;

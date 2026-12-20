@@ -299,7 +299,7 @@ export const useAppStore = create<AppState>((set) => ({
             : state.contentPreviewHistory,
     })); },
     goBackContentPreview: () => set((state) => {
-        const previous = state.contentPreviewHistory.at(-1);
+        const previous = state.contentPreviewHistory[state.contentPreviewHistory.length - 1];
         if (!previous) return state;
         syncPreviewUrl(previous);
         return { contentPreviewFile: previous, contentPreviewHistory: state.contentPreviewHistory.slice(0, -1) };

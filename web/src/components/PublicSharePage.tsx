@@ -111,7 +111,7 @@ export default function PublicSharePage() {
 }
 
 function CollectionShare({info,unlocked,password,setPassword,unlock,unlocking,error}:{info:CollectionInfo;unlocked:boolean;password:string;setPassword:(v:string)=>void;unlock:(e:FormEvent)=>void;unlocking:boolean;error:string}){
-    const labels={folder:'پوشه',pack:'جعبه',playlist:'پلی‌لیست'};
+    const labels={folder:'کشو',pack:'جعبه',playlist:'پلی‌لیست'};
     return <main dir="rtl" className="min-h-dvh bg-dark-950 px-3 py-6 text-white sm:px-5 sm:py-10"><section className="mx-auto max-w-5xl"><header className="rounded-[2rem] border border-white/[.08] bg-gradient-to-bl from-primary-500/[.15] to-dark-900 p-5 sm:p-7"><p className="text-xs font-bold text-primary-300">{labels[info.resource_type]} عمومی کمد</p><h1 dir="auto" className="mt-2 break-words text-2xl font-black sm:text-4xl">{info.title}</h1><p className="mt-3 text-xs text-dark-400">{unlocked?`${info.items.length.toLocaleString('fa-IR')} فایل قابل مشاهده`:'برای دیدن محتوا رمز را وارد کن.'}</p></header>{!unlocked?<form onSubmit={unlock} className="mx-auto mt-6 max-w-sm rounded-3xl border border-white/[.07] bg-dark-900 p-5 text-center"><KeyRound className="mx-auto h-8 w-8 text-primary-300"/><input autoFocus type="password" value={password} onChange={e=>setPassword(e.target.value)} className="input mt-4 w-full" placeholder="رمز پیوند"/><button disabled={!password||unlocking} className="btn-primary mt-3 min-h-11 w-full disabled:opacity-50">{unlocking?'در حال باز کردن…':'باز کردن مجموعه'}</button></form>:<div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{info.items.map(item=><article key={item.id} className="overflow-hidden rounded-3xl border border-white/[.07] bg-dark-900/85 p-3"><MediaPreview info={{...item,password_required:false,allow_download:info.allow_download}} streamUrl={item.stream_url}/><div className="mt-3 flex items-center gap-2"><strong dir="auto" className="min-w-0 flex-1 truncate text-sm">{item.file_name}</strong>{info.allow_download&&<a title="دانلود" className="btn-icon shrink-0" href={`${item.stream_url}?download=1`}><Download className="h-4 w-4"/></a>}</div><small className="text-dark-500">{humanSize(item.file_size)}</small></article>)}</div>}{error&&<p className="mx-auto mt-4 max-w-md rounded-2xl bg-red-500/10 p-3 text-center text-sm text-red-200">{error}</p>}</section></main>;
 }
 
@@ -132,7 +132,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
     const video=info.file_type==='video';
     const displayFileName=withoutFileExtension(info.file_name);
     const safeDuration=Number.isFinite(duration)?Math.max(0,duration):0;
-    const safeCurrent=Number.isFinite(current)?Math.max(0,Math.min(current,safeDuration||current)):0;
+    const safeCurrent=safeDuration>0&&Number.isFinite(current)?Math.max(0,Math.min(current,safeDuration)):0;
     const progress=safeDuration?Math.min(100,(safeCurrent/safeDuration)*100):0;
     const formatTime=(seconds:number)=>{const value=Math.max(0,Math.floor(Number.isFinite(seconds)?seconds:0)),hours=Math.floor(value/3600),minutes=Math.floor((value%3600)/60),secs=value%60;return hours?`${hours}:${String(minutes).padStart(2,'0')}:${String(secs).padStart(2,'0')}`:`${minutes}:${String(secs).padStart(2,'0')}`};
     const scheduleHide=()=>{if(hideTimer.current)window.clearTimeout(hideTimer.current);if(video&&!locked&&!speedOpen&&!volumeOpen)hideTimer.current=window.setTimeout(()=>setControls(false),2200)};

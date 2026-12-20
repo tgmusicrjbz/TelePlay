@@ -84,6 +84,22 @@ async def create_collection_share(kind: str, resource_id: int, payload: PublicSh
     return {"public_hash": share.public_hash, "url": f"/s/{share.public_hash}"}
 
 
+@router.get("/folder/{resource_id}/status")
+async def folder_share_status(resource_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    await _owned_resource(db, "folder", resource_id, current_user.id)
+    share = (await db.execute(select(PublicCollectionShare).where(
+        PublicCollectionShare.owner_user_id == current_user.id,
+        PublicCollectionShare.resource_type == "folder",
+        PublicCollectionShare.resource_id == resource_id,
+    ))).scalar_one_or_none()
+    active = bool(
+        share
+        and (share.expires_at is None or share.expires_at > datetime.utcnow())
+        and (not share.view_limit or share.view_count < share.view_limit)
+    )
+    return {"active": active}
+
+
 @router.delete("/{kind}/{resource_id}")
 async def revoke_collection_share(kind: str, resource_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     share = (await db.execute(select(PublicCollectionShare).where(PublicCollectionShare.owner_user_id == current_user.id, PublicCollectionShare.resource_type == kind, PublicCollectionShare.resource_id == resource_id))).scalar_one_or_none()

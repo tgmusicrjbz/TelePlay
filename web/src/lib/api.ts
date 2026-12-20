@@ -1502,12 +1502,17 @@ export const useBatchUpdateFiles = () => {
     });
 };
 
+const persianDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const persianTime = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+    timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
 export const formatPersianDate = (value: string): string => {
     const normalized = /Z$|[+-]\d{2}:\d{2}$/.test(value) ? value : `${value}Z`;
-    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
-        timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', hour12: false,
-    }).format(new Date(normalized));
+    const date = new Date(normalized);
+    return Number.isNaN(date.getTime()) ? '—' : `${persianDate.format(date)} • ${persianTime.format(date)}`;
 };
 
 export const getFileIcon = (fileType: string): string => {

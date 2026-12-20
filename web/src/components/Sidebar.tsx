@@ -46,7 +46,7 @@ export default function Sidebar() {
         }
         if (section === 'settings') localStorage.setItem('komod-settings-target', 'home');
         setActiveSection(section);
-        const path = section === 'playlists' ? '/playlists' : section === 'rooms' ? '/rooms' : section === 'downloads' ? '/downloads' : section === 'settings' ? '/settings' : section === 'activity' ? '/activity' : '/';
+        const path = section === 'playlists' ? '/playlists' : section === 'rooms' ? '/rooms' : section === 'downloads' ? '/downloads' : section === 'settings' ? '/settings' : '/';
         if (window.location.pathname !== path) window.history.pushState({}, '', path);
         window.dispatchEvent(new PopStateEvent('popstate'));
         if (section === 'settings') window.dispatchEvent(new Event('komod-open-settings-home'));

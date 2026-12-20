@@ -127,7 +127,7 @@ export const listOfflineFolders = async () => (await transaction<OfflineFolder[]
 
 export async function createOfflineFolder(name: string): Promise<OfflineFolder> {
     const cleanName = name.trim().slice(0, 80);
-    if (!cleanName) throw new Error('نام پوشه را وارد کن.');
+    if (!cleanName) throw new Error('نام کشو را وارد کن.');
     const folder: OfflineFolder = { id: crypto.randomUUID(), name: cleanName, createdAt: new Date().toISOString(), ownerUserId: activeUserId() };
     await transaction<IDBValidKey>(FOLDER_STORE, 'readwrite', store => store.put(folder));
     window.dispatchEvent(new Event(OFFLINE_CHANGED_EVENT));
@@ -136,9 +136,9 @@ export async function createOfflineFolder(name: string): Promise<OfflineFolder> 
 
 export async function renameOfflineFolder(id: string, name: string): Promise<OfflineFolder> {
     const cleanName=name.trim().slice(0,80);
-    if(!cleanName)throw new Error('نام پوشه را وارد کن.');
+    if(!cleanName)throw new Error('نام کشو را وارد کن.');
     const current=await transaction<OfflineFolder|undefined>(FOLDER_STORE,'readonly',store=>store.get(id));
-    if(!current)throw new Error('پوشه دانلود پیدا نشد.');
+    if(!current)throw new Error('کشو دانلود پیدا نشد.');
     const next={...current,name:cleanName};
     await transaction<IDBValidKey>(FOLDER_STORE,'readwrite',store=>store.put(next));
     window.dispatchEvent(new Event(OFFLINE_CHANGED_EVENT));

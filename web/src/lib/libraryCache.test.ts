@@ -5,7 +5,7 @@ import { moveFilesInList, moveFoldersInList, removeFilesFromList, removeFoldersF
 const file = (id: number, folderId: number | null): TelegramFile => ({
     id, user_id: 1, folder_id: folderId, file_id: `file-${id}`, file_unique_id: `unique-${id}`,
     file_name: `${id}.mp3`, description: null, file_size: 10, mime_type: 'audio/mpeg', file_type: 'audio',
-    duration: 1, created_at: '', updated_at: '', tags: [],
+    duration: 1, width: null, height: null, stream_url: "", thumbnail_url: null, created_at: '', updated_at: '', tags: [],
 });
 const response = (files: TelegramFile[], total = files.length): FileListResponse => ({ files, total, page: 1, per_page: 50, search_mode: 'exact', suggestions: [] });
 const folder = (id: number, parentId: number | null, children: Folder[] = []): Folder => ({ id, name: `folder-${id}`, description: null, parent_id: parentId, user_id: 1, created_at: '', updated_at: '', file_count: 0, children });

@@ -8,7 +8,7 @@ import { markServerReachable } from './connectivity';
 const file = (id: number): TelegramFile => ({
     id, user_id: 1, folder_id: null, file_id: `file-${id}`, file_unique_id: `unique-${id}`,
     file_name: `${id}.mp3`, description: null, file_size: 10, mime_type: 'audio/mpeg', file_type: 'audio',
-    duration: 1, created_at: '', updated_at: '', tags: [],
+    duration: 1, width: null, height: null, stream_url: "", thumbnail_url: null, created_at: '', updated_at: '', tags: [],
 });
 const list = (): FileListResponse => ({ files: [file(1), file(2)], total: 2, page: 1, per_page: 50, search_mode: 'exact', suggestions: [] });
 

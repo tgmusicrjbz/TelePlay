@@ -2,7 +2,7 @@
  * MoveFileModal - modal for selecting a destination folder
  */
 import { useState } from 'react';
-import { X, Folder as FolderIcon, ChevronRight, Home, Plus } from 'lucide-react';
+import { X, Folder as FolderIcon, ChevronDown, Home, Plus } from 'lucide-react';
 import { useFolderTree, TelegramFile, Folder, useMoveFiles, useMoveFolders, useCreateFolder } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import ModalShell from './ModalShell';
@@ -147,7 +147,7 @@ function FolderTreeItem({ folder, selectedId, blockedIds, onSelect, depth }: {
                         onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
                         className="p-0.5"
                     >
-                        <ChevronRight className={`w-3 h-3 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+                        <ChevronDown className={`w-3 h-3 transition-transform ${expanded ? 'rotate-180' : ''}`} />
                     </div>
                 )}
                 {!hasChildren && <div className="w-4" />}
