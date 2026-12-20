@@ -1189,6 +1189,22 @@ a,
   box-shadow: 0 24px 70px rgb(0 0 0 / .48), inset 0 1px 0 rgb(255 255 255 / .08);
 }
 
+.app-control-selected {
+  color: rgb(var(--accent-ink, var(--primary-100)));
+  background-color: rgb(var(--primary-500) / .20);
+  box-shadow: inset 0 0 0 1px rgb(var(--primary-400) / .32);
+}
+
+.cabinet-context-menu {
+  color: rgb(var(--dark-100));
+  border: 1px solid rgb(var(--primary-400) / .24);
+  background:
+    radial-gradient(ellipse at top right, rgb(var(--primary-500) / .17), transparent 70%),
+    linear-gradient(145deg, rgb(var(--dark-900) / .97), rgb(var(--dark-950) / .98));
+  backdrop-filter: blur(26px) saturate(1.2);
+  box-shadow: 0 24px 70px rgb(0 0 0 / .36);
+}
+
 .playlist-menu {
   color: rgb(var(--dark-200));
   border: 1px solid rgb(var(--app-white) / .12);

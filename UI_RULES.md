@@ -2,7 +2,7 @@
 
 These rules apply to the current web UI and to upcoming waves. Keep the existing dark theme, palette, fonts, corner radius, and Tailwind patterns. Scope desktop-only changes with `md:` or `lg:`.
 
-- **Primary accent.** Reserve solid primary accent fills for primary CTAs such as `افزودن به کمد`, `ذخیره`, `شروع تبدیل`, and `دادن دسترسی`. Use subtle neutral or elevated fills for selected tabs, segmented controls, and secondary toggles.
+- **Primary accent.** Reserve solid primary accent fills for primary CTAs such as `افزودن به کمد`, `ذخیره`, `شروع تبدیل`, and `دادن دسترسی`. Use a translucent tint from the current theme for selected tabs, segmented controls, and secondary toggles.
 - **Terminology.** Use `کشو` and `ربات` in Persian UI copy. Do not use `پوشه` or `بات`.
 - **Icons.** Use the app's outline icons in place of native colored emojis used as controls or UI indicators. Use vertical three dots (`⋮`) for overflow menus and down (`v`) when an accordion is closed, up (`^`) when it is open.
 - **Selection controls.** Use square checkboxes (`□`) for multi-select lists. Radio circles (`○`) are for single-choice groups.
