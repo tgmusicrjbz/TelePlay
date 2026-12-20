@@ -4,6 +4,7 @@ import { useAddPlaylistItems, useCreatePlaylist, usePlaylists } from '../lib/api
 import { useAppStore } from '../lib/store';
 import ModalShell from './ModalShell';
 import PlaylistCollage from './PlaylistCollage';
+import { playerActionError } from '../lib/playerErrors';
 
 export default function AddToPlaylistDialog() {
     const { playlistFiles: files, setPlaylistFile } = useAppStore();
@@ -30,7 +31,7 @@ export function AddToPlaylistContent({ files, onClose }: { files: { id: number }
         addToast('افزودن به پلی‌لیست در پس‌زمینه شروع شد.', 'info');
         void add.mutateAsync({ id, fileIds, allowDuplicates: false })
             .then(() => addToast(`${count.toLocaleString('fa-IR')} فایل بررسی و به پلی‌لیست اضافه شد 🎶`))
-            .catch((error:any) => addToast(error?.response?.data?.detail || 'افزودن به پلی‌لیست انجام نشد.', 'error'));
+            .catch(error => addToast(playerActionError(error, 'افزودن به پلی‌لیست انجام نشد.'), 'error'));
     };
 
     const createAndAdd = () => {
@@ -44,8 +45,8 @@ export function AddToPlaylistContent({ files, onClose }: { files: { id: number }
                 const playlist = await create.mutateAsync({ name: cleanName });
                 await add.mutateAsync({ id: playlist.id, fileIds, allowDuplicates: false });
                 addToast(`پلی‌لیست «${cleanName}» ساخته شد و فایل‌ها اضافه شدند 🎶`);
-            } catch (error: any) {
-                addToast(error?.response?.data?.detail || 'ساخت پلی‌لیست انجام نشد.', 'error');
+            } catch (error) {
+                addToast(playerActionError(error, 'ساخت پلی‌لیست انجام نشد.'), 'error');
             }
         })();
     };

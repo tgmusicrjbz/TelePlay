@@ -15,6 +15,29 @@ import { AddToPlaylistContent } from './AddToPlaylistDialog';
 import { withoutFileExtension } from '../lib/fileNames';
 import { useQueryClient } from '@tanstack/react-query';
 import { downloadFileToDevice } from '../lib/deviceDownload';
+import { playerActionError, requestStatus } from '../lib/playerErrors';
+
+type PlaybackFailure = 'missing' | 'signIn' | 'forbidden' | 'connection' | 'unsupported' | 'preparation' | 'busy' | 'unknown';
+
+const playbackFailures: Record<PlaybackFailure, { title: string; detail: string }> = {
+    missing: { title: 'فایل در دسترس نیست', detail: 'این فایل دیگر در کمد موجود نیست.' },
+    signIn: { title: 'پخش شروع نشد', detail: 'دوباره وارد حساب شو و فایل را باز کن.' },
+    forbidden: { title: 'دسترسی به فایل ممکن نیست', detail: 'اجازهٔ پخش این فایل را نداری.' },
+    connection: { title: 'اتصال قطع شد', detail: 'اینترنت را بررسی کن و دوباره امتحان کن.' },
+    unsupported: { title: 'فایل پخش نشد', detail: 'این فایل در مرورگر فعلی پخش نمی‌شود.' },
+    preparation: { title: 'فایل پخش نشد', detail: 'آماده‌سازی ویدیو برای پخش انجام نشد.' },
+    busy: { title: 'پخش شروع نشد', detail: 'کمی صبر کن و دوباره امتحان کن.' },
+    unknown: { title: 'فایل پخش نشد', detail: 'کمی بعد دوباره امتحان کن.' },
+};
+
+function requestPlaybackFailure(error: unknown): PlaybackFailure | undefined {
+    switch (requestStatus(error)) {
+        case 401: return 'signIn';
+        case 403: return 'forbidden';
+        case 429: return 'busy';
+        default: return undefined;
+    }
+}
 
 const SPEED_STOPS = [
     { position: 0, speed: 0.25 },
@@ -151,8 +174,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [isLoading, setIsLoading] = useState(true);
     const [showLoadingStatus,setShowLoadingStatus]=useState(false);
     useEffect(()=>{if(!isLoading){setShowLoadingStatus(false);return}const timer=window.setTimeout(()=>setShowLoadingStatus(true),450);return()=>window.clearTimeout(timer)},[isLoading]);
-    const [error, setError] = useState<string | null>(null);
-    const [missingFromStorage, setMissingFromStorage] = useState(false);
+    const [error, setError] = useState<PlaybackFailure | null>(null);
     const [streamRetry, setStreamRetry] = useState(0);
     // Every queue occurrence receives a persistent id in the store. Deriving the
     // dnd id from its array index made dnd-kit see a new item after every move,
@@ -290,10 +312,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         try {
             const {data}=await api.post(`/stream/${file.id}/audio-variant`);
             setAudioVariantUrl(data.stream_url); setAudioOnly(true); setVideoHidden(false);
-        } catch(error:any) {
+        } catch(error) {
             audioSwitchPosition.current=null;
             setVideoHidden(false);
-            addToast(error?.response?.data?.detail||'ساخت نسخه صوتی انجام نشد.','error');
+            addToast(playerActionError(error, 'نسخهٔ صوتی آماده نشد. دوباره امتحان کن.'),'error');
         } finally { setPreparingAudio(false); }
     };
     const prepareCompatibleVideo = useCallback(async () => {
@@ -302,20 +324,19 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const resumeAt = videoRef.current?.currentTime || currentTime || 0;
         setError(null); setIsLoading(true); setCompatibilityMessage('در حال آماده‌سازی نسخه سازگار…'); setCompatibilityProgress(3);
         try {
-            let {data} = await api.post<{state:string;progress:number;message:string;stream_url?:string}>(`/stream/${file.id}/compatible-video`);
+            let {data} = await api.post<{state:string;progress:number;stream_url?:string}>(`/stream/${file.id}/compatible-video`);
             for (let attempt=0; attempt<400 && data.state!=='done' && data.state!=='error'; attempt+=1) {
-                setCompatibilityMessage(data.message || 'در حال آماده‌سازی نسخه سازگار…');
                 setCompatibilityProgress(Math.max(3, Math.min(96, Number(data.progress) || 0)));
                 await new Promise(resolve=>window.setTimeout(resolve,3000));
                 data=(await api.get<typeof data>(`/stream/${file.id}/compatible-video/status`)).data;
             }
-            if (data.state!=='done'||!data.stream_url) throw new Error(data.message||'آماده‌سازی نسخه سازگار انجام نشد.');
+            if (data.state!=='done'||!data.stream_url) throw new Error('آماده‌سازی ویدیو انجام نشد.');
             setCompatibleVideoUrl(data.stream_url); setCompatibilityMessage(null); setCompatibilityProgress(100); setError(null);
             window.setTimeout(()=>{if(videoRef.current){videoRef.current.currentTime=resumeAt;void videoRef.current.play().catch(()=>undefined)}},180);
-        } catch(error:any) {
+        } catch(error) {
             compatibilityAttempted.current=false;
             setCompatibilityMessage(null); setCompatibilityProgress(0); setIsLoading(false);
-            setError(error?.response?.data?.detail||error?.message||'آماده‌سازی نسخه سازگار انجام نشد.');
+            setError(requestPlaybackFailure(error) ?? ([404, 410].includes(requestStatus(error) ?? 0) ? 'missing' : 'preparation'));
         }
     },[currentTime,file.id,isVideo,offlineStreamUrl]);
     const deleteCurrentFromCabinet = () => {
@@ -337,7 +358,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
         void deleteFile.mutateAsync(deletedId)
             .then(()=>addToast('فایل از کمد حذف شد.'))
-            .catch((error:any)=>addToast(error?.response?.data?.detail||'حذف فایل انجام نشد.','error'));
+            .catch(error=>addToast(playerActionError(error, 'حذف فایل انجام نشد.'), 'error'));
     };
     const removeCurrentPlaylistItem = () => {
         const id=playlistEntry._playlistId, itemId=playlistEntry._playlistItemId;
@@ -354,7 +375,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             videoRef.current?.pause();
             useAppStore.setState({playQueue:[],queueIndex:-1,queueSource:'other',previewFile:file});
         }
-        void removePlaylistItem.mutateAsync({id,itemId}).then(()=>addToast('از پلی‌لیست حذف شد.')).catch((error:any)=>addToast(error?.response?.data?.detail||'حذف از پلی‌لیست انجام نشد؛ صف را دوباره باز کن.','error'));
+        void removePlaylistItem.mutateAsync({id,itemId}).then(()=>addToast('از پلی‌لیست حذف شد.')).catch(error=>addToast(playerActionError(error, 'حذف از پلی‌لیست انجام نشد.'), 'error'));
     };
     const saveNamedQueue = async () => {
         const name = queueName.trim();
@@ -364,7 +385,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             await addPlaylistItems.mutateAsync({id:playlist.id,fileIds:playQueue.map(item=>item.id),allowDuplicates:true});
             setQueueName(''); setShowQueueSave(false);
             addToast('صف پخش به‌عنوان پلی‌لیست ذخیره شد 💾');
-        } catch (error:any) { addToast(error?.response?.data?.detail || 'ذخیره صف انجام نشد.', 'error'); }
+        } catch (error) { addToast(playerActionError(error, 'ذخیرهٔ صف انجام نشد.'), 'error'); }
     };
     const loadHistory = async () => {
         setShowHistory(value=>!value);
@@ -596,7 +617,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         addToast('دانلود شروع شد؛ پیشرفت در مرکز انتقال‌ها نمایش داده می‌شود.','info');
         void downloadFileToDevice(file).then(
             mode=>addToast(mode==='browser'?'دانلود به مرورگر سپرده شد.':'دانلود کامل شد.'),
-            reason=>{if(reason?.code!=='ERR_CANCELED')addToast(reason?.response?.data?.detail||'دانلود انجام نشد.','error')},
+            reason=>{if(reason?.code!=='ERR_CANCELED')addToast(playerActionError(reason, 'دانلود انجام نشد.'), 'error')},
         );
     };
 
@@ -675,44 +696,49 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
     };
 
-    const handleError = () => {
-        if (videoRef.current?.error) {
-            sourceResumePosition.current=Math.max(sourceResumePosition.current,videoRef.current.currentTime||currentTime||readPlaybackCheckpoint());
-            const code = videoRef.current.error.code;
-            setIsLoading(false);
-            void (async()=>{
-                if (!offlineStreamUrl) {
-                    try {
-                        await api.get(`/files/${file.id}`);
-                    } catch (requestError:any) {
-                        if ([404,410].includes(requestError?.response?.status)) {
-                            setMissingFromStorage(true);
-                            setError('این فایل از کانال ذخیره‌سازی حذف شده و اکنون از فهرست کمد هم کنار گذاشته شد.');
-                            queryClient.removeQueries({queryKey:['file',file.id]});
-                            await Promise.all([
-                                queryClient.invalidateQueries({queryKey:['files']}),
-                                queryClient.invalidateQueries({queryKey:['all-files-picker']}),
-                                queryClient.invalidateQueries({queryKey:['folders']}),
-                                queryClient.invalidateQueries({queryKey:['folderTree']}),
-                            ]);
-                            return;
-                        }
-                    }
+    const handleError = async (event: React.SyntheticEvent<HTMLMediaElement>) => {
+        const media = event.currentTarget;
+        const code = media.error?.code;
+        if (!code || media !== videoRef.current) return;
+        const source = media.currentSrc;
+        const isCurrent = () => media === videoRef.current && media.currentSrc === source;
+        sourceResumePosition.current = Math.max(sourceResumePosition.current, media.currentTime || currentTime || readPlaybackCheckpoint());
+        setIsLoading(false);
+        setIsPlaying(false);
+
+        if (!offlineStreamUrl) {
+            try {
+                await api.get(`/files/${file.id}`);
+            } catch (requestError) {
+                if (!isCurrent()) return;
+                const status = requestStatus(requestError);
+                if (status === 404 || status === 410) {
+                    setError('missing');
+                    queryClient.removeQueries({queryKey: ['file', file.id]});
+                    void Promise.all([
+                        queryClient.invalidateQueries({queryKey: ['files']}),
+                        queryClient.invalidateQueries({queryKey: ['all-files-picker']}),
+                        queryClient.invalidateQueries({queryKey: ['folders']}),
+                        queryClient.invalidateQueries({queryKey: ['folderTree']}),
+                    ]);
+                    return;
                 }
-                if (code === 2) {
-                    setError('ارتباط با فایل قطع شد یا اینترنت پایدار نیست.');
-                } else if (code === 3) {
-                    if (isVideo && !compatibleVideoUrl && !offlineStreamUrl) { void prepareCompatibleVideo(); return; }
-                    setError(`فایل دریافت شد، اما مرورگر نتوانست ${isVideo ? 'تصویر ویدیو' : 'صدای آن'} را رمزگشایی کند.`);
-                } else if (code === 4) {
-                    if (isVideo && !compatibleVideoUrl && !offlineStreamUrl) { void prepareCompatibleVideo(); return; }
-                    setError(isVideo
-                        ? 'مرورگر نتوانست این ویدیو را شروع کند. پسوند MP4 به‌تنهایی سازگاری را تضمین نمی‌کند و ممکن است کُدک تصویر یا صدا پشتیبانی نشود؛ یک‌بار تلاش دوباره یا دانلود فایل را امتحان کن.'
-                        : 'مرورگر نتوانست این فایل صدا را شروع کند. ممکن است کُدک داخلی فایل پشتیبانی نشود؛ یک‌بار تلاش دوباره یا دانلود فایل را امتحان کن.');
-                } else {
-                    setError('پخش فایل متوقف شد؛ ممکن است اتصال یا دسترسی فایل موقتاً مشکل داشته باشد.');
-                }
-            })();
+                const failure = requestPlaybackFailure(requestError);
+                if (failure) { setError(failure); return; }
+            }
+        }
+
+        if (!isCurrent()) return;
+        if (code === 2 || (!offlineStreamUrl && !navigator.onLine)) {
+            setError('connection');
+        } else if (code === 3 || code === 4) {
+            if (isVideo && !compatibleVideoUrl && !offlineStreamUrl && !compatibilityAttempted.current) {
+                void prepareCompatibleVideo();
+                return;
+            }
+            setError('unsupported');
+        } else {
+            setError('unknown');
         }
     };
 
@@ -1393,44 +1419,35 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             {/* Media Element - Always present */}
             <div className={`komod-media-plane w-full h-full ${isMinimized ? 'hidden' : 'flex items-center justify-center'}`}>
                 {error ? (
-                    <div className="text-center p-8 max-w-md glass-panel z-10 animate-scale-in">
-                        <div className="w-16 h-16 rounded-2xl bg-yellow-500/20 flex items-center justify-center mx-auto mb-5 border border-yellow-500/30">
-                            <AlertTriangle className="w-8 h-8 text-yellow-400" />
+                    <section dir="rtl" aria-label="خطای پخش" className="z-10 mx-3 max-h-[calc(100%-1rem)] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/10 bg-dark-950 p-4 text-center shadow-xl sm:p-5">
+                        <div role="alert">
+                            <AlertTriangle aria-hidden="true" className="mx-auto mb-2 h-6 w-6 text-amber-300" />
+                            <h3 className="text-base font-bold text-white">{playbackFailures[error].title}</h3>
+                            <p className="mt-1 text-sm leading-6 text-dark-300">{playbackFailures[error].detail}</p>
                         </div>
-                        <h3 className="text-xl font-bold text-white mb-2">پخش فایل متوقف شد</h3>
-                        <p className="text-dark-300 mb-6">{error}</p>
-
-                        <div className="flex flex-col gap-3">
-                            {missingFromStorage ? (
-                                !inline && <button onClick={onClose} className="btn-primary flex items-center justify-center gap-2"><X className="h-4 w-4"/> بستن پخش‌کننده</button>
-                            ) : <>
-                            <button onClick={() => { sourceResumePosition.current=Math.max(sourceResumePosition.current,videoRef.current?.currentTime||currentTime||readPlaybackCheckpoint()); setError(null); setIsLoading(true); setStreamRetry(Date.now()); window.setTimeout(() => void videoRef.current?.play().catch(() => undefined), 120); }} className="btn-primary flex items-center justify-center gap-2"><RotateCw className="h-4 w-4"/> تلاش دوباره</button>
-                            <div className="flex gap-3">
-                                <Button
-                                    onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(externalUrl); }}
-                                    className="flex-1 btn-secondary flex items-center justify-center gap-2"
-                                >
-                                    <Copy className="w-4 h-4" />
-                                    کپی پیوند
-                                </Button>
-                                <button
-                                    type="button"
-                                    className="flex-1 btn-secondary flex items-center justify-center gap-2"
-                                    onClick={(e) => {e.stopPropagation();downloadCurrentFile()}}
-                                >
-                                    <Download className="w-4 h-4" />
-                                    دانلود
-                                </button>
+                        {error !== 'missing' && error !== 'signIn' && error !== 'forbidden' && <>
+                            <button type="button" className="btn-primary mx-auto mt-3 inline-flex min-h-10 items-center justify-center gap-2 px-4"
+                                onClick={() => {
+                                    sourceResumePosition.current = Math.max(sourceResumePosition.current, currentTime || readPlaybackCheckpoint());
+                                    userPausedEntryRef.current = null;
+                                    compatibilityAttempted.current = false;
+                                    setStreamRetry(Date.now());
+                                    setIsLoading(true);
+                                    setError(null);
+                                }}><RotateCw aria-hidden="true" className="h-4 w-4" />تلاش دوباره</button>
+                            <div className="mt-2 flex flex-wrap justify-center gap-x-3 text-xs">
+                                <button type="button" className="inline-flex min-h-9 items-center gap-1 text-dark-300 hover:text-white" onClick={downloadCurrentFile}><Download aria-hidden="true" className="h-4 w-4" />دانلود</button>
+                                <button type="button" className="inline-flex min-h-9 items-center gap-1 text-dark-300 hover:text-white"
+                                    onClick={async () => {
+                                        try { await navigator.clipboard.writeText(externalUrl); addToast('پیوند کپی شد.'); }
+                                        catch { addToast('کپی پیوند انجام نشد.', 'error'); }
+                                    }}><Copy aria-hidden="true" className="h-4 w-4" />کپی پیوند</button>
+                                {!inline && <button type="button" className="min-h-9 px-1 text-dark-300 hover:text-white" onClick={onClose}>بستن</button>}
                             </div>
-                            </>}
-                        </div>
-                        {!inline && <button
-                            onClick={onClose}
-                            className="mt-6 text-dark-400 hover:text-white text-sm transition-colors"
-                        >
-                            بستن
-                        </button>}
-                    </div>
+                        </>}
+                        {!inline && (error === 'missing' || error === 'signIn' || error === 'forbidden') &&
+                            <button type="button" className="btn-secondary mt-3 min-h-10 px-4" onClick={onClose}>بستن</button>}
+                    </section>
                 ) : (
                     <>
                         {MediaElement}
@@ -1643,13 +1660,4 @@ function SortableQueueRow({sortableId,item,index,currentIndex,onPlay,onRemove}:{
         <button onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-right"><span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-300">{item.file_type==='video'?<Film className="h-5 w-5"/>:<Headphones className="h-5 w-5"/>}{item.thumbnail_url&&<img src={`${item.thumbnail_url}${item.thumbnail_url.includes('?')?'&':'?'}token=${encodeURIComponent(localStorage.getItem('access_token')||'')}`} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" onError={event=>{event.currentTarget.style.display='none'}}/>}</span><span className="min-w-0"><span dir="auto" className="block truncate text-sm font-semibold">{item.file_name.replace(/\.[^.]+$/,'')}</span><span className="mt-1 block text-[11px] text-dark-400">{current?'در حال پخش':item.file_type==='video'?'ویدیو':'آهنگ'}</span></span></button>
         {!current&&<button onClick={onRemove} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-dark-400 hover:bg-red-500/10 hover:text-red-300" title="حذف موقت از صف"><Trash2 className="h-4 w-4"/></button>}
     </article>;
-}
-
-// Helper button component for cleaner code
-function Button({ onClick, className, children }: { onClick?: (e: any) => void, className?: string, children: React.ReactNode }) {
-    return (
-        <button onClick={onClick} className={className}>
-            {children}
-        </button>
-    );
 }
