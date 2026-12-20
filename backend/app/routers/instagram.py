@@ -14,7 +14,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..config import get_settings
 from ..database import get_db
-from ..instagram_inbox import dispatch_pending_events, extract_shared_posts, extract_text_messages, instagram_destination_reply, new_pairing_code, send_instagram_notice, send_instagram_reaction, send_pairing_message, verify_meta_signature
+from ..instagram_inbox import (
+    dispatch_pending_events,
+    ensure_instagram_token_fresh,
+    extract_shared_posts,
+    extract_text_messages,
+    get_instagram_token_status,
+    instagram_destination_reply,
+    new_pairing_code,
+    refresh_instagram_connection_health,
+    send_instagram_notice,
+    send_instagram_reaction,
+    send_pairing_message,
+    verify_meta_signature,
+)
 from ..models import AppSetting, InstagramInboxEvent, InstagramInboxSender, TelegramDestination, User
 
 
@@ -266,9 +279,10 @@ async def instagram_status(_: User = Depends(require_admin), db: AsyncSession = 
         connection_health = json.loads(health_row.value) if health_row else None
     except (TypeError, ValueError):
         connection_health = None
+    token_status = await get_instagram_token_status(db)
     return {
         "configured": bool(settings.instagram_app_secret and settings.instagram_webhook_verify_token),
-        "reply_configured": bool(settings.instagram_access_token and settings.instagram_account_id),
+        "reply_configured": bool(token_status["has_token"] and settings.instagram_account_id),
         "callback_url": f"{base}/api/instagram/webhook" if base else "",
         "total_senders": total,
         "pending_senders": pending,
@@ -276,6 +290,21 @@ async def instagram_status(_: User = Depends(require_admin), db: AsyncSession = 
         "default_daily_limit": default_daily_limit,
         "default_monthly_limit": default_monthly_limit,
         "connection_health": connection_health,
+        "token_status": token_status,
+    }
+
+
+@router.post("/token/refresh")
+async def refresh_instagram_token_manual(_: User = Depends(require_admin)):
+    result = await ensure_instagram_token_fresh(force=True)
+    if result.get("skipped") == "not_configured":
+        raise HTTPException(status_code=400, detail="توکن اینستاگرام تنظیم نشده است.")
+    health = await refresh_instagram_connection_health()
+    return {
+        "refreshed": bool(result.get("refreshed")),
+        "error": result.get("error"),
+        "token_status": result["token_status"],
+        "connection_health": health,
     }
 
 

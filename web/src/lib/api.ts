@@ -42,7 +42,8 @@ export interface StuckJob { id:string; kind:string; title:string; state:string; 
 export interface AdminHealth { checked_at:string; overall:'healthy'|'warning'|'error'; services:ServiceHealthItem[]; stuck_jobs:StuckJob[]; }
 export interface AdminErrorLog { id:number; error_id:string; method:string; path:string; message:string; resolved:boolean; created_at:string; }
 export interface InstagramConnectionHealth { checked_at:string; token_ok:boolean; account_matches:boolean; messages_subscribed:boolean; username?:string|null; error?:string|null; }
-export interface InstagramInboxStatus { configured:boolean; reply_configured:boolean; callback_url:string; total_senders:number; pending_senders:number; default_hourly_limit:number; default_daily_limit:number; default_monthly_limit:number; connection_health?:InstagramConnectionHealth|null; }
+export interface InstagramTokenStatus { has_token:boolean; source:'database'|'env'|'none'; expires_at?:string|null; days_remaining?:number|null; last_refreshed_at?:string|null; last_error?:string|null; last_error_at?:string|null; needs_refresh:boolean; }
+export interface InstagramInboxStatus { configured:boolean; reply_configured:boolean; callback_url:string; total_senders:number; pending_senders:number; default_hourly_limit:number; default_daily_limit:number; default_monthly_limit:number; connection_health?:InstagramConnectionHealth|null; token_status?:InstagramTokenStatus|null; }
 export interface InstagramInboxSender { id:number; instagram_user_id:string; username?:string|null; display_name?:string|null; pairing_code:string; telegram_user_id?:number|null; telegram_id?:number|null; telegram_name?:string|null; approved:boolean; blocked:boolean; save_to_library:boolean; selected_destination_id?:number|null; selected_destination_name?:string|null; hourly_limit:number; daily_limit:number; monthly_limit:number; hourly_used:number; daily_used:number; monthly_used:number; pairing_message_sent:boolean; received_count:number; forwarded_count:number; last_message_at?:string|null; created_at:string; }
 export interface RoomMember { user_id:number; telegram_id:number; name:string; username?:string|null; role:'owner'|'controller'|'viewer'; }
 export interface RoomMessage { id:number; user_id:number; name:string; content:string; created_at:string; client_id?:string|null; pending?:boolean; }
@@ -1789,6 +1790,16 @@ export const useResetInstagramDailyUsage = () => {
     return useMutation({
         mutationFn:async(id?:number)=>(await api.post(id?`/instagram/senders/${id}/reset-daily`:'/instagram/senders/reset-daily')).data,
         onSuccess:(_data,id)=>queryClient.setQueryData<InstagramInboxSender[]>(['instagram-inbox-senders'],rows=>rows?.map(row=>id&&row.id!==id?row:{...row,daily_used:0})),
+    });
+};
+export const useRefreshInstagramToken = () => {
+    const queryClient=useQueryClient();
+    return useMutation({
+        mutationFn:async()=>(await api.post<{refreshed:boolean;error?:string|null;token_status:InstagramTokenStatus;connection_health:InstagramConnectionHealth}>('/instagram/token/refresh')).data,
+        onSuccess:data=>{
+            queryClient.setQueryData<InstagramInboxStatus>(['instagram-inbox-status'],current=>current?{...current,reply_configured:current.reply_configured||data.token_status.has_token,token_status:data.token_status,connection_health:data.connection_health}:current);
+            queryClient.invalidateQueries({queryKey:['instagram-inbox-status']});
+        },
     });
 };
 

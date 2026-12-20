@@ -97,10 +97,11 @@ async def run_startup_maintenance() -> None:
         except Exception:
             logger.warning("Pending link batch reports could not be sent", exc_info=True)
         try:
-            from .instagram_inbox import refresh_instagram_connection_health
+            from .instagram_inbox import ensure_instagram_token_fresh, refresh_instagram_connection_health
+            await ensure_instagram_token_fresh()
             await refresh_instagram_connection_health()
         except Exception:
-            logger.warning("Instagram connection health check failed", exc_info=True)
+            logger.warning("Instagram token refresh or connection health check failed", exc_info=True)
 
 
 async def persist_error_log(request_id: str, method: str, path: str, message: str, trace: str | None = None):
@@ -203,7 +204,9 @@ async def lifespan(app: FastAPI):
     if settings.local_dev_mode:
         logger.warning("Local development mode is active: external Telegram, Drive and monitor workers are disabled")
     else:
+        from .instagram_inbox import run_instagram_token_refresh_scheduler
         tasks.append(asyncio.create_task(start_external_workers(), name="external-startup"))
+        tasks.append(asyncio.create_task(run_instagram_token_refresh_scheduler(), name="instagram-token-refresh"))
 
     try:
         yield
