@@ -1420,7 +1420,7 @@ body {
     top: calc(50% - 5.5rem);
   }
 
-  .video-player:not([data-inline="true"]) [data-track-counter] {
+  .video-player:not([data-inline="true"]):not(.komod-player[data-media-kind="audio"]) [data-track-counter] {
     display: none;
   }
 
@@ -1510,7 +1510,7 @@ body {
     left: 50%;
   }
 
-  .video-player:not([data-inline="true"]) [data-player-cover] {
+  .video-player:not([data-inline="true"]):not(.komod-player) [data-player-cover] {
     width: min(43dvh, 11rem) !important;
     margin-bottom: .35rem !important;
   }
@@ -1553,7 +1553,7 @@ body {
     bottom: 14.5rem;
   }
 
-  .video-player[data-media-kind="audio"]:not([data-inline="true"]) [data-player-cover] {
+  .video-player[data-media-kind="audio"]:not([data-inline="true"]):not(.komod-player) [data-player-cover] {
     width: min(36dvh, 18rem) !important;
     margin-bottom: 1rem !important;
   }

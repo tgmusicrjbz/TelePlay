@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ListMusic, Plus } from 'lucide-react';
+import { ListMusic, ListPlus, Plus, X } from 'lucide-react';
 import { useAddPlaylistItems, useCreatePlaylist, usePlaylists } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import ModalShell from './ModalShell';
+import PlaylistCollage from './PlaylistCollage';
 
 export default function AddToPlaylistDialog() {
     const { playlistFiles: files, setPlaylistFile } = useAppStore();
@@ -49,34 +50,33 @@ export function AddToPlaylistContent({ files, onClose }: { files: { id: number }
         })();
     };
 
-    return <div className="flex min-h-0 flex-col p-3">
-        <div className="shrink-0 border-b border-white/[.07] pb-3">
+    return <div className="flex min-h-0 flex-col gap-3 p-3.5">
+        <div className="shrink-0">
             {creating ? (
-                <form className="flex gap-2" onSubmit={event => {event.preventDefault(); createAndAdd();}}>
+                <form className="flex items-center gap-1.5 rounded-xl border border-primary-500/20 bg-primary-500/[.06] p-1.5" onSubmit={event => {event.preventDefault(); createAndAdd();}}>
                     <input autoFocus value={name} onChange={event => setName(event.target.value)}
                         className="input min-w-0 flex-1 text-sm" aria-label="نام پلی‌لیست تازه" placeholder="نام پلی‌لیست تازه" />
                     <button type="submit" disabled={!name.trim() || create.isPending || add.isPending}
-                        className="btn-primary shrink-0 px-4 text-xs disabled:opacity-40">ساخت</button>
+                        className="btn-primary shrink-0 rounded-lg px-3 text-xs disabled:opacity-40">ساخت و افزودن</button>
+                    <button type="button" className="btn-icon shrink-0" aria-label="لغو ساخت پلی‌لیست" onClick={() => setCreating(false)}><X className="h-4 w-4" /></button>
                 </form>
             ) : (
                 <button type="button" onClick={() => setCreating(true)}
-                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-primary-400/35 bg-primary-500/[.08] text-sm font-semibold text-primary-200 hover:bg-primary-500/[.14]">
+                    className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary-500/[.13] px-3 text-right text-sm font-semibold text-primary-200 transition-colors hover:bg-primary-500/[.22]">
                     <Plus className="h-4 w-4" />ساخت پلی‌لیست تازه
                 </button>
             )}
         </div>
-        <div className="komod-playlist-options mt-3 min-h-0 max-h-80 space-y-1 overflow-y-auto">
+        <div className="komod-playlist-options min-h-0 max-h-80 space-y-1 overflow-y-auto">
             {playlists.map(item => (
                 <button key={item.id} type="button" disabled={add.isPending} onClick={() => addTo(item.id)}
-                    className="flex w-full items-center gap-3 rounded-xl p-3 text-right hover:bg-white/[.05]">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15">
-                        <ListMusic className="h-5 w-5 text-primary-300" />
-                    </span>
+                    className="group flex w-full items-center gap-2.5 rounded-xl border border-transparent bg-white/[.035] p-1.5 text-right transition-colors hover:border-primary-500/25 hover:bg-primary-500/[.09]">
+                    <PlaylistCollage urls={item.cover_urls} customUrl={item.cover_file_id || !item.cover_urls?.length ? item.cover_url : null} compact />
                     <span className="min-w-0 flex-1">
                         <strong className="block truncate text-sm">{item.name}</strong>
                         <small className="text-dark-500">{item.item_count.toLocaleString('fa-IR')} مورد</small>
                     </span>
-                    <Plus className="h-4 w-4" />
+                    <span className="ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.055] text-primary-200 group-hover:bg-primary-500/20"><ListPlus className="h-4 w-4" /></span>
                 </button>
             ))}
             {!playlists.length && (

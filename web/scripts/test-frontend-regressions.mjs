@@ -91,10 +91,11 @@ try {
     const trackInfoStart = mediaPlayerSource.indexOf('<div data-player-track-info>', coverStart);
     assert.ok(coverStart >= 0 && trackInfoStart > coverStart, 'the audio cover must precede its track information');
     assert.match(
-        mediaPlayerSource.slice(coverStart, trackInfoStart),
-        /data-player-cover-art[\s\S]*<span data-player-loading-audio role="status"/,
-        'the audio loading animation must follow the cover art inside its layout group',
+        mediaPlayerSource,
+        /const eq = <span className={`eq-bars [\s\S]*?role={loadingAudio \? 'status' : undefined}/,
+        'the track indicator must animate in place and announce when audio is loading',
     );
+    assert.match(mediaPlayerSource.slice(trackInfoStart), /className="audio-meta">{eq}<h2/, 'the audio indicator belongs above the track title');
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
     assert.equal(mediaPlayerSource.includes("className=\"counter-pill\" data-track-counter"), true, 'track counter must appear for every playback queue');
     assert.equal(mediaPlayerSource.includes("showMoreMenu && !target.closest('[data-player-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
