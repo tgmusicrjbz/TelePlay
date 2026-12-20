@@ -139,7 +139,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
     const reveal=()=>{if(locked)return;setControls(true);scheduleHide()};
     const seek=(delta:number)=>{const media=mediaRef.current;if(!media)return;media.currentTime=Math.max(0,Math.min(safeDuration||Infinity,media.currentTime+delta));reveal()};
     const toggle=()=>{const media=mediaRef.current;if(!media)return;media.paused?void media.play():media.pause();reveal()};
-    const setPlaybackSpeed=(value:number)=>{setSpeed(value);setSpeedOpen(false);if(mediaRef.current){mediaRef.current.defaultPlaybackRate=value;mediaRef.current.playbackRate=value}};
+    const setPlaybackSpeed=(value:number, close=true)=>{setSpeed(value);if(close)setSpeedOpen(false);if(mediaRef.current){mediaRef.current.defaultPlaybackRate=value;mediaRef.current.playbackRate=value}};
     const toggleMute=()=>{const media=mediaRef.current;if(!media)return;media.muted=!media.muted;setMuted(media.muted)};
     const changeVolume=(value:number)=>{const media=mediaRef.current;if(!media)return;media.volume=value;media.muted=value===0;setVolume(value);setMuted(value===0)};
     const toggleFullscreen=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await frameRef.current?.requestFullscreen()}catch{/* browser keeps inline mode */}};
@@ -147,6 +147,22 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
     useEffect(()=>{const sync=()=>setIsFullscreen(document.fullscreenElement===frameRef.current);document.addEventListener('fullscreenchange',sync);return()=>document.removeEventListener('fullscreenchange',sync)},[]);
     useEffect(()=>{const media=mediaRef.current;if(!media)return;media.defaultPlaybackRate=speed;media.playbackRate=speed},[speed,streamUrl]);
     useEffect(()=>{if(hideTimer.current)window.clearTimeout(hideTimer.current);if(controls&&video&&!locked&&!speedOpen&&!volumeOpen)hideTimer.current=window.setTimeout(()=>setControls(false),2200);return()=>{if(hideTimer.current)window.clearTimeout(hideTimer.current)}},[controls,locked,speedOpen,volumeOpen,video]);
+    useEffect(() => {
+        if (!speedOpen) return;
+        const dismiss = (event: MouseEvent) => {
+            const target = event.target;
+            if (!(target instanceof Element)) return;
+            const frame = frameRef.current;
+            if (frame?.contains(target)) {
+                if (target.closest('[data-speed-menu], [data-public-speed-trigger]')) return;
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            setSpeedOpen(false);
+        };
+        document.addEventListener('click', dismiss, true);
+        return () => document.removeEventListener('click', dismiss, true);
+    }, [speedOpen]);
     const mediaProps={src:streamUrl,preload:'metadata' as const,loop,onTimeUpdate:(event:React.SyntheticEvent<HTMLMediaElement>)=>setCurrent(event.currentTarget.currentTime),onLoadedMetadata:(event:React.SyntheticEvent<HTMLMediaElement>)=>{setDuration(Number.isFinite(event.currentTarget.duration)?event.currentTarget.duration:0);event.currentTarget.defaultPlaybackRate=speed;event.currentTarget.playbackRate=speed},onRateChange:(event:React.SyntheticEvent<HTMLMediaElement>)=>setSpeed(event.currentTarget.playbackRate),onPlay:()=>{setPlaying(true);setControls(true)},onPause:()=>{setPlaying(false);setControls(true)},onEnded:()=>setPlaying(false)};
     return <div ref={frameRef} onPointerMove={reveal} onPointerUp={()=>{if(!controls)reveal()}} onDoubleClick={()=>void toggleFullscreen()} className={`video-player relative mx-auto w-full overflow-hidden bg-black shadow-2xl ${isFullscreen?'h-[100dvh] rounded-none border-0':'h-[min(68dvh,34rem)] min-h-[24rem] rounded-[1.6rem] border border-white/10 sm:aspect-video sm:h-auto sm:min-h-0'}`} data-embedded="true" data-media-kind={video?'video':'audio'} data-public-player="true">
         <div className="absolute inset-0 flex items-center justify-center bg-black">
@@ -158,7 +174,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
             <h2 dir="auto" title={info.file_name} className="absolute left-4 right-4 top-3 z-30 truncate text-center text-xs font-semibold text-white/90 sm:text-sm">{displayFileName}</h2>
             <div data-player-tools onPointerUp={event=>event.stopPropagation()} className="absolute left-1/2 top-11 z-50 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-2xl border border-white/10 bg-black/55 p-1 shadow-2xl backdrop-blur-xl sm:top-14 sm:gap-1">
                 <button onClick={()=>{setLoop(value=>!value);setSpeedOpen(false);setVolumeOpen(false)}} className={`rounded-xl p-2 ${loop?'bg-primary-500/25 text-primary-200':'text-white/80 hover:bg-white/10'}`} title="تکرار"><Repeat2 className="h-4 w-4 sm:h-5 sm:w-5"/></button>
-                <button onClick={()=>{setSpeedOpen(value=>!value);setVolumeOpen(false)}} className={`flex items-center gap-1 rounded-xl p-2 text-white/80 hover:bg-white/10 ${speed!==1?'bg-primary-500/20 text-primary-200':''}`} title="سرعت پخش" aria-expanded={speedOpen}><Gauge className="h-4 w-4 sm:h-5 sm:w-5"/><span className="text-[10px]">{speed}×</span></button>
+                <button data-public-speed-trigger onClick={()=>{setSpeedOpen(value=>!value);setVolumeOpen(false)}} className={`flex items-center gap-1 rounded-xl p-2 text-white/80 hover:bg-white/10 ${speed!==1?'bg-primary-500/20 text-primary-200':''}`} title="سرعت پخش" aria-expanded={speedOpen}><Gauge className="h-4 w-4 sm:h-5 sm:w-5"/><span className="text-[10px]">{speed}×</span></button>
                 <div className="relative"><button onClick={()=>{setVolumeOpen(value=>!value);setSpeedOpen(false)}} className="rounded-xl p-2 text-white/80 hover:bg-white/10" title="تنظیم صدا" aria-expanded={volumeOpen}>{muted?<VolumeX className="h-4 w-4 sm:h-5 sm:w-5"/>:<Volume2 className="h-4 w-4 sm:h-5 sm:w-5"/>}</button>{volumeOpen&&<div className="absolute left-1/2 top-[calc(100%+.5rem)] z-[90] flex w-44 -translate-x-1/2 items-center gap-2 rounded-2xl border border-white/15 bg-black/95 p-3 shadow-2xl backdrop-blur-2xl"><button onClick={toggleMute} className="rounded-lg p-1.5 text-white/80 hover:bg-white/10">{muted?<VolumeX className="h-4 w-4"/>:<Volume2 className="h-4 w-4"/>}</button><input aria-label="شدت صدا" type="range" min="0" max="1" step="0.05" value={muted?0:volume} onChange={event=>changeVolume(Number(event.target.value))} className="min-w-0 flex-1 accent-primary-500"/></div>}</div>
                 {video&&<button onClick={()=>{setAudioOnly(value=>!value);setSpeedOpen(false);setVolumeOpen(false)}} className={`rounded-xl p-2 ${audioOnly?'bg-primary-500/25 text-primary-200':'text-white/80 hover:bg-white/10'}`} title={audioOnly?'بازگشت به ویدیو':'فقط صدا'}><Headphones className="h-4 w-4 sm:h-5 sm:w-5"/></button>}
                 {video&&<button onClick={()=>void toggleOrientation()} className={`rounded-xl p-2 ${orientation!=='auto'?'bg-primary-500/25 text-primary-200':'text-white/80 hover:bg-white/10'}`} title={orientation==='auto'?'چرخش خودکار؛ بعدی افقی':orientation==='landscape'?'قفل افقی؛ بعدی عمودی':'قفل عمودی؛ بعدی خودکار'}>{orientation==='landscape'?<RectangleHorizontal className="h-4 w-4 sm:h-5 sm:w-5"/>:orientation==='portrait'?<Smartphone className="h-4 w-4 sm:h-5 sm:w-5"/>:<MonitorSmartphone className="h-4 w-4 sm:h-5 sm:w-5"/>}</button>}
@@ -168,7 +184,10 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
             {speedOpen && (
                 <div data-speed-menu role="menu" aria-label="سرعت پخش" dir="ltr" onPointerUp={event=>event.stopPropagation()}
                     className="absolute inset-x-0 bottom-0 z-[80] grid grid-cols-3 gap-1 rounded-t-xl border border-white/10 bg-dark-950 p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] font-player sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-28 sm:w-56 sm:-translate-x-1/2 sm:rounded-xl">
-                    {[.5, .75, 1, 1.25, 1.5, 2].map(value => (
+                    <input type="range" min={0.5} max={2} step={0.05} value={speed} aria-label="تنظیم سرعت پخش"
+                        onChange={event => setPlaybackSpeed(Number(event.target.value), false)}
+                        className="col-span-3 mx-auto w-[calc(100%-1rem)] accent-primary-500" />
+                    {[.5, 1, 2].map(value => (
                         <button key={value} type="button" role="menuitemradio" aria-checked={speed === value}
                             onClick={() => setPlaybackSpeed(value)}
                             className={`h-9 min-w-0 rounded-lg text-xs ${speed === value ? 'bg-primary-500/25 font-bold text-primary-200' : 'bg-white/5 text-white/80 hover:bg-white/10'}`}>

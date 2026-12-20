@@ -444,12 +444,50 @@ function LoginPage() {
                 </p>
 
                 <div className="mb-5 grid grid-cols-2 rounded-xl border border-white/[.07] bg-dark-950/50 p-1">
-                    <button onClick={()=>{setLoginMode('password');setError(null);setNotice(null);}} className={`min-h-10 rounded-lg text-sm transition ${loginMode==='password'?'bg-primary-500 text-white':'text-dark-400'}`}>نام کاربری</button>
-                    <button disabled={localRuntime} title={localRuntime?'برای جلوگیری از اجرای هم‌زمان ربات، ورود تلگرام در نسخهٔ محلی غیرفعال است.':'ورود با تلگرام'} onClick={()=>{setLoginMode('telegram');setError(null);setNotice(null);setTelegramNeedsOtp(false);setTelegramOtp('');}} className={`min-h-10 rounded-lg text-sm transition disabled:cursor-not-allowed disabled:opacity-45 ${loginMode==='telegram'?'bg-primary-500 text-white':'text-dark-400'}`}>ورود با تلگرام</button>
+                    <button type="button" aria-pressed={loginMode === 'password'} onClick={()=>{setLoginMode('password');setError(null);setNotice(null);}} className="login-mode-button min-h-10 rounded-lg text-sm">نام کاربری</button>
+                    <button type="button" aria-pressed={loginMode === 'telegram'} disabled={localRuntime} title={localRuntime?'برای جلوگیری از اجرای هم‌زمان ربات، ورود تلگرام در نسخهٔ محلی غیرفعال است.':'ورود با تلگرام'} onClick={()=>{setLoginMode('telegram');setError(null);setNotice(null);setTelegramNeedsOtp(false);setTelegramOtp('');}} className="login-mode-button min-h-10 rounded-lg text-sm disabled:cursor-not-allowed disabled:opacity-45">ورود با تلگرام</button>
                 </div>
 
                 <div className="space-y-6">
-                    {loginMode === 'password' && <div className="glass-card p-6 text-right"><div className="mb-4 grid grid-cols-2 rounded-xl bg-dark-950/55 p-1"><button type="button" onClick={()=>{setAccountMode('login');setError(null)}} className={`min-h-9 rounded-lg text-xs ${accountMode==='login'?'bg-primary-500 text-white':'text-dark-400'}`}>ورود</button><button type="button" onClick={()=>{setAccountMode('register');setNeedsOtp(false);setError(null);setNotice(null)}} className={`min-h-9 rounded-lg text-xs ${accountMode==='register'?'bg-primary-500 text-white':'text-dark-400'}`}>ساخت حساب</button></div>{localRuntime&&accountMode==='login'&&<p className="mb-4 rounded-xl bg-primary-500/10 px-3 py-2 text-center text-xs leading-6 text-primary-100">نسخهٔ محلی به دیتابیس اصلی وصل است. برای جلوگیری از اجرای هم‌زمان ربات، با نام کاربری و رمز وارد شو.</p>}{accountMode==='register'&&<p className="mb-4 rounded-xl border border-primary-400/15 bg-primary-500/[.07] px-3 py-2 text-center text-xs leading-6 text-primary-100">این حساب بدون تلگرام ساخته می‌شود و پس از تأیید مدیر قابل استفاده است.</p>}{notice&&<p className="mb-4 rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-center text-xs leading-6 text-emerald-200">{notice}</p>}<form onSubmit={accountMode==='login'?handlePasswordLogin:handleRegister} className="space-y-3">{accountMode==='register'&&<input dir="rtl" autoComplete="name" value={registerName} onChange={event=>setRegisterName(event.target.value)} className="input w-full text-right" placeholder="نام نمایشی"/>}<input dir="rtl" autoComplete="username" value={loginUsername} onChange={event=>setLoginUsername(event.target.value)} className="input w-full text-right" placeholder="نام کاربری"/><input dir="rtl" type="password" autoComplete={accountMode==='login'?'current-password':'new-password'} value={loginPassword} onChange={event=>setLoginPassword(event.target.value)} className="input w-full text-right" placeholder="رمز عبور"/>{accountMode==='register'&&<><input dir="rtl" type="password" autoComplete="new-password" value={registerPasswordAgain} onChange={event=>setRegisterPasswordAgain(event.target.value)} className="input w-full text-right" placeholder="تکرار رمز عبور"/><p className={`text-[11px] leading-5 ${loginPassword&&!passwordStrong?'text-amber-300':'text-dark-500'}`}>حداقل ۸ نویسه شامل حرف بزرگ و کوچک انگلیسی، عدد و نماد</p></>}{accountMode==='login'&&needsOtp&&<input dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={loginOtp} onChange={event=>setLoginOtp(event.target.value.replace(/\D/g,'').slice(0,6))} className="input w-full text-center font-mono tracking-[.35em]" placeholder="کد ۶ رقمی"/>}<button disabled={accountMode==='login'?(passwordLogin.isPending||loginUsername.trim().length<4||!loginPassword||(needsOtp&&loginOtp.length!==6)):(registerAccount.isPending||registerName.trim().length<2||loginUsername.trim().length<4||!passwordStrong||loginPassword!==registerPasswordAgain)} className="btn-primary min-h-11 w-full disabled:opacity-50">{accountMode==='login'?(passwordLogin.isPending?'در حال ورود…':'ورود'):(registerAccount.isPending?'در حال ثبت درخواست…':'ارسال درخواست ساخت حساب')}</button>{error&&<p className="text-center text-sm text-red-300">{error}</p>}</form>{accountMode==='login'&&!localRuntime&&<button onClick={()=>{sessionStorage.setItem('komod-password-recovery','1');setLoginMode('telegram');setError(null);}} className="mt-4 w-full text-center text-xs text-primary-300">رمزم را فراموش کرده‌ام</button>}</div>}
+                    {loginMode === 'password' && <div className="glass-card p-4 text-right sm:p-6">
+                        <div className="mb-4 grid grid-cols-2 rounded-xl bg-dark-950/55 p-1">
+                            <button type="button" aria-pressed={accountMode === 'login'} onClick={() => { setAccountMode('login'); setError(null); }} className="login-mode-button min-h-9 rounded-lg text-xs">ورود</button>
+                            <button type="button" aria-pressed={accountMode === 'register'} onClick={() => { setAccountMode('register'); setNeedsOtp(false); setError(null); setNotice(null); }} className="login-mode-button min-h-9 rounded-lg text-xs">ساخت حساب</button>
+                        </div>
+                        {localRuntime && accountMode === 'login' && <p className="mb-4 rounded-xl bg-primary-500/10 px-3 py-2 text-center text-xs leading-6 text-primary-100">نسخهٔ محلی به دیتابیس اصلی وصل است. برای جلوگیری از اجرای هم‌زمان ربات، با نام کاربری و رمز وارد شو.</p>}
+                        {accountMode === 'register' && <p className="mb-4 rounded-xl border border-primary-400/15 bg-primary-500/[.07] px-3 py-2 text-center text-xs leading-6 text-primary-100">این حساب بدون تلگرام ساخته می‌شود و پس از تأیید مدیر قابل استفاده است.</p>}
+                        {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-center text-xs leading-6 text-emerald-200">{notice}</p>}
+                        <form onSubmit={accountMode === 'login' ? handlePasswordLogin : handleRegister} className="space-y-3">
+                            {accountMode === 'register' && <label className="block space-y-1.5 text-sm font-medium">
+                                <span className="block">نام نمایشی</span>
+                                <input name="display-name" autoComplete="name" value={registerName} onChange={event => setRegisterName(event.target.value)} className="input w-full" />
+                            </label>}
+                            <label className="block space-y-1.5 text-sm font-medium">
+                                <span className="block">نام کاربری</span>
+                                <input name="username" autoComplete="username" spellCheck={false} autoCapitalize="none" value={loginUsername} onChange={event => setLoginUsername(event.target.value)} className="input w-full" />
+                            </label>
+                            <label className="block space-y-1.5 text-sm font-medium">
+                                <span className="block">رمز عبور</span>
+                                <input name="password" type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} aria-describedby={accountMode === 'register' ? 'register-password-rules' : undefined} value={loginPassword} onChange={event => setLoginPassword(event.target.value)} className="input w-full" />
+                            </label>
+                            {accountMode === 'register' && <>
+                                <p id="register-password-rules" className={`text-xs leading-5 ${loginPassword && !passwordStrong ? 'text-amber-300' : 'text-dark-300'}`}>حداقل ۸ نویسه شامل حرف بزرگ و کوچک انگلیسی، عدد و نماد</p>
+                                <label className="block space-y-1.5 text-sm font-medium">
+                                    <span className="block">تکرار رمز عبور</span>
+                                    <input name="password-confirmation" type="password" autoComplete="new-password" value={registerPasswordAgain} onChange={event => setRegisterPasswordAgain(event.target.value)} className="input w-full" />
+                                </label>
+                            </>}
+                            {accountMode === 'login' && needsOtp && <label className="block space-y-1.5 text-sm font-medium">
+                                <span className="block">کد ۶ رقمی برنامهٔ تأیید</span>
+                                <input name="otp" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={loginOtp} onChange={event => setLoginOtp(event.target.value.replace(/\D/g,'').slice(0,6))} className="input w-full text-center font-mono tracking-[.35em]" />
+                            </label>}
+                            <button type="submit" disabled={accountMode === 'login' ? (passwordLogin.isPending || loginUsername.trim().length < 4 || !loginPassword || (needsOtp && loginOtp.length !== 6)) : (registerAccount.isPending || registerName.trim().length < 2 || loginUsername.trim().length < 4 || !passwordStrong || loginPassword !== registerPasswordAgain)} className="accessible-accent-button min-h-11 w-full rounded-xl px-4 py-2 font-semibold disabled:opacity-50">
+                                {accountMode === 'login' ? (passwordLogin.isPending ? 'در حال ورود…' : 'ورود') : (registerAccount.isPending ? 'در حال ثبت درخواست…' : 'ارسال درخواست ساخت حساب')}
+                            </button>
+                            {error && <p role="alert" className="text-center text-sm text-red-300">{error}</p>}
+                        </form>
+                        {accountMode === 'login' && !localRuntime && <button onClick={() => { sessionStorage.setItem('komod-password-recovery', '1'); setLoginMode('telegram'); setError(null); }} className="mt-4 w-full text-center text-xs text-primary-300">رمزم را فراموش کرده‌ام</button>}
+                    </div>}
                     <div className={`${loginMode === 'telegram' ? 'block' : 'hidden'} glass-card p-5 text-right sm:p-6`}>
                         <h3 className="mb-2 flex items-center gap-2 font-semibold text-white">
                             <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -478,7 +516,7 @@ function LoginPage() {
                             <form onSubmit={handleTelegramCodeLogin} className="space-y-2">
                                 <p className="text-xs leading-6 text-dark-400">یا در ربات فقط <span dir="ltr" className="font-mono text-dark-200">/login</span> را بزن و کدی که می‌دهد اینجا وارد کن:</p>
                                 <div className="flex gap-2">
-                                    <input dir="ltr" inputMode="text" autoComplete="one-time-code" maxLength={6} value={telegramCodeInput} onChange={event=>setTelegramCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6))} className="input min-w-0 flex-1 text-center font-mono tracking-[.28em]" placeholder="ABC123"/>
+                                    <input name="telegram-code" aria-label="کد ورود از ربات تلگرام" dir="ltr" inputMode="text" autoComplete="one-time-code" maxLength={6} value={telegramCodeInput} onChange={event=>setTelegramCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6))} className="input login-code-input min-w-0 flex-1 text-center font-mono tracking-[.28em]" placeholder="ABC123"/>
                                     <button type="submit" disabled={telegramCodeInput.length!==6} className="btn-secondary shrink-0 px-4 disabled:opacity-40">ورود</button>
                                 </div>
                             </form>
@@ -486,7 +524,10 @@ function LoginPage() {
                         </div>}
                         {isGenerating&&<div className="mt-3 flex items-center justify-center gap-2 text-xs text-dark-400"><div className="h-4 w-4 animate-spin rounded-full border border-white/15 border-t-primary-400"/>در حال آماده‌سازی ورود امن…</div>}
                         {isPolling&&<div className="mt-3 flex items-center justify-center gap-2 text-xs text-dark-400"><div className="h-2 w-2 animate-pulse rounded-full bg-primary-500"/>منتظر تأیید در تلگرام…</div>}
-                        {telegramNeedsOtp&&<div className="mt-4 rounded-2xl border border-primary-400/15 bg-primary-500/[.06] p-3"><p className="mb-3 text-center text-xs leading-6 text-primary-100">تلگرام تأیید شد. حالا کد برنامهٔ تأیید را وارد کن.</p><input dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={telegramOtp} onChange={event=>setTelegramOtp(event.target.value.replace(/\D/g,'').slice(0,6))} className="input w-full text-center font-mono tracking-[.35em]" placeholder="کد ۶ رقمی"/></div>}
+                        {telegramNeedsOtp && <label className="mt-4 block space-y-3 rounded-2xl border border-primary-400/15 bg-primary-500/[.06] p-3">
+                            <span className="block text-center text-xs leading-6 text-primary-100">کد ۶ رقمی برنامهٔ تأیید</span>
+                            <input name="telegram-otp" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={telegramOtp} onChange={event => setTelegramOtp(event.target.value.replace(/\D/g,'').slice(0,6))} className="input w-full text-center font-mono tracking-[.35em]" />
+                        </label>}
                         {error&&<p className="mt-3 rounded-xl bg-red-500/10 px-3 py-2 text-center text-xs leading-6 text-red-300">{error}</p>}
                         <form onSubmit={handleManualLogin} className="mt-2 text-center"><button type="submit" disabled={code.length<6||isVerifying||(telegramNeedsOtp&&telegramOtp.length!==6)} className={telegramNeedsOtp?'btn-primary min-h-11 w-full disabled:opacity-40':'px-3 py-2 text-[11px] text-dark-500 transition hover:text-primary-200 disabled:opacity-40'}>{isVerifying?'در حال بررسی…':telegramNeedsOtp?'تأیید و ورود':'بررسی دوباره ورود'}</button></form>
                         </div>

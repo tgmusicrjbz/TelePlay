@@ -504,6 +504,25 @@ body {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 8px 22px rgb(var(--primary-700) / .16);
 }
 
+.login-mode-button {
+  color: rgb(var(--dark-300));
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.login-mode-button[aria-pressed="true"],
+.accessible-accent-button {
+  color: #fff;
+  background-color: rgb(var(--light-fill-600, 126 36 208));
+}
+
+.accessible-accent-button:enabled:hover {
+  background-color: rgb(var(--light-fill-700, 107 33 168));
+}
+
+.login-code-input::placeholder {
+  color: rgb(var(--dark-300));
+}
+
 .btn-secondary {
   @apply text-white font-medium px-4 py-2 rounded-xl border transition-all duration-200 active:scale-[0.985];
   min-height: 2.5rem;

@@ -1760,7 +1760,7 @@ export default function FileBrowser() {
                         {activeSection === 'files' && !readOnlyWorkspace && (
                             <>
                                 <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={handleWebUpload} />
-                                <button type="button" onClick={() => setShowAddMenu(true)} className="btn-primary flex h-10 items-center gap-2 px-3 py-0 text-sm shadow-lg shadow-primary-500/20"><Plus className="h-4 w-4"/><span className="hidden sm:inline">افزودن به کمد</span></button>
+                                <button type="button" onClick={event => { event.currentTarget.focus(); setShowAddMenu(true); }} aria-haspopup="dialog" aria-label="افزودن به کمد" className="btn-primary flex h-10 items-center gap-2 px-3 py-0 text-sm shadow-lg shadow-primary-500/20"><Plus aria-hidden="true" className="h-4 w-4"/><span>افزودن<span className="hidden sm:inline"> به کمد</span></span></button>
                             </>
                         )}
                     </div>
