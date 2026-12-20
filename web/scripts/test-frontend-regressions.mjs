@@ -98,7 +98,7 @@ try {
     assert.match(mediaPlayerSource.slice(trackInfoStart), /className="audio-meta">{eq}<h2/, 'the audio indicator belongs above the track title');
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
     assert.equal(mediaPlayerSource.includes("className=\"counter-pill\" data-track-counter"), true, 'track counter must appear for every playback queue');
-    assert.equal(mediaPlayerSource.includes("showMoreMenu && !target.closest('[data-player-more-menu]')"), true, 'video more menu must close when the player surface is tapped');
+    assert.match(mediaPlayerSource, /document\.addEventListener\('click', closeOutside, true\)/, 'player panels must dismiss on clicks outside their contents');
     const compactTrayWidths = mediaPlayerSource.match(/hasMinimizedReader \? 'w-\[([\d.]+)rem\]' : 'w-\[([\d.]+)rem\]'/);
     assert.ok(compactTrayWidths && Number(compactTrayWidths[1]) > Number(compactTrayWidths[2]), 'the compact tray must grow only when it contains both minimized items');
     assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMinimized'), true, 'minimized media must render directly as a badge');

@@ -1319,7 +1319,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setShowQueue(false);
         setShowMoreMenu(false);
         setShowVolumePopover(false);
-        setPlaylistTarget(file);
+        setPlaylistTarget(current => current ? null : file);
     };
     const playlistButton = <button type="button" className="icon-btn" data-player-panel-trigger="playlist" onClick={openPlaylistDrawer} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus /></button>;
     const queueButton = <button type="button" data-player-queue-toggle data-player-panel-trigger="queue" className={`icon-btn ${showQueue ? 'active' : ''}`}
@@ -1544,6 +1544,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 </div>
             )}
             {isMinimized && miniPlayerMode === 'bar' && <div dir="ltr" className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>}
+
+            {openPanel && !isMinimized && <div className="komod-panel-shade" aria-hidden="true" />}
 
             {!error && !isMinimized && (
                 <div data-player-surface className={`komod-player-surface ${isVideo && !showControls && !controlsLocked && !audioOnly && !videoHidden && !showQueue && !playlistTarget && !showMoreMenu && !showSpeedMenu && !showSleepMenu && !showVolumePopover ? 'komod-overlays-hidden' : ''}`} dir="rtl">
