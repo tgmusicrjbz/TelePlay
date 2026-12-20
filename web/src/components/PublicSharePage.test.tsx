@@ -43,7 +43,7 @@ describe('PublicMediaPlayer', () => {
         const menu=screen.getByRole('menu',{name:'سرعت پخش'});
         expect(menu).toHaveAttribute('data-speed-menu');
         expect(menu.closest('[data-player-tools]')).toBeNull();
-        fireEvent.click(screen.getByRole('menuitem',{name:'2×'}));
+        fireEvent.click(screen.getByRole('menuitemradio',{name:'2×'}));
         expect((container.querySelector('video') as HTMLVideoElement).playbackRate).toBe(2);
         expect(screen.getByTitle('سرعت پخش')).toHaveTextContent('2×');
     });

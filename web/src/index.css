@@ -1420,7 +1420,7 @@ body {
     top: calc(50% - 5.5rem);
   }
 
-  .video-player:not([data-inline="true"]):not(.komod-player[data-media-kind="audio"]) [data-track-counter] {
+  .video-player:not([data-inline="true"]):not(.komod-player) [data-track-counter] {
     display: none;
   }
 
