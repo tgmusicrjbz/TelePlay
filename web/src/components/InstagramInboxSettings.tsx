@@ -10,7 +10,10 @@ function userLabel(user:AdminUser){
 }
 
 function LimitField({label,value,onChange}:{label:string;value:number;onChange:(value:number)=>void}){
-    return <label className="rounded-xl bg-white/[.035] px-3 py-2 text-[10px] text-dark-400">{label}<input dir="ltr" type="number" min="0" max="100000" value={value} onChange={event=>onChange(Math.max(0,Number(event.target.value)||0))} className="mt-1 w-full bg-transparent text-center text-sm font-bold text-white outline-none"/></label>;
+    return <label className="block min-w-0 text-xs font-medium text-dark-300">
+        {label}
+        <input dir="ltr" type="number" min="0" max="100000" value={value} onChange={event=>onChange(Math.max(0,Number(event.target.value)||0))} className="input mt-1.5 h-10 w-full text-center text-sm font-semibold"/>
+    </label>;
 }
 
 function UsageCard({label,used,limit}:{label:string;used:number;limit:number}){
@@ -61,7 +64,7 @@ function SenderCard({sender,users}:{sender:InstagramInboxSender;users:AdminUser[
 }
 
 export default function InstagramInboxSettings(){
-    const {data:status,isLoading:statusLoading,refetch:refetchStatus}=useInstagramInboxStatus(true);
+    const {data:status,isLoading:statusLoading,isError:statusError,refetch:refetchStatus}=useInstagramInboxStatus(true);
     const {data:senders=[],isLoading,isError,refetch}=useInstagramInboxSenders(true);
     const {data:users=[]}=useAdminUsers(true);
     const updateDefaults=useUpdateInstagramDefaults();
@@ -73,17 +76,52 @@ export default function InstagramInboxSettings(){
     const [monthlyDefault,setMonthlyDefault]=useState(50);
     useEffect(()=>{if(status){setHourlyDefault(status.default_hourly_limit);setDailyDefault(status.default_daily_limit);setMonthlyDefault(status.default_monthly_limit)}},[status]);
     const sorted=useMemo(()=>[...senders].sort((a,b)=>Number(a.approved)-Number(b.approved)||Number(b.last_message_at?new Date(b.last_message_at):0)-Number(a.last_message_at?new Date(a.last_message_at):0)),[senders]);
-    const copyCallback=async()=>{if(!status?.callback_url)return;await navigator.clipboard.writeText(status.callback_url);addToast('آدرس Webhook کپی شد.','success')};
+    const copyCallback=async()=>{
+        if(!status?.callback_url)return;
+        try {
+            await navigator.clipboard.writeText(status.callback_url);
+            addToast('آدرس وب‌هوک کپی شد.','success');
+        } catch {
+            addToast('کپی آدرس وب‌هوک انجام نشد.','error');
+        }
+    };
     const saveDefaults=async()=>{try{await updateDefaults.mutateAsync({hourly_limit:hourlyDefault,daily_limit:dailyDefault,monthly_limit:monthlyDefault});addToast('سهمیه پیش‌فرض ذخیره شد.','success')}catch(error:any){addToast(error?.response?.data?.detail||'ذخیره سهمیه پیش‌فرض انجام نشد.','error')}};
     const resetAll=async()=>{try{await resetDaily.mutateAsync(undefined);addToast('مصرف امروز همه حساب‌ها صفر شد.','success')}catch(error:any){addToast(error?.response?.data?.detail||'ریست سهمیه‌ها انجام نشد.','error')}};
     const handleRefreshToken=async()=>{try{const result=await refreshToken.mutateAsync();if(result.refreshed)addToast('توکن اینستاگرام با موفقیت تمدید و ذخیره شد.','success');else addToast(result.error||'تمدید توکن انجام نشد.','error')}catch(error:any){addToast(error?.response?.data?.detail||'تمدید توکن انجام نشد.','error')}};
     const tokenStatus=status?.token_status;
+    const health=status?.connection_health;
+    const healthOk=Boolean(health?.token_ok&&health.account_matches&&health.messages_subscribed&&!health.error);
+    const connectionFailed=statusError||Boolean(
+        tokenStatus?.last_error ||
+        (tokenStatus?.expires_at&&Date.parse(tokenStatus.expires_at)<=Date.now()) ||
+        (health&&!healthOk) ||
+        (status?.configured&&!status.reply_configured)
+    );
+    let connectionLabel='هنوز بررسی نشده';
+    let connectionColor='text-dark-300';
+    if(statusLoading) connectionLabel='در حال بررسی…';
+    else if(connectionFailed) {
+        connectionLabel='قطع / نیازمند بررسی';
+        connectionColor='bg-red-500/10 text-red-300';
+    } else if(!status?.configured) {
+        connectionLabel='تنظیمات ناقص';
+        connectionColor='bg-amber-500/10 text-amber-300';
+    } else if(healthOk) {
+        connectionLabel='متصل';
+        connectionColor='bg-emerald-500/10 text-emerald-300';
+    }
     return <div className="space-y-4">
         <section className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-3.5">
-            <div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-fuchsia-500/10 text-fuchsia-300"><Instagram className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="text-sm font-bold">دریافت پست از دایرکت اینستاگرام</h2><div className="mt-1 flex flex-wrap gap-2 text-[10px]"><span className={status?.configured?'text-emerald-300':'text-amber-300'}>{statusLoading?'در حال بررسی…':status?.configured?'● متصل':'● تنظیمات ناقص'}</span><span className="text-dark-500">{(status?.total_senders||0).toLocaleString('fa-IR')} فرستنده</span>{Boolean(status?.pending_senders)&&<span className="text-amber-300">{status?.pending_senders.toLocaleString('fa-IR')} منتظر تأیید</span>}</div></div><button onClick={()=>void Promise.all([refetch(),refetchStatus()])} className="btn-icon h-9 w-9" title="تازه‌سازی"><RefreshCw className="h-4 w-4"/></button></div>
-            {status?.callback_url&&<button onClick={()=>void copyCallback()} className="mt-3 flex w-full items-center gap-2 rounded-xl bg-dark-950/35 px-3 py-2 text-[10px] text-dark-400"><Copy className="h-3.5 w-3.5 shrink-0 text-primary-300"/><span dir="ltr" className="min-w-0 flex-1 truncate text-left">{status.callback_url}</span></button>}
+            <div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-fuchsia-500/10 text-fuchsia-300"><Instagram className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="text-sm font-bold">دریافت پست از دایرکت اینستاگرام</h2><div className="mt-1 flex flex-wrap gap-2 text-[10px]"><span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${connectionColor}`}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current"/>{connectionLabel}</span><span className="text-dark-500">{(status?.total_senders||0).toLocaleString('fa-IR')} فرستنده</span>{Boolean(status?.pending_senders)&&<span className="text-amber-300">{status?.pending_senders.toLocaleString('fa-IR')} منتظر تأیید</span>}</div></div><button onClick={()=>void Promise.all([refetch(),refetchStatus()])} className="btn-icon h-9 w-9" title="تازه‌سازی"><RefreshCw className="h-4 w-4"/></button></div>
+            {status?.callback_url&&<div className="mt-3">
+                <label htmlFor="instagram-webhook-url" className="text-xs text-dark-300">آدرس وب‌هوک</label>
+                <div dir="ltr" className="mt-1.5 flex w-full items-center overflow-hidden rounded-xl border border-white/[.08] bg-dark-950/35 focus-within:border-primary-400/40">
+                    <input id="instagram-webhook-url" dir="ltr" value={status.callback_url} readOnly onFocus={event=>event.currentTarget.select()} className="h-11 min-w-0 flex-1 bg-transparent px-3 text-left text-xs text-dark-200 outline-none"/>
+                    <button type="button" dir="rtl" onClick={()=>void copyCallback()} aria-label="کپی آدرس وب‌هوک" className="flex h-11 shrink-0 items-center gap-1.5 border-l border-white/[.08] px-3 text-xs text-primary-200 hover:bg-white/[.06]"><Copy aria-hidden="true" className="h-4 w-4"/>کپی</button>
+                </div>
+            </div>}
             {status&&!status.reply_configured&&<p className="mt-2 rounded-lg bg-amber-500/[.07] px-2.5 py-2 text-[10px] text-amber-200">ارسال پاسخ دایرکت هنوز تنظیم نشده است.</p>}
-            {status?.connection_health&&<div className={`mt-2 rounded-xl border px-3 py-2.5 text-[10px] ${status.connection_health.token_ok&&status.connection_health.account_matches&&status.connection_health.messages_subscribed?'border-emerald-400/15 bg-emerald-500/[.06] text-emerald-200':'border-red-400/15 bg-red-500/[.07] text-red-200'}`}><div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{status.connection_health.token_ok?'✓ توکن معتبر':'✕ توکن نامعتبر'}</span><span>{status.connection_health.account_matches?'✓ حساب درست':'✕ شناسه حساب'}</span><span>{status.connection_health.messages_subscribed?'✓ دریافت پیام فعال':'✕ دریافت پیام غیرفعال'}</span></div>{status.connection_health.error&&<p className="mt-1.5 leading-5 text-current/80">{status.connection_health.error}</p>}</div>}
+            {status?.connection_health&&<div className={`mt-2 rounded-xl border px-3 py-2.5 text-[10px] ${healthOk?'border-emerald-400/15 bg-emerald-500/[.06] text-emerald-200':'border-red-400/15 bg-red-500/[.07] text-red-200'}`}><div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{status.connection_health.token_ok?'✓ توکن معتبر':'✕ توکن نامعتبر'}</span><span>{status.connection_health.account_matches?'✓ حساب درست':'✕ شناسه حساب'}</span><span>{status.connection_health.messages_subscribed?'✓ دریافت پیام فعال':'✕ دریافت پیام غیرفعال'}</span></div>{status.connection_health.error&&<p className="mt-1.5 leading-5 text-current/80">{status.connection_health.error}</p>}</div>}
             {tokenStatus&&<div className="mt-2.5 rounded-xl border border-white/[.07] bg-dark-950/35 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-dark-200"><KeyRound className="h-4 w-4 text-fuchsia-300"/><span>وضعیت توکن اینستاگرام</span></div>

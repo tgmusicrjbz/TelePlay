@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 
 interface Option<T extends string | number | null> { value: T; label: string; color?: string; icon?: ReactNode; }
 
-export default function CustomSelect<T extends string | number | null>({ value, options, onChange, label, className = '', placement = 'bottom' }: { value: T; options: Option<T>[]; onChange: (value: T) => void; label?: string; className?: string; placement?: 'top' | 'bottom' }) {
+export default function CustomSelect<T extends string | number | null>({ value, options, onChange, label, className = '', placement = 'bottom', searchable = false, disabled = false }: { value: T; options: Option<T>[]; onChange: (value: T) => void; label?: string; className?: string; placement?: 'top' | 'bottom'; searchable?: boolean; disabled?: boolean }) {
     const [open, setOpen] = useState(false);
     const listboxId = useId();
+    const [query, setQuery] = useState('');
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const visibleOptions = query.trim()
+        ? options.filter(option => option.label.toLocaleLowerCase('fa').includes(query.trim().toLocaleLowerCase('fa')))
+        : options;
     const [highlighted, setHighlighted] = useState(() => Math.max(0, options.findIndex(option => option.value === value)));
     const ref = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -48,8 +54,39 @@ export default function CustomSelect<T extends string | number | null>({ value, 
         window.addEventListener('scroll', update, true);
         return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', update, true); };
     }, [open, positionMenu]);
-    const openMenu = () => { setHighlighted(Math.max(0, options.findIndex(option => option.value === value))); setOpen(true); };
-    const choose = (index: number) => { const option = options[index]; if (!option) return; onChange(option.value); setOpen(false); };
+    useEffect(() => {
+        if (open && searchable) searchRef.current?.focus({ preventScroll: true });
+    }, [open, searchable]);
+    const openMenu = () => {
+        setQuery('');
+        setHighlighted(Math.max(0, options.findIndex(option => option.value === value)));
+        setOpen(true);
+    };
+    const focusTrigger = () => triggerRef.current?.focus({ preventScroll: true });
+    const choose = (index: number) => {
+        const option = visibleOptions[index];
+        if (!option || disabled) return;
+        onChange(option.value);
+        setOpen(false);
+        if (searchable) focusTrigger();
+    };
+    const step = (direction: number) => {
+        if (visibleOptions.length) setHighlighted(current => (current + direction + visibleOptions.length) % visibleOptions.length);
+    };
+    const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setOpen(false);
+            focusTrigger();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            step(event.key === 'ArrowDown' ? 1 : -1);
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            choose(highlighted);
+        }
+    };
     const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
         if (event.key === 'Escape') { setOpen(false); return; }
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -57,17 +94,24 @@ export default function CustomSelect<T extends string | number | null>({ value, 
             if (!options.length) return;
             if (!open) { openMenu(); return; }
             const direction = event.key === 'ArrowDown' ? 1 : -1;
-            setHighlighted(current => (current + direction + options.length) % options.length);
+            step(direction);
         }
         if ((event.key === 'Enter' || event.key === ' ') && open) { event.preventDefault(); choose(highlighted); }
     };
     return <div ref={ref} className={`relative ${className}`}>
         {label && <span className="mb-1.5 block text-xs text-dark-400">{label}</span>}
-        <button type="button" dir="rtl" aria-haspopup="listbox" aria-expanded={open} aria-controls={listboxId} aria-activedescendant={open&&options[highlighted]?`${listboxId}-${highlighted}`:undefined} onKeyDown={handleKeyDown} onClick={() => open ? setOpen(false) : openMenu()} className="select-trigger flex h-11 w-full items-center justify-between rounded-xl px-3 text-sm text-dark-100 outline-none transition-colors hover:border-white/15 focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/20">
+        <button ref={triggerRef} type="button" dir="rtl" disabled={disabled} aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={listboxId} aria-activedescendant={open&&!searchable&&visibleOptions[highlighted]?`${listboxId}-${highlighted}`:undefined} onKeyDown={handleKeyDown} onClick={() => open ? setOpen(false) : openMenu()} className="select-trigger flex h-11 w-full items-center justify-between rounded-xl px-3 text-sm text-dark-100 outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-50 hover:border-white/15 focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/20">
             <span className="flex min-w-0 items-center gap-2">{selected?.color&&<span className="h-4 w-4 shrink-0 rounded-full border border-white/20" style={{backgroundColor:selected.color}}/>}{selected?.icon}<bdi dir="auto" className="truncate text-right">{selected?.label}</bdi></span><ChevronDown className={`h-4 w-4 shrink-0 text-dark-400 transition-transform ${open ? 'rotate-180' : ''}`}/>
         </button>
-        {open && createPortal(<div id={listboxId} ref={menuRef} dir="rtl" role="listbox" style={menuStyle} className="select-popover min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-1.5">
-            {options.map((option,index) => <button id={`${listboxId}-${index}`} type="button" role="option" aria-selected={option.value === value} key={String(option.value)} onPointerMove={()=>setHighlighted(index)} onClick={() => choose(index)} className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right text-sm transition-colors ${option.value === value ? 'bg-primary-500/15 text-primary-200' : highlighted===index?'bg-white/[.06] text-white':'text-dark-300'}`}><span className="flex min-w-0 flex-1 items-center gap-2">{option.color&&<span className="h-4 w-4 shrink-0 rounded-full border border-white/20" style={{backgroundColor:option.color}}/>}{option.icon}<bdi dir="auto" className="truncate text-right">{option.label}</bdi></span>{option.value === value && <Check className="h-4 w-4 shrink-0"/>}</button>)}
+        {open && !disabled && createPortal(<div ref={menuRef} dir="rtl" style={menuStyle} className="select-popover flex min-w-0 flex-col overflow-hidden rounded-2xl p-1.5">
+            {searchable&&<div className="relative mb-1.5 shrink-0">
+                <Search aria-hidden="true" className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-dark-400"/>
+                <input ref={searchRef} role="combobox" aria-label="جست‌وجوی کشو" aria-expanded="true" aria-controls={listboxId} aria-activedescendant={visibleOptions[highlighted]?`${listboxId}-${highlighted}`:undefined} autoComplete="off" value={query} onChange={event=>{setQuery(event.target.value);setHighlighted(0)}} onKeyDown={handleSearchKeyDown} placeholder="جست‌وجوی کشو" className="input h-9 w-full !pr-8 text-xs"/>
+            </div>}
+            <div id={listboxId} role="listbox" aria-label={label} className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain">
+            {visibleOptions.map((option,index) => <button id={`${listboxId}-${index}`} type="button" role="option" aria-selected={option.value === value} key={String(option.value)} onPointerMove={()=>setHighlighted(index)} onClick={() => choose(index)} className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right text-sm transition-colors ${option.value === value ? 'bg-primary-500/15 text-primary-200' : highlighted===index?'bg-white/[.06] text-white':'text-dark-300'}`}><span className="flex min-w-0 flex-1 items-center gap-2">{option.color&&<span className="h-4 w-4 shrink-0 rounded-full border border-white/20" style={{backgroundColor:option.color}}/>}{option.icon}<bdi dir="auto" className="truncate text-right">{option.label}</bdi></span>{option.value === value && <Check className="h-4 w-4 shrink-0"/>}</button>)}
+            </div>
+            {!visibleOptions.length&&<p className="px-2 py-2 text-xs text-dark-300">گزینه‌ای پیدا نشد.</p>}
         </div>, document.fullscreenElement || document.body)}
     </div>;
 }

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Ban, Check, ChevronDown, Link2, MessageCircleMore, Save, Trash2, UsersRound } from 'lucide-react';
+import { Activity, Ban, Check, ChevronDown, Link2, MessageCircleMore, RefreshCw, Save, Trash2, UsersRound } from 'lucide-react';
 import { AdminTelegramGroup, AdminTelegramGroupUpdate, useAdminTelegramGroups, useAdminTelegramOptions, useRemoveAdminTelegramGroup, useTTSSettings, useUpdateAdminTelegramGroup, useUpdateAdminTelegramOptions } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CustomSelect from './CustomSelect';
 
 type Filter='all'|'pending'|'approved';
 export default function AdminGroupsSettings(){
-    const {data:groups=[],isLoading,isError}=useAdminTelegramGroups();
+    const {data:groups=[],isLoading,isError,isFetching,refetch}=useAdminTelegramGroups();
     const update=useUpdateAdminTelegramGroup();
     const remove=useRemoveAdminTelegramGroup();
     const {data:ttsSettings}=useTTSSettings();
@@ -19,9 +19,15 @@ export default function AdminGroupsSettings(){
     const reject=async(group:AdminTelegramGroup)=>{try{await remove.mutateAsync(group.chat_id);addToast('درخواست گروه حذف شد.','success')}catch(error:any){addToast(error?.response?.data?.detail||'حذف گروه انجام نشد.','error')}};
     return <section id="admin-groups" className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5"><div className="flex flex-wrap items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary-500/10 text-primary-300"><UsersRound className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">گروه‌ها و محدودیت‌ها</h2></div><span className="rounded-xl bg-white/[.05] px-3 py-2 text-xs text-dark-400">{groups.length.toLocaleString('fa-IR')} گروه</span></div>
         <button type="button" disabled={updateTelegramOptions.isPending} onClick={async()=>{const next=!(telegramOptions?.link_notify_enabled??true);try{await updateTelegramOptions.mutateAsync({link_notify_enabled:next});addToast('تنظیم پیام پایان لینک ذخیره شد.','success')}catch{addToast('ذخیره تنظیم عمومی تلگرام انجام نشد.','error')}}} className="mt-4 flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/[.06] bg-dark-950/45 px-3 text-right text-xs"><span className="min-w-0 flex-1"><strong className="block text-dark-200">پیام پایان دریافت لینک</strong><small className="mt-1 block text-[10px] text-dark-500">کلید اصلی برای ربات و همه گروه‌ها؛ تنظیم هر گروه هم جداگانه رعایت می‌شود.</small></span><span className={`relative h-6 w-11 rounded-full transition ${(telegramOptions?.link_notify_enabled??true)?'bg-primary-500':'bg-dark-700'}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${(telegramOptions?.link_notify_enabled??true)?'right-6':'right-1'}`}/></span></button>
-        <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-white/[.06] bg-dark-950/45 p-1">{([['all','همه'],['pending','در انتظار'],['approved','تأییدشده']] as [Filter,string][]).map(([key,label])=><button key={key} onClick={()=>setFilter(key)} className={`min-h-10 rounded-lg text-xs font-semibold transition ${filter===key?'bg-primary-500 text-white':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>{label}</button>)}</div>
+        <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-white/[.06] bg-dark-950/45 p-1">{([['all','همه'],['pending','در انتظار'],['approved','تأییدشده']] as [Filter,string][]).map(([key,label])=><button key={key} onClick={()=>setFilter(key)} className={`min-h-10 rounded-lg text-xs font-semibold transition ${filter===key?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>{label}</button>)}</div>
         {isLoading&&<div className="mt-4 grid gap-3 lg:grid-cols-2">{[0,1].map(item=><div key={item} className="h-64 animate-pulse rounded-2xl bg-dark-800/60"/>)}</div>}
-        {isError&&<p className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm text-red-200">دریافت گروه‌ها انجام نشد.</p>}
+        {isError&&<div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-500/10 p-3 text-sm text-red-200">
+            <p role="alert">دریافت گروه‌ها انجام نشد.</p>
+            <button type="button" disabled={isFetching} onClick={()=>void refetch()} className="btn-secondary inline-flex min-h-9 items-center gap-2 px-3 text-xs disabled:opacity-50">
+                <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${isFetching?'animate-spin':''}`}/>
+                {isFetching?'در حال دریافت…':'تلاش مجدد'}
+            </button>
+        </div>}
         {!isLoading&&!isError&&<div className="mt-4 grid items-start gap-3 lg:grid-cols-2">{visible.map(group=><GroupCard key={group.chat_id} group={group} voices={ttsSettings?.voices||[]} saving={update.isPending} removing={remove.isPending} onSave={async payload=>{try{await update.mutateAsync({chatId:group.chat_id,payload});addToast('تنظیمات گروه ذخیره شد.','success')}catch(error:any){addToast(error?.response?.data?.detail||'ذخیره تنظیمات انجام نشد.','error')}}} onApproval={approved=>void changeApproval(group,approved)} onRemove={()=>void reject(group)}/>)}</div>}
         {!isLoading&&!isError&&!visible.length&&<div className="mt-4 rounded-2xl border border-dashed border-white/10 py-12 text-center"><MessageCircleMore className="mx-auto h-8 w-8 text-dark-600"/><p className="mt-3 text-sm text-dark-400">گروهی در این بخش نیست.</p></div>}
     </section>;

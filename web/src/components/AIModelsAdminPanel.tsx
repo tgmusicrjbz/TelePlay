@@ -41,4 +41,15 @@ export default function AIModelsAdminPanel(){
 
 function ModelIdsField({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}){return <label className="text-xs text-dark-400">{label}<textarea dir="ltr" value={value} onChange={event=>onChange(event.target.value)} className="input mt-1.5 min-h-28 w-full resize-y text-left font-mono text-[11px] leading-6" placeholder="model-id"/></label>}
 
-function CostRow({item,value,onChange}:{item:AIModelOption;value:number;onChange:(value:number)=>void}){return <label className="flex min-w-0 items-center gap-3 rounded-2xl border border-white/[.06] bg-dark-950/35 p-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-500/10 text-sm font-black text-primary-200">×{value.toLocaleString('fa-IR')}</span><span className="min-w-0 flex-1"><strong className="block truncate text-xs">{item.label}</strong><code dir="ltr" title={item.value} className="mt-1 block truncate text-[9px] text-dark-500">{item.value}</code></span><input aria-label={`ضریب ${item.label}`} type="number" min={1} max={100} value={value} onChange={event=>onChange(Math.max(1,Math.min(100,Number(event.target.value)||1)))} className="input h-10 w-16 shrink-0 p-1 text-center text-xs"/></label>}
+function CostRow({item,value,onChange}:{item:AIModelOption;value:number;onChange:(value:number)=>void}) {
+    return <label className="flex min-w-0 items-center gap-3 rounded-2xl border border-white/[.06] bg-dark-950/35 p-3">
+        <span className="min-w-0 flex-1">
+            <strong className="block truncate text-xs">{item.label}</strong>
+            <code dir="ltr" title={item.value} className="mt-1 block truncate text-[9px] text-dark-400">{item.value}</code>
+        </span>
+        <span dir="ltr" className="relative shrink-0">
+            <input aria-label={`ضریب ${item.label}`} type="number" min={1} max={100} value={value} onChange={event=>onChange(Math.max(1,Math.min(100,Number(event.target.value)||1)))} className="input h-10 w-20 !pl-2 !pr-7 text-center text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"/>
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-sm text-dark-300">×</span>
+        </span>
+    </label>;
+}

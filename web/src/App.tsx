@@ -1,3 +1,4 @@
+import PasswordInput from './components/PasswordInput';
 import { Routes, Route, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -468,13 +469,13 @@ function LoginPage() {
                             </label>
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span className="block">رمز عبور</span>
-                                <input name="password" type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} aria-describedby={accountMode === 'register' ? 'register-password-rules' : undefined} value={loginPassword} onChange={event => setLoginPassword(event.target.value)} className="input w-full" />
+                                <PasswordInput name="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} aria-describedby={accountMode === 'register' ? 'register-password-rules' : undefined} value={loginPassword} onChange={event => setLoginPassword(event.target.value)} className="input w-full" />
                             </label>
                             {accountMode === 'register' && <>
                                 <p id="register-password-rules" className={`text-xs leading-5 ${loginPassword && !passwordStrong ? 'text-amber-300' : 'text-dark-300'}`}>حداقل ۸ نویسه شامل حرف بزرگ و کوچک انگلیسی، عدد و نماد</p>
                                 <label className="block space-y-1.5 text-sm font-medium">
                                     <span className="block">تکرار رمز عبور</span>
-                                    <input name="password-confirmation" type="password" autoComplete="new-password" value={registerPasswordAgain} onChange={event => setRegisterPasswordAgain(event.target.value)} className="input w-full" />
+                                    <PasswordInput name="password-confirmation" autoComplete="new-password" value={registerPasswordAgain} onChange={event => setRegisterPasswordAgain(event.target.value)} className="input w-full" />
                                 </label>
                             </>}
                             {accountMode === 'login' && needsOtp && <label className="block space-y-1.5 text-sm font-medium">

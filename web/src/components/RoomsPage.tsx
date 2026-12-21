@@ -1,3 +1,4 @@
+import PasswordInput from './PasswordInput';
 import { FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, DoorOpen, Eye, EyeOff, LayoutGrid, List, LockKeyhole, Maximize, MessageCircle, Mic, MicOff, Pause, Play, Plus, Repeat2, RotateCcw, RotateCw, Rows3, Search, Send, Settings2, Sparkles, Trash2, Users, Volume2, VolumeX, X } from 'lucide-react';
@@ -56,7 +57,7 @@ function Toggle({label,active,onClick}:{label:string;active:boolean;onClick:()=>
 function RoomView({id,onBack}:{id:string;onBack:()=>void}){
   const query=useRoom(id),join=useJoinRoom();const room=query.data;const [password,setPassword]=useState('');const addToast=useAppStore(s=>s.addToast);
   if(query.isLoading)return <div className="m-8 h-72 animate-pulse rounded-3xl bg-dark-900"/>;
-  if(query.error&&!room)return <div dir="rtl" className="mx-auto max-w-md p-5"><button className="btn-icon mb-4" onClick={onBack}><ChevronRight/></button><div className="rounded-3xl border border-white/10 bg-dark-900 p-6 text-center"><LockKeyhole className="mx-auto h-9 w-9 text-primary-300"/><h1 className="mt-4 font-bold">ورود به هم‌پخش</h1><p className="mt-2 text-xs leading-6 text-dark-400">اگر دعوت نشده‌ای، رمز هم‌پخش را وارد کن.</p><input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="input mt-5 w-full" placeholder="رمز هم‌پخش"/><button disabled={join.isPending} onClick={async()=>{try{await join.mutateAsync({id,password});query.refetch()}catch(error:any){addToast(error?.response?.data?.detail||'ورود انجام نشد.','error')}}} className="btn-primary mt-3 w-full">ورود</button></div></div>;
+  if(query.error&&!room)return <div dir="rtl" className="mx-auto max-w-md p-5"><button className="btn-icon mb-4" onClick={onBack}><ChevronRight/></button><div className="rounded-3xl border border-white/10 bg-dark-900 p-6 text-center"><LockKeyhole className="mx-auto h-9 w-9 text-primary-300"/><h1 className="mt-4 font-bold">ورود به هم‌پخش</h1><p className="mt-2 text-xs leading-6 text-dark-400">اگر دعوت نشده‌ای، رمز هم‌پخش را وارد کن.</p><PasswordInput value={password} onChange={e=>setPassword(e.target.value)} className="input mt-5 w-full" placeholder="رمز هم‌پخش"/><button disabled={join.isPending} onClick={async()=>{try{await join.mutateAsync({id,password});query.refetch()}catch(error:any){addToast(error?.response?.data?.detail||'ورود انجام نشد.','error')}}} className="btn-primary mt-3 w-full">ورود</button></div></div>;
   if(!room)return null;return <ActiveRoom initial={room} onBack={onBack}/>;
 }
 

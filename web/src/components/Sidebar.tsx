@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { AudioLines, Download, ListMusic, Settings, Warehouse } from 'lucide-react';
+import { AudioLines, ChevronDown, Download, ListMusic, Settings, Warehouse } from 'lucide-react';
+import { useWorkspaces } from '../lib/api';
+import { switchWorkspace } from '../lib/workspaces';
 import { useAppStore } from '../lib/store';
 
 type NavSection = 'files' | 'playlists' | 'rooms' | 'speech' | 'downloads' | 'settings';
@@ -23,7 +25,10 @@ export default function Sidebar() {
         return () => window.removeEventListener('komod-settings-view', sync);
     }, []);
 
-    const isSharedWorkspace = Boolean(localStorage.getItem('komod-active-workspace'));
+    const { data: workspaces = [] } = useWorkspaces();
+    const activeWorkspaceId = Number(localStorage.getItem('komod-active-workspace') || 0);
+    const isSharedWorkspace = Boolean(activeWorkspaceId);
+    const activeWorkspace = workspaces.find(space => space.user_id === activeWorkspaceId || (!activeWorkspaceId && space.permission === 'owner'));
     // هم‌پخش موقتاً از ناوبری ثابت برداشته شده و از ابزارها/منوهای مربوط
     // به پلی‌لیست قابل دسترسی می‌ماند. این کار در موبایل افقی هم جا را آزاد می‌کند.
     const visibleItems = isSharedWorkspace ? items.filter(item => item.section !== 'playlists') : items;
@@ -58,6 +63,16 @@ export default function Sidebar() {
                 <span className="komod-side-brand-mark"><img src="/komod.svg" alt="" className="h-9 w-9 object-contain" /></span>
                 <span className="text-[11px] font-black tracking-tight">کمد</span>
             </button>
+            {(workspaces.length>1||isSharedWorkspace)&&<div className="relative mt-2 w-full px-2.5">
+                <select aria-label="تغییر کمد فعال" title={activeWorkspace?.name || 'تغییر کمد فعال'} value={activeWorkspace?.user_id ?? ''} onChange={event=>{
+                    const next=workspaces.find(space=>String(space.user_id)===event.target.value);
+                    if(next) switchWorkspace(next);
+                }} className="input h-9 w-full appearance-none truncate !pl-6 !pr-2 text-[11px]">
+                    {!activeWorkspace&&<option value="" disabled>انتخاب کمد</option>}
+                    {workspaces.map(space=><option key={space.user_id} value={space.user_id}>{space.permission==='owner'?'کمد من':space.name}</option>)}
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute left-4 top-3 h-3 w-3 text-dark-300"/>
+            </div>}
             <nav className="mt-5 flex w-full flex-1 flex-col gap-1.5 px-2.5" aria-label="بخش‌های اصلی">
                 {visibleItems.map(({ section, label, icon: Icon }) => {
                     const selected = isSelected(section);
