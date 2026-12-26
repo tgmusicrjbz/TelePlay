@@ -113,7 +113,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const removePlaylistItem = useRemovePlaylistItem();
     const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
-    const playlistEntry = file as TelegramFile & { _playlistId?: number; _playlistItemId?: number };
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = file.offlineBlob ? `local:${playbackEntryKey}` : `${file.id}:${file.stream_url}`;
     const playbackCheckpointKey = `komod-playback-position:${localStorage.getItem('komod-current-account') || 'guest'}:${file.id}`;
@@ -386,7 +385,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             .catch(error=>addToast(playerActionError(error, 'حذف فایل انجام نشد.'), 'error'));
     };
     const removeCurrentPlaylistItem = () => {
-        const id=playlistEntry._playlistId, itemId=playlistEntry._playlistItemId;
+        const id=file._playlistId, itemId=file._playlistItemId;
         if (!id || !itemId) return;
         setShowMoreMenu(false);
         const currentIndex=queueIndex;
@@ -1117,8 +1116,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
     const cleanFileName = withoutFileExtension(normalizedFileName);
-    const playlistName = playlistEntry._playlistId && queueSource === 'playlist'
-        ? queryClient.getQueryData<PlaylistSummary>(['playlists', playlistEntry._playlistId])?.name
+    const playlistName = file._playlistId && queueSource === 'playlist'
+        ? queryClient.getQueryData<PlaylistSummary>(['playlists', file._playlistId])?.name
         : undefined;
     const queuePosition = hasQueue && queueIndex >= 0 ? queueIndex + 1 : 1;
     const queueLength = hasQueue ? playQueue.length : 1;
@@ -1428,7 +1427,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             <button onClick={() => {setShowMoreMenu(false); downloadCurrentFile();}}><Download />دانلود فایل</button>
         </div>
         {!inline && <div className="komod-menu-group" role="group" aria-label="حذف">
-            {queueSource === 'playlist' && playlistEntry._playlistItemId && <button className="komod-danger" onClick={removeCurrentPlaylistItem}><Trash2 />حذف از پلی‌لیست</button>}
+            {queueSource === 'playlist' && file._playlistItemId && <button className="komod-danger" onClick={removeCurrentPlaylistItem}><Trash2 />حذف از پلی‌لیست</button>}
             <button className="komod-danger" onClick={deleteCurrentFromCabinet}><Trash2 />حذف از کمد</button>
         </div>}
     </div>;

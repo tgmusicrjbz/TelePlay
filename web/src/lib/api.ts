@@ -132,6 +132,8 @@ export interface TelegramFile {
     public_view_count?: number;
     public_password_protected?: boolean;
     _queueEntryId?: string;
+    _playlistId?: number;
+    _playlistItemId?: number;
     is_favorite?: boolean;
     is_pinned?: boolean;
     is_hidden?: boolean;

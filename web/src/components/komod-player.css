@@ -1538,6 +1538,7 @@
     height: auto;
   }
   .komod-player .audio-layout .progress-track-area { grid-area: 1 / 1 / 2 / 3; height: 32px; }
+  .komod-player .audio-layout .progress-track-area:focus-within { outline-offset: -2px; }
   .komod-player .audio-layout .time-label { font-size: .78rem; }
   .komod-player .audio-layout .time-label.total { color: rgb(var(--dark-300)); }
   .komod-player .audio-dock-center .play-btn { width: 64px; height: 64px; }

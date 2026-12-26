@@ -115,7 +115,7 @@ function PlaylistIndex() {
         }
     };
     const recent = useMemo(() => playlists.filter(p => p.item_count > 0)
-        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 4), [playlists]);
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3), [playlists]);
     const showRecent = !reorderMode && kind === 'all' && !query.trim() && recent.length > 0;
     const visible = useMemo(() => playlists.filter(p => {
         if (kind !== 'all' && (kind === 'audio' ? p.audio_count <= 0 : p.video_count <= 0)) return false;
@@ -249,8 +249,7 @@ function PlaylistDetail({ id, onBack, headerTarget }: { id: number; onBack: () =
     const [trackToRemove, setTrackToRemove] = useState<PlaylistItem | null>(null);
     const reorder = useReorderPlaylist(); const remove = useRemovePlaylistItem(); const deleteFiles = useDeleteFiles(); const del = useDeletePlaylist();
     const { startQueue, addToast, isPlayerMinimized, previewFile } = useAppStore();
-    const currentEntry = previewFile as (typeof previewFile & { _playlistId?: number; _playlistItemId?: number });
-    const currentItemId = currentEntry?._playlistId === id ? currentEntry._playlistItemId : null;
+    const currentItemId = previewFile?._playlistId === id ? previewFile._playlistItemId : null;
     const [adding, setAdding] = useState(false); const [confirmDelete,setConfirmDelete]=useState(false); const [deleteScope,setDeleteScope]=useState<'playlist'|'cabinet'|null>(null); const [editing, setEditing] = useState(false); const [menu, setMenu] = useState(false); const detailMenuButtonRef=useRef<HTMLButtonElement>(null); const [managing, setManaging] = useState(() => new URLSearchParams(location.search).get('manage') === '1'); const [selected, setSelected] = useState<Set<number>>(new Set()); const [activeItem, setActiveItem] = useState<number | null>(null); const [orderedItems, setOrderedItems] = useState<PlaylistItem[]>([]); const [trackQuery,setTrackQuery]=useState('');
     useEffect(() => { if (playlist) setOrderedItems(playlist.items); }, [playlist?.id, playlist?.items]);
     const visibleItems=useMemo(()=>{const needle=trackQuery.trim().toLocaleLowerCase('fa');return needle?orderedItems.filter(item=>[item.file.file_name,item.file.description||'',...(item.file.tags||[])].some(value=>value.toLocaleLowerCase('fa').includes(needle))):orderedItems},[orderedItems,trackQuery]);
