@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -352,13 +353,28 @@ async def preview_tts_voice(
     return Response(content=cached.audio, media_type="audio/wav", headers={"Cache-Control": "private, max-age=2592000"})
 
 
+class PreviewResponse(FileResponse):
+    """Serve bounded chunks and byte ranges without loading the WAV into RAM."""
+    def __init__(self, store, job_id, path):
+        super().__init__(path, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+        self.store = store
+        self.job_id = job_id
+
+    async def __call__(self, scope, receive, send):
+        if self.store.path_for(self.job_id) != self.path:
+            await Response(status_code=404)(scope, receive, send)
+            return
+        with self.store.hold(self.path):
+            await super().__call__(scope, receive, send)
+
+
 @router.get("/jobs/{job_id}/audio")
 async def get_tts_job_audio(job_id: str, current_user: User = Depends(get_current_user)):
     status = tts_queue.status(job_id, current_user.id)
-    audio = tts_queue.audio_outputs.get(job_id)
-    if status is None or audio is None:
+    path = tts_queue.audio_outputs.path_for(job_id) if status is not None else None
+    if path is None:
         raise HTTPException(status_code=404, detail="خروجی موقت پیدا نشد یا زمان نگهداری آن تمام شده است.")
-    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+    return PreviewResponse(tts_queue.audio_outputs, job_id, path)
 
 
 @router.get("/jobs")

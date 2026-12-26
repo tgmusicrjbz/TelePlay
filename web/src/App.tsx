@@ -33,14 +33,14 @@ function DeferredOverlays() {
     const contextMenu = useAppStore(state => state.activeContextMenu);
     const playlistFile = useAppStore(state => state.playlistFile);
     const playlistFiles = useAppStore(state => state.playlistFiles);
-    return <Suspense fallback={<LazyFallback/>}>
-        {contextMenu && <GlobalContextMenu />}
-        {previewFile && <MediaPlayer />}
-        {contentPreviewFile && <ContentPreview />}
-        {(playlistFile || playlistFiles.length > 0) && <AddToPlaylistDialog />}
-        {detailsFile && <FileDetailsSheet />}
-        {aiToolsFile && <FileAIToolsModal />}
-    </Suspense>;
+    return <>
+        {contextMenu && <Suspense fallback={<LazyFallback/>}><GlobalContextMenu /></Suspense>}
+        {previewFile && <Suspense fallback={<LazyFallback/>}><MediaPlayer /></Suspense>}
+        {contentPreviewFile && <Suspense fallback={<LazyFallback/>}><ContentPreview /></Suspense>}
+        {(playlistFile || playlistFiles.length > 0) && <Suspense fallback={<LazyFallback/>}><AddToPlaylistDialog /></Suspense>}
+        {detailsFile && <Suspense fallback={<LazyFallback/>}><FileDetailsSheet /></Suspense>}
+        {aiToolsFile && <Suspense fallback={<LazyFallback/>}><FileAIToolsModal /></Suspense>}
+    </>;
 }
 
 function AuthCallback() {
@@ -63,7 +63,7 @@ function AuthCallback() {
             saveAuthenticatedAccount(data);
             setStatus('✅ ورود انجام شد؛ در حال باز کردن کمد…');
             setSaved(true);
-            setTimeout(()=>navigate(nextPath,{replace:true}),500);
+            navigate(nextPath,{replace:true});
         }catch(error:any){
             const detail=String(error?.response?.data?.detail||'ورود انجام نشد. دوباره از ربات وارد شو.');
             if(isTwoFactorChallenge(error)){setOtpRequired(true);setStatus('کد برنامهٔ تأیید را وارد کن.');}

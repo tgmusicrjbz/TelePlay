@@ -34,7 +34,14 @@ def upgrade() -> None:
     for table in Base.metadata.sorted_tables:
         actual = {column["name"] for column in inspector.get_columns(table.name)}
         missing.extend(f"{table.name}.{column.name}" for column in table.columns if column.name not in actual)
-        actual_indexes = {index["name"] for index in inspector.get_indexes(table.name)}
+        if bind.dialect.name == "sqlite":
+            # SQLite's SQLAlchemy inspector omits functional indexes, even
+            # when metadata.create_all just created them on a fresh database.
+            actual_indexes = set(bind.execute(text(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=:table"
+            ), {"table": table.name}).scalars())
+        else:
+            actual_indexes = {index["name"] for index in inspector.get_indexes(table.name)}
         for index in table.indexes:
             if index.name and index.name not in actual_indexes:
                 index.create(bind=bind)

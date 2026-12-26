@@ -96,7 +96,7 @@ async def get_refine_job(job_id: str, current_user: User = Depends(get_current_u
 async def create_stt_job(payload: STTCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     personal_keys = decrypt_user_keys(current_user.gemini_api_keys_encrypted)
     if not stt_queue.available and not personal_keys:
-        raise HTTPException(status_code=503, detail="کلید Gemini روی سرور تنظیم نشده است.")
+        raise HTTPException(status_code=503, detail="سرویس رونویسی روی سرور تنظیم نشده است.")
     source = (await db.execute(select(File).where(File.id == payload.file_id, File.user_id == current_user.id))).scalar_one_or_none()
     if source is None or source.file_type not in {"audio", "video"}:
         raise HTTPException(status_code=404, detail="فایل صوتی یا ویدیویی پیدا نشد.")
@@ -107,6 +107,8 @@ async def create_stt_job(payload: STTCreate, current_user: User = Depends(get_cu
     if any(len(item) > 4_000 for item in post_prompts):
         raise HTTPException(status_code=422, detail="هر دستور پس از تبدیل باید حداکثر ۴۰۰۰ نویسه باشد.")
     preferences = load_tts_settings(current_user)
+    if (payload.prompt.strip() or post_prompts or preferences["stt_mode"] != "verbatim") and not (personal_keys or stt_queue.provider.api_keys):
+        raise HTTPException(status_code=503, detail="برای این نوع رونویسی یا ویرایش متن، کلید Gemini لازم است.")
     stt_model = route_ai_model(preferences, "stt", int(source.duration or 0), bool(payload.prompt.strip()))
     text_model = route_ai_model(preferences, "text", sum(len(item) for item in post_prompts), sum(len(item) for item in post_prompts) > 300)
     costs: dict[str, int] = {item["value"]: int(item.get("cost", 1)) for item in STT_MODEL_OPTIONS}

@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20261203_0024"
+HEAD_REVISION = "20261226_0027"
 
 
 def migration_env(database_path: Path) -> dict[str, str]:
@@ -47,6 +47,9 @@ class MigrationTests(unittest.TestCase):
                 tables = {row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )}
+                indexes = {row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )}
                 blurred_columns = {
                     table: {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
                     for table in ("files", "folders", "packs")
@@ -56,6 +59,8 @@ class MigrationTests(unittest.TestCase):
             finally:
                 connection.close()
             self.assertEqual(revision, HEAD_REVISION)
+            self.assertTrue({"idx_files_name_page", "idx_files_folder_page",
+                             "idx_files_library_page", "idx_watch_file"} <= indexes)
             self.assertIn("users", tables)
             self.assertIn("files", tables)
             self.assertIn("processing_jobs", tables)

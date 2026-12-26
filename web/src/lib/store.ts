@@ -55,7 +55,7 @@ function restorableMedia(file: unknown): file is TelegramFile {
         && item.file_name.trim().length > 0
         && typeof item.stream_url === 'string'
         && item.stream_url.length > 0
-        && !item.stream_url.startsWith('blob:');
+        && !item.offlineBlob && !item.stream_url.startsWith('blob:');
 }
 
 function loadPlayerState(): SavedPlayerState {
@@ -445,7 +445,11 @@ export const useAppStore = create<AppState>((set) => ({
 }));
 
 let lastSavedPlayerState = '';
-useAppStore.subscribe((state) => {
+useAppStore.subscribe((state, previous) => {
+    if (state.playQueue === previous.playQueue && state.previewFile === previous.previewFile &&
+        state.queueIndex === previous.queueIndex && state.repeatMode === previous.repeatMode &&
+        state.queueSource === previous.queueSource && state.autoAdvance === previous.autoAdvance &&
+        state.isPlayerMinimized === previous.isPlayerMinimized) return;
     try {
         const queue = state.playQueue.filter(restorableMedia).slice(0, 250);
         const current = restorableMedia(state.previewFile) ? state.previewFile : null;

@@ -116,7 +116,8 @@ export function getMarkdownSettings():MarkdownSettings {
 }
 export function saveMarkdownSettings(value:MarkdownSettings){
     localStorage.setItem(accountKey(SETTINGS_KEY),JSON.stringify(value));
-    localStorage.setItem('komod-reader-font',value.font); localStorage.setItem('komod-reader-font-size',String(value.fontSize));
+    localStorage.setItem('komod-reader-font',value.font);
+        window.dispatchEvent(new Event('komod-reader-font-changed')); localStorage.setItem('komod-reader-font-size',String(value.fontSize));
     localStorage.setItem('komod-reader-line-height',String(value.lineHeight)); localStorage.setItem('komod-reader-align',value.align);
     localStorage.setItem('komod-reader-direction',value.direction); localStorage.setItem('komod-text-attachment-position',value.textAttachmentPosition);
     localStorage.setItem('komod-reader-tone',value.theme); localStorage.setItem('komod-reader-tools',value.showToolbar?'visible':'hidden');

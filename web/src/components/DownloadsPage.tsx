@@ -3,6 +3,7 @@ import { Folder, ArrowDownUp, Check, Eye, File, FileText, Film, FolderInput, Fol
 import { formatFileSize, formatPersianDate } from '../lib/api';
 import { assignOfflineFolder, createOfflineFolder, createOfflinePlaylist, estimateOfflineStorage, listOfflineFolders, listOfflineMedia, listOfflinePlaylists, listOfflineTexts, OfflineFolder, OfflineMedia, OfflinePlaylist, OfflineStorageEstimate, OfflineText, OFFLINE_CHANGED_EVENT, offlineDeviceSyncEnabled, offlinePlaybackFile, offlinePlaylistFiles, pullOfflineManifest, pushOfflineManifest, removeOfflineFolder, removeOfflineMedia, removeOfflinePlaylist, removeOfflineSelection, removeOfflineText, renameOfflineFolder, requestOfflineStoragePersistence, setOfflineDeviceSyncEnabled, updateOfflinePlaylist } from '../lib/offline';
 import { useAppStore } from '../lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import CustomSelect from './CustomSelect';
 import OfflinePlaylistLibrary from './OfflinePlaylistLibrary';
 import { EmptyState, LoadingState } from './StatePanel';
@@ -10,6 +11,7 @@ import { DndContext, DragEndEvent, PointerSensor, TouchSensor, closestCenter, us
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import ModalShell from './ModalShell';
+import CabinetPopover from './CabinetPopover';
 
 type Filter = 'all'|'playlist'|'audio'|'video'|'image'|'text'|'document';
 type Sort = 'date'|'name'|'size';
@@ -19,7 +21,7 @@ type MoveTarget = DeleteTarget;
 
 export default function DownloadsPage() {
  const [items,setItems]=useState<OfflineMedia[]>([]), [texts,setTexts]=useState<OfflineText[]>([]), [playlists,setPlaylists]=useState<OfflinePlaylist[]>([]), [folders,setFolders]=useState<OfflineFolder[]>([]);
- const [filter,setFilter]=useState<Filter>('all'), [query,setQuery]=useState(''), [sort,setSort]=useState<Sort>('date'), [sortDirection,setSortDirection]=useState<'asc'|'desc'>('desc'), [showSort,setShowSort]=useState(false);
+ const [filter,setFilter]=useState<Filter>('all'), [query,setQuery]=useState(''), [sort,setSort]=useState<Sort>('date'), [sortDirection,setSortDirection]=useState<'asc'|'desc'>('desc'), [sortAnchor,setSortAnchor]=useState<HTMLButtonElement|null>(null);
  const [viewMode,setViewMode]=useState<ViewMode>(()=>(localStorage.getItem('komod-download-view') as ViewMode)||'list');
  const [showLibraryTools,setShowLibraryTools]=useState(false);
  const [storageOpen, setStorageOpen] = useState(false);
@@ -30,9 +32,16 @@ export default function DownloadsPage() {
  const [playlistEditor,setPlaylistEditor]=useState<OfflinePlaylist|'new'|null>(null);
  const [playlistDetailOpen,setPlaylistDetailOpen]=useState(false);
  const [deviceSync,setDeviceSync]=useState(offlineDeviceSyncEnabled),[syncingDevices,setSyncingDevices]=useState(false),[storageEstimate,setStorageEstimate]=useState<OfflineStorageEstimate|null>(null);
- const {setContentPreviewFile,startQueue,setRepeatMode,addToast}=useAppStore();
- const load=useCallback(async()=>{try{const [media,notes,lists,offlineFolders,storage]=await Promise.all([listOfflineMedia(),listOfflineTexts(),listOfflinePlaylists(),listOfflineFolders(),estimateOfflineStorage().catch(()=>null)]);setItems(media);setTexts(notes);setPlaylists(lists);setFolders(offlineFolders.sort((a,b)=>a.name.localeCompare(b.name,'fa')));setStorageEstimate(storage);}finally{setLoading(false)}},[]);
- useEffect(()=>{void load();window.addEventListener(OFFLINE_CHANGED_EVENT,load);return()=>window.removeEventListener(OFFLINE_CHANGED_EVENT,load)},[load]);
+ const {setContentPreviewFile,startQueue,setRepeatMode,addToast}=useAppStore(useShallow(
+   ({setContentPreviewFile,startQueue,setRepeatMode,addToast})=>({setContentPreviewFile,startQueue,setRepeatMode,addToast})));
+ const load=useCallback(async()=>{try{const mediaPromise=listOfflineMedia();const [media,notes,lists,offlineFolders,storage]=await Promise.all([mediaPromise,listOfflineTexts(),mediaPromise.then(listOfflinePlaylists),listOfflineFolders(),estimateOfflineStorage().catch(()=>null)]);setItems(media);setTexts(notes);setPlaylists(lists);setFolders(offlineFolders.sort((a,b)=>a.name.localeCompare(b.name,'fa')));setStorageEstimate(storage);}finally{setLoading(false)}},[]);
+ useEffect(()=>{
+   void load();
+   let timer=0;
+   const refresh=()=>{window.clearTimeout(timer);timer=window.setTimeout(()=>void load(),100)};
+   window.addEventListener(OFFLINE_CHANGED_EVENT,refresh);
+   return()=>{window.clearTimeout(timer);window.removeEventListener(OFFLINE_CHANGED_EVENT,refresh)};
+ },[load]);
  const counts:Record<Filter,number>={all:playlists.length+items.length+texts.length,playlist:playlists.length,audio:items.filter(x=>x.file.file_type==='audio').length,video:items.filter(x=>x.file.file_type==='video').length,image:items.filter(x=>x.file.file_type==='image').length,text:texts.length,document:items.filter(x=>x.file.file_type==='document').length};
  const filters:Array<[Filter,string,typeof File]>=[['all','همه',HardDriveDownload],['playlist','پلی‌لیست',ListMusic],['audio','صدا',Music],['video','ویدیو',Film],['image','تصویر',Image],['text','متن',FileText],['document','فایل',File]];
  const needle=query.trim().toLocaleLowerCase('fa');
@@ -45,7 +54,7 @@ export default function DownloadsPage() {
  const mediaSizes = useMemo(() => new Map(items.map(item => [item.id, item.blob.size])), [items]);
  const scopedSize = visibleMedia.reduce((sum, item) => sum + item.blob.size, 0) + visibleTexts.reduce((sum, item) => sum + new Blob([item.content]).size, 0);
  const offlineContentSize=items.reduce((s,x)=>s+x.blob.size,0)+texts.reduce((s,x)=>s+new Blob([x.content]).size,0);
- const play=async(item:OfflineMedia)=>{if(['audio','video'].includes(item.file.file_type)){const playable=visibleMedia.filter(x=>['audio','video'].includes(x.file.file_type));setRepeatMode('off');startQueue(await Promise.all(playable.map(offlinePlaybackFile)),Math.max(0,playable.findIndex(x=>x.id===item.id)));}else setContentPreviewFile({...item.file,stream_url:URL.createObjectURL(item.blob)})};
+ const play=async(item:OfflineMedia)=>{if(['audio','video'].includes(item.file.file_type)){const playable=visibleMedia.filter(x=>['audio','video'].includes(x.file.file_type));setRepeatMode('off');startQueue(await Promise.all(playable.map(offlinePlaybackFile)),Math.max(0,playable.findIndex(x=>x.id===item.id)));}else setContentPreviewFile({...item.file,offlineBlob:item.blob})};
  const playPlaylist=async(p:OfflinePlaylist)=>{const files=await offlinePlaylistFiles(p);if(!files.length)return addToast('هیچ فایل آفلاینی از این پلی‌لیست باقی نمانده.','error');if(files.length<p.totalCount)addToast(`${(p.totalCount-files.length).toLocaleString('fa-IR')} فایل موجود نبود و رد شد.`);setRepeatMode('off');startQueue(files,0,'playlist')};
  const confirmDelete=()=>{if(!deleteTarget)return;const target=deleteTarget;setDeleteTarget(null);addToast('حذف نسخه آفلاین در پس‌زمینه شروع شد…','info');const request=target.kind==='playlist'?removeOfflinePlaylist(target.id):target.kind==='text'?removeOfflineText(target.id):removeOfflineMedia(target.id);void request.then(()=>addToast('نسخه آفلاین از این دستگاه حذف شد.','success')).catch(()=>addToast('حذف نسخه آفلاین انجام نشد.','error'))};
  const clearVisible=()=>{const selection={playlistIds:visiblePlaylists.map(item=>item.id),textIds:visibleTexts.map(item=>item.id),mediaIds:visibleMedia.map(item=>item.id)};setClearScopeOpen(false);if(!scopedCount)return;addToast('پاک‌سازی موارد این نما در پس‌زمینه شروع شد…','info');void removeOfflineSelection(selection).then(()=>addToast('موارد این نما از حافظه آفلاین پاک شدند.','success')).catch(()=>addToast('پاک‌سازی موارد آفلاین انجام نشد؛ دوباره تلاش کن.','error'))};
@@ -77,19 +86,36 @@ export default function DownloadsPage() {
               </button>
           </div>
       </header>
-      <div role="group" aria-label="دسته دانلودها" className="mt-5 grid grid-cols-7 gap-1 rounded-2xl border border-white/[.08] bg-dark-900/80 p-1.5 shadow-lg shadow-black/10">
-          {filters.map(([value, label, Icon]) => <button key={value} title={`${label} (${counts[value].toLocaleString('fa-IR')})`} aria-label={label} aria-pressed={filter === value} onClick={() => setFilter(value)}
-              className={`flex h-11 items-center justify-center gap-1.5 rounded-xl transition-colors ${filter === value ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>
-              <Icon aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="hidden whitespace-nowrap text-xs md:inline">{label}</span>
+      <div role="group" aria-label="دسته دانلودها" className="mt-5 grid grid-cols-12 gap-1 md:grid-cols-7 rounded-2xl border border-white/[.08] bg-dark-900/80 p-1.5 shadow-lg shadow-black/10">
+          {filters.map(([value, label, Icon], index) => <button key={value} title={`${label} (${counts[value].toLocaleString('fa-IR')})`} aria-label={label} aria-pressed={filter === value} onClick={() => {setFilter(value);setSortAnchor(null)}}
+              className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition-colors md:col-span-1 md:flex-row md:gap-1.5 ${index<4?'col-span-3':'col-span-4'} ${filter === value ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="whitespace-nowrap text-[11px] md:text-xs">{label}</span>
           </button>)}
       </div>
   {filter !== 'playlist' && <div className="mt-3 rounded-2xl border border-white/[.08] bg-dark-900/80 p-1.5 shadow-lg shadow-black/10">
       <div className="flex flex-col gap-1 md:flex-row md:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-1">
               <label className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute right-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-dark-500"/><input value={query} onChange={e=>setQuery(e.target.value)} className="h-10 w-full rounded-xl bg-transparent !pr-10 pl-3 text-sm outline-none" placeholder="جست‌وجو"/></label>
-              <button type="button" aria-label="فیلتر کشوهای دانلود" aria-expanded={showLibraryTools} title="فیلتر کشوها" onClick={() => setShowLibraryTools(value => !value)} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${showLibraryTools ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><SlidersHorizontal className="h-4 w-4"/></button>
+              <button type="button" aria-label="فیلتر کشوهای دانلود" aria-expanded={showLibraryTools} title="فیلتر کشوها" onClick={() => setShowLibraryTools(value => !value)} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition md:h-10 md:w-10 ${showLibraryTools ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><SlidersHorizontal className="h-4 w-4"/></button>
           </div>
-          <div className={`items-center justify-end gap-1 md:flex ${showLibraryTools ? 'flex' : 'hidden'}`}><div className="relative"><Tool active={showSort} title="مرتب‌سازی" onClick={()=>setShowSort(v=>!v)}><ArrowDownUp/></Tool>{showSort&&<div className="absolute left-0 top-full z-40 mt-2 w-44 rounded-2xl border border-white/10 bg-dark-900 p-1.5 shadow-2xl">{([['date','تاریخ ذخیره'],['name','نام'],['size','حجم']] as [Sort,string][]).map(([v,l])=><button key={v} onClick={()=>{if(sort===v)setSortDirection(direction=>direction==='asc'?'desc':'asc');else{setSort(v);setSortDirection(v==='name'?'asc':'desc')}setShowSort(false)}} className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-right text-sm ${sort===v?'bg-primary-500/15 text-primary-200':'text-dark-300 hover:bg-white/[.05]'}`}><span>{l}</span>{sort===v&&<span>{sortDirection==='asc'?'↑':'↓'}</span>}</button>)}</div>}</div><span className="h-6 w-px bg-white/[.08]"/>{([['list',List],['grid',LayoutGrid],['dense',Grid2X2]] as [ViewMode,typeof List][]).map(([mode,Icon])=><Tool key={mode} active={viewMode===mode} title={mode==='list'?'لیستی':mode==='grid'?'کارتی':'کاشی کوچک'} onClick={()=>{setViewMode(mode);localStorage.setItem('komod-download-view',mode)}}><Icon/></Tool>)}</div>
+          <div className="flex items-center gap-1 border-t border-white/[.06] pt-1 md:border-0 md:pt-0">
+              <button type="button" title="مرتب‌سازی" aria-label="مرتب‌سازی" aria-haspopup="dialog" aria-expanded={Boolean(sortAnchor)} onClick={event=>setSortAnchor(sortAnchor?null:event.currentTarget)} className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-xs md:[@media(pointer:fine)]:h-9 md:[@media(pointer:fine)]:min-h-9 md:[@media(pointer:fine)]:w-9 md:[@media(pointer:fine)]:flex-none md:[@media(pointer:fine)]:px-0 ${sortAnchor?'app-control-selected':'text-dark-300 hover:bg-white/[.05]'}`}>
+                  <ArrowDownUp aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="md:[@media(pointer:fine)]:sr-only">مرتب‌سازی</span>
+              </button>
+              {sortAnchor&&<CabinetPopover anchor={sortAnchor} label="مرتب‌سازی دانلودها" onClose={()=>setSortAnchor(null)}>
+                  {([['date','تاریخ ذخیره'],['name','نام'],['size','حجم']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={sort===value} onClick={()=>{
+                      if(sort===value)setSortDirection(direction=>direction==='asc'?'desc':'asc');
+                      else {setSort(value);setSortDirection(value==='name'?'asc':'desc')}
+                      setSortAnchor(null);
+                  }} className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-right text-sm md:min-h-9 ${sort===value?'app-control-selected':'text-dark-300 hover:bg-white/[.05]'}`}>
+                      <span>{label}</span>{sort===value&&<span aria-label={sortDirection==='asc'?'صعودی':'نزولی'}>{sortDirection==='asc'?'↑':'↓'}</span>}
+                  </button>)}
+              </CabinetPopover>}
+              <span aria-hidden="true" className="h-6 w-px bg-white/[.08]"/>
+              <div role="group" aria-label="نمای دانلودها" className="flex shrink-0 items-center gap-1">
+                  {([['list',List],['grid',LayoutGrid],['dense',Grid2X2]] as const).map(([mode,Icon])=><Tool key={mode} active={viewMode===mode} title={mode==='list'?'لیستی':mode==='grid'?'کارتی':'کاشی کوچک'} onClick={()=>{setViewMode(mode);localStorage.setItem('komod-download-view',mode)}}><Icon aria-hidden="true"/></Tool>)}
+              </div>
+          </div>
       </div>
       {showLibraryTools && <div className="mt-1.5 border-t border-white/[.06] pt-2"><div className="flex min-w-0 items-center gap-2"><CustomSelect className="min-w-0 flex-1" value={folderFilter} onChange={setFolderFilter} options={[{value:'all',label:'همه کشوهای دانلود'},{value:'root',label:'بدون کشو'},...folders.map(folder=>({value:folder.id,label:folder.name,icon:<Folder aria-hidden="true" className="h-4 w-4 shrink-0"/>}))]}/>{!['all','root'].includes(folderFilter)&&<button className="btn-icon h-10 w-10 shrink-0" title="مدیریت کشو" onClick={()=>{const folder=folders.find(item=>item.id===folderFilter);if(folder){setFolderEdit(folder);setFolderName(folder.name)}}}><Pencil className="h-4 w-4"/></button>}<button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary-400/20 bg-primary-500/15 text-primary-200 transition hover:bg-primary-500/25" title="کشو تازه" onClick={()=>setShowNewFolder(true)}><FolderPlus className="h-4 w-4"/></button></div></div>}
   </div>}
@@ -107,7 +133,7 @@ export default function DownloadsPage() {
  </div>
 }
 function Stat({label,value}:{label:string;value:string}){return <div className="min-w-0 flex-1"><span className="block text-[10px] text-dark-500">{label}</span><strong className="mt-0.5 block truncate text-sm text-primary-200 sm:text-base">{value}</strong></div>}
-function Tool({active,title,onClick,children}:{active:boolean;title:string;onClick:()=>void;children:React.ReactNode}){return <button type="button" onClick={onClick} title={title} aria-label={title} aria-pressed={active} className={`flex h-9 w-9 items-center justify-center rounded-lg [&>svg]:h-4 [&>svg]:w-4 ${active?'app-control-selected':'text-dark-400 hover:bg-white/[.05]'}`}>{children}</button>}
+function Tool({active,title,onClick,children}:{active:boolean;title:string;onClick:()=>void;children:React.ReactNode}){return <button type="button" onClick={onClick} title={title} aria-label={title} aria-pressed={active} className={`flex h-11 w-11 items-center justify-center rounded-lg md:[@media(pointer:fine)]:h-9 md:[@media(pointer:fine)]:w-9 [&>svg]:h-4 [&>svg]:w-4 ${active?'app-control-selected':'text-dark-400 hover:bg-white/[.05]'}`}>{children}</button>}
 function TypeIcon({type}:{type:string}){const Icon=type==='audio'?Music:type==='video'?Film:type==='image'?Image:File;return <Icon/>}
 function DownloadRow({icon,media,name,meta,savedAt,size,openIcon,onOpen,onEdit,onMove,onDelete,view}:{icon:React.ReactNode;media?:OfflineMedia;name:string;meta:string;savedAt:string;size:number;openIcon?:React.ReactNode;onOpen:()=>void;onEdit?:()=>void;onMove:()=>void;onDelete:()=>void;view:ViewMode}){
  const [open,setOpen]=useState(false); const tiled=view!=='list';
@@ -123,8 +149,13 @@ function DownloadRow({icon,media,name,meta,savedAt,size,openIcon,onOpen,onEdit,o
 }
 
 function OfflineThumbnail({item}:{item:OfflineMedia}){
- const localUrl=useMemo(()=>URL.createObjectURL(item.blob),[item.blob]);
- useEffect(()=>()=>URL.revokeObjectURL(localUrl),[localUrl]);
+ const [localUrl,setLocalUrl]=useState<string>();
+ const needsLocal=!item.file.thumbnail_url&&['image','video'].includes(item.file.file_type);
+ useEffect(()=>{
+   if(!needsLocal)return;
+   const url=URL.createObjectURL(item.blob);setLocalUrl(url);
+   return()=>URL.revokeObjectURL(url);
+ },[item.blob,needsLocal]);
  const token=localStorage.getItem('access_token')||'';
  const remote=item.file.thumbnail_url?`${item.file.thumbnail_url}${item.file.thumbnail_url.includes('?')?'&':'?'}token=${encodeURIComponent(token)}`:'';
  if(remote)return <img src={remote} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" onError={event=>{event.currentTarget.style.display='none'}}/>;

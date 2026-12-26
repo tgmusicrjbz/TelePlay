@@ -1,4 +1,4 @@
-import {render} from '@testing-library/react';
+import {render,waitFor} from '@testing-library/react';
 import {describe,expect,it} from 'vitest';
 import MarkdownContent from '../components/MarkdownContent';
 import {applyInlineStyleChange,rangeForInlineSelection,removeInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,updateInlineStyle} from './inlineTextStyles';
@@ -109,7 +109,7 @@ describe('inline text formatting',()=>{
         expect(resolveInlineSelection(changed.content,restored!)?.start).toBe(changed.selection.start);
     });
 
-    it('toggles strike, code and equation markup around the same selection',()=>{
+    it('toggles strike, code and equation markup around the same selection',async()=>{
         const selected={start:0,end:3,text:'x+y'};
         for(const [kind,expected,selector] of [
             ['strike','~~x+y~~','del'],
@@ -120,7 +120,7 @@ describe('inline text formatting',()=>{
             expect(changed.content).toBe(expected);
             expect(applyInlineStyleChange(changed.content,changed.selection,{kind})?.content).toBe('x+y');
             const {container,unmount}=render(<MarkdownContent content={changed.content}/>);
-            expect(container.querySelector(selector)).not.toBeNull();
+            await waitFor(()=>expect(container.querySelector(selector)).not.toBeNull(),{timeout:4000});
             unmount();
         }
     });
@@ -133,13 +133,13 @@ describe('inline text formatting',()=>{
         expect(removeInlineSelection('`code`',{start:1,end:5,text:'code'})).toBe('');
     });
 
-    it('can mark previously highlighted text as code or an equation',()=>{
+    it('can mark previously highlighted text as code or an equation',async()=>{
         const source='[x+y](komod-style://highlight/yellow)';
         const selected={start:1,end:4,text:'x+y',...sourceStyleAt(source,1,4)};
         for(const [kind,selector] of [['code','code'],['equation','.katex']] as const){
             const changed=applyInlineStyleChange(source,selected,{kind})!;
             const {container,unmount}=render(<MarkdownContent content={changed.content}/>);
-            expect(container.querySelector(`[data-inline-style-start] ${selector}`)).not.toBeNull();
+            await waitFor(()=>expect(container.querySelector(`[data-inline-style-start] ${selector}`)).not.toBeNull(),{timeout:4000});
             unmount();
         }
     });

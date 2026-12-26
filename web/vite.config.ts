@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type ResolvedConfig } from 'vite'
+import { compactClasses } from './scripts/compact-classes.mjs'
 import react from '@vitejs/plugin-react'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -14,11 +15,14 @@ async function filesUnder(directory: string): Promise<string[]> {
 }
 
 function injectOfflineBuildAssets() {
+    let outputDirectory: string
     return {
         name: 'komod-offline-build-assets',
         apply: 'build' as const,
+        configResolved(config: ResolvedConfig) {
+            outputDirectory = path.resolve(config.root, config.build.outDir)
+        },
         async closeBundle() {
-            const outputDirectory = path.resolve(__dirname, 'dist')
             const workerPath = path.join(outputDirectory, 'sw.js')
             const assetsDirectory = path.join(outputDirectory, 'assets')
             const manifestPath = path.join(outputDirectory, '.vite', 'manifest.json')
@@ -65,7 +69,10 @@ function injectOfflineBuildAssets() {
                 .forEach(([key]) => collectStaticImports(key))
             const coreAssets = [...core].filter(file => assets.includes(file)).sort()
             const optionalAssets = assets.filter(file => !core.has(file))
-            const indexHtml = await readFile(indexPath, 'utf8')
+            const library = Object.values(manifest).find(chunk => chunk.name === 'FileBrowser')
+            const indexHtml = (await readFile(indexPath, 'utf8')).replace(
+                '</head>', library ? `    <meta name="komod-library-module" content="/${library.file}" />\n  </head>` : '</head>',
+            )
             const worker = await readFile(workerPath, 'utf8')
             const buildId = createHash('sha256')
                 .update(indexHtml)
@@ -92,7 +99,7 @@ function injectOfflineBuildAssets() {
 }
 
 export default defineConfig({
-    plugins: [react(), injectOfflineBuildAssets()],
+    plugins: [react(), compactClasses(async () => (await filesUnder(path.resolve(__dirname,'src'))).filter(file=>/\.(?:tsx?|css)$/.test(file))), injectOfflineBuildAssets()],
     // Consolidate identical license notices (notably one per Lucide icon).
     esbuild: { legalComments: 'eof' },
     build: {

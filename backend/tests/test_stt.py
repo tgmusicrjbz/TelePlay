@@ -6,6 +6,9 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+
+from pydantic import SecretStr
 
 _temp = tempfile.TemporaryDirectory()
 os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{(Path(_temp.name) / 'stt.sqlite').as_posix()}")
@@ -17,7 +20,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.database import Base, async_session, engine
-from app.models import ProcessingJob, User
+from app.models import File, ProcessingJob, User
 from app.processing_jobs import create_job, delete_finished_jobs, delete_job, job_status, list_job_statuses, load_jobs
 from app.stt import GeminiSTTProvider, IncompleteTranscriptError, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media
 from app.tts import GeminiRequestError
@@ -182,6 +185,47 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         result = queue.cancel(job.id, 3)
         self.assertEqual(result["state"], "cancelled")
         self.assertTrue(queue.controls[job.id])
+
+    async def test_worker_only_queue_uploads_long_voice_without_splitting(self):
+        async with async_session() as db:
+            user = User(telegram_id=778898)
+            db.add(user)
+            await db.flush()
+            source = File(
+                user_id=user.id, file_id="worker-source", file_unique_id="worker-source",
+                channel_message_id=123, file_name="voice.ogg", file_size=11,
+                mime_type="audio/ogg", file_type="audio", duration=960,
+            )
+            db.add(source)
+            await db.flush()
+            job = STTJob(user.id, source.id, "رونویسی", None, output_mode="temporary")
+            await db.commit()
+
+        async def download(_message, file_name):
+            Path(file_name).write_bytes(b"OggS sample")
+            return file_name
+
+        telegram_client = SimpleNamespace(get_messages=AsyncMock(return_value=object()), download_media=download)
+        queue = STTQueue(GeminiSTTProvider([]))
+        with (
+            patch("app.stt.settings.transcribe_api_key", SecretStr("worker-test")),
+            patch("app.stt.telegram.tg_client", telegram_client),
+            patch("app.stt.supports_background_jobs", new_callable=AsyncMock, return_value=False),
+            patch("app.stt.split_long_media") as split,
+            patch("app.stt.transcribe_file", new_callable=AsyncMock, return_value="متن کامل.") as transcribe,
+        ):
+            try:
+                await queue.enqueue(job)
+                await queue.queue.join()
+            finally:
+                await queue.stop()
+
+        split.assert_not_called()
+        transcribe.assert_awaited_once()
+        path, mime_type, key = transcribe.await_args.args
+        self.assertEqual((path.suffix, mime_type, key), (".ogg", "audio/ogg", "worker-test"))
+        result = await job_status(job.id, job.user_id, "stt")
+        self.assertEqual((result["state"], result["content"]), ("done", "متن کامل."))
 
     async def test_pending_job_is_recovered_after_queue_restart(self):
         async with async_session() as db:

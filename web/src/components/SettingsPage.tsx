@@ -131,7 +131,6 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const unlockVault = useUnlockVault();
     const [theme, setTheme] = useState<ActiveTheme>(getStoredTheme);
     const [miniPlayerDefault,setMiniPlayerDefault]=useState<'badge'|'bar'>(()=>localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
-    const [settingsSearchOpen,setSettingsSearchOpen]=useState(false);
     const settingsSearchRef=useRef<HTMLInputElement>(null);
     const [settingsViewMenuOpen,setSettingsViewMenuOpen]=useState(false);
     const [allSettingsGroupsOpen,setAllSettingsGroupsOpen]=useState(()=>localStorage.getItem('komod-settings-groups-mode')==='open');
@@ -407,24 +406,23 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
 
     return <SettingsSectionContext.Provider value={selectedSubsection}>
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
-        <div className="app-section mx-auto w-full max-w-5xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8">
+        <div className={`app-section mx-auto w-full max-w-5xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
         <header className="mb-4 flex min-w-0 items-start gap-3">
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className={`min-w-0 flex-1 ${view === 'tts' ? 'lg:hidden' : ''}`}><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
-            <div className={`relative flex min-w-0 shrink-0 items-center gap-1.5 ${view==='home'?'w-full rounded-2xl border border-white/[.07] bg-dark-900/65 p-1.5':''}`}>
+            <div className={`relative flex min-w-0 shrink-0 items-center gap-1.5 ${view==='home'?'w-full flex-wrap rounded-2xl border border-white/[.07] bg-dark-900/65 p-1.5 md:flex-nowrap':''}`}>
                 {view==='home'&&<>
-                    <button type="button" className="btn-icon h-10 w-10 shrink-0 md:hidden" onClick={()=>{setSettingsSearchOpen(!settingsSearchOpen);setSettingsViewMenuOpen(false);setSettingsQuery('');if(!settingsSearchOpen)requestAnimationFrame(()=>settingsSearchRef.current?.focus())}} aria-label={settingsSearchOpen?'بستن جست‌وجو در تنظیمات':'جست‌وجو در تنظیمات'} title="جست‌وجو در تنظیمات"><Search className="h-4 w-4"/></button>
-                    <div className={`relative min-w-0 flex-1 md:block ${settingsSearchOpen?'block':'hidden'}`}>
+                    <div className="relative min-w-0 flex-1 basis-[calc(100%-3rem)] md:basis-0">
                         <Search aria-hidden="true" className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-dark-400"/>
-                        <input ref={settingsSearchRef} value={settingsQuery} onChange={event=>setSettingsQuery(event.target.value)} className="input h-10 w-full !pr-9 !pl-10 text-right" placeholder="جست‌وجو در تنظیمات" aria-label="جست‌وجو در تنظیمات"/>
+                        <input type="search" autoComplete="off" ref={settingsSearchRef} value={settingsQuery} onChange={event=>setSettingsQuery(event.target.value)} className="input h-11 w-full !pr-9 !pl-10 text-right text-base [&::-webkit-search-cancel-button]:appearance-none md:h-10 md:text-sm" placeholder="جست‌وجو در تنظیمات" aria-label="جست‌وجو در تنظیمات"/>
                         {settingsQuery&&<button type="button" title="پاک‌کردن جست‌وجو" aria-label="پاک‌کردن جست‌وجو" className="btn-icon absolute inset-y-0 left-0 w-10 text-dark-200" onClick={()=>{setSettingsQuery('');settingsSearchRef.current?.focus()}}><X className="h-4 w-4"/></button>}
                     </div>
                     <button type="button" onClick={()=>changeConnectionMode(!forceOffline)} className={`btn-icon h-10 w-10 shrink-0 ${forceOffline?'bg-amber-500/10 text-amber-300':'text-emerald-300'}`} title={forceOffline?'حالت آفلاین فعال؛ رفتن به آنلاین':'حالت آنلاین؛ رفتن به آفلاین'} aria-label={forceOffline?'حالت آفلاین فعال؛ رفتن به آنلاین':'حالت آنلاین؛ رفتن به آفلاین'}>{forceOffline?<WifiOff className="h-4 w-4"/>:<Wifi className="h-4 w-4"/>}</button>
-                    {!settingsSearchOpen&&<div className="flex flex-1 items-center gap-1.5 md:hidden">
+                    <div className="flex w-full shrink-0 items-center gap-1 md:hidden">
                         <button type="button" onClick={()=>{const next=!allSettingsGroupsOpen;setAllSettingsGroupsOpen(next);setAllSettingsGroups(next)}} className="btn-icon h-10 w-10 shrink-0" title={allSettingsGroupsOpen?'بستن همه بخش‌ها':'بازکردن همه بخش‌ها'} aria-label={allSettingsGroupsOpen?'بستن همه بخش‌ها':'بازکردن همه بخش‌ها'}>{allSettingsGroupsOpen?<FoldVertical className="h-4 w-4"/>:<UnfoldVertical className="h-4 w-4"/>}</button>
                         <div className="relative mr-auto sm:hidden"><button type="button" className="btn-icon h-10 w-10" aria-label="انتخاب نمای تنظیمات" title="انتخاب نمای تنظیمات" aria-expanded={settingsViewMenuOpen} onClick={()=>setSettingsViewMenuOpen(value=>!value)}>{homeLayout==='list'?<List className="h-4 w-4"/>:homeLayout==='compact'?<Grid2X2 className="h-4 w-4"/>:<LayoutGrid className="h-4 w-4"/>}</button>{settingsViewMenuOpen&&<div role="menu" className="absolute left-0 top-full z-[110] mt-2 w-36 rounded-2xl border border-white/10 bg-dark-900 p-1.5 shadow-2xl">{([{value:'cards',label:'کارت‌ها',icon:<LayoutGrid className="h-4 w-4"/>},{value:'list',label:'فهرست',icon:<List className="h-4 w-4"/>},{value:'compact',label:'فشرده',icon:<Grid2X2 className="h-4 w-4"/>}] as const).map(item=><button type="button" role="menuitemradio" aria-checked={homeLayout===item.value} key={item.value} onClick={()=>{setHomeLayout(item.value);localStorage.setItem('komod-settings-home-layout',item.value);setSettingsViewMenuOpen(false)}} className={`flex min-h-10 w-full items-center gap-2 rounded-xl px-2 text-right text-xs ${homeLayout===item.value?'bg-primary-500/15 text-primary-100':'text-dark-300 hover:bg-white/[.05]'}`}>{item.icon}{item.label}</button>)}</div>}</div>
                         <div className="mr-auto hidden sm:block"><SettingsLayoutPicker value={homeLayout} onChange={next=>{setHomeLayout(next);localStorage.setItem('komod-settings-home-layout',next)}}/></div>
-                    </div>}
+                    </div>
                 </>}
             </div>
         </header>
@@ -433,16 +431,16 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
 
         {view === 'home' && <div className="space-y-5">
             {settingsQuery.trim()&&<section className="rounded-2xl border border-white/[.07] bg-dark-900/65 p-2">
-                <div className="grid gap-1 sm:grid-cols-2">{settingsSearchResults.length?settingsSearchResults.map(item=><button type="button" key={item.view} onClick={()=>{setSettingsQuery('');setSettingsSearchOpen(false);setActiveSubsection(null);setView(item.view)}} className="flex min-h-14 items-center gap-3 rounded-xl px-3 text-right transition hover:bg-white/[.055] focus-visible:bg-white/[.055]"><Search className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{item.title}</strong><small className="block truncate text-dark-400">{item.text}</small></span><ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/></button>):<p className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}</div>
+                <div className="grid gap-1 sm:grid-cols-2">{settingsSearchResults.length?settingsSearchResults.map(item=><button type="button" key={item.view} onClick={()=>{setSettingsQuery('');setActiveSubsection(null);setView(item.view)}} className="flex min-h-14 items-center gap-3 rounded-xl px-3 text-right transition hover:bg-white/[.055] focus-visible:bg-white/[.055]"><Search className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{item.title}</strong><small className="block truncate text-dark-400">{item.text}</small></span><ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/></button>):<p className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}</div>
             </section>}
             <section className="overflow-hidden rounded-2xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85">
                 <div className="grid min-w-0 divide-y divide-white/[.07] sm:grid-cols-2 sm:divide-y-0 sm:divide-x">
                     <ProfileSummaryCard user={user} title={displayName}/>
                     <StorageSummary storage={storage}/>
                 </div>
-                <div className="border-t border-white/[.07] px-3 py-2">
-                    {user?.is_admin ? <AdminVersionCard compact/> : <p className="text-xs text-dark-300">نسخه رابط <bdi dir="ltr" className="inline-block">{document.querySelector<HTMLMetaElement>('meta[name="komod-build-id"]')?.content.slice(0,7) || '…'}</bdi></p>}
-                </div>
+                {user?.is_admin && <div className="border-t border-white/[.07] px-3 py-2">
+                    <AdminVersionCard compact/>
+                </div>}
             </section>
             {visibleQuickSettings.length>0&&<section aria-label="دسترسی سریع تنظیمات" className="min-w-0">
 

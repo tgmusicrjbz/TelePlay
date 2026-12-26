@@ -48,6 +48,59 @@ limiter = Limiter(key_func=get_remote_address)
 logger = logging.getLogger(__name__)
 
 
+def _caption_updates(rows):
+    import json
+    from .caption_metadata import extract_tags_from_caption
+
+    changes = []
+    for file_id, description, settings_json in rows:
+        try:
+            exclusions = json.loads(settings_json or "[]")
+        except (TypeError, ValueError):
+            exclusions = []
+        tags = extract_tags_from_caption(description, exclusions if isinstance(exclusions, list) else [])
+        if tags:
+            changes.append(dict(target_id=file_id, caption=description,
+                                tags_json=json.dumps(tags, ensure_ascii=False)))
+    return changes
+
+
+async def backfill_caption_tags() -> None:
+    """Bound memory and release the connection while processing each batch."""
+    from sqlalchemy import bindparam, or_, select, update
+    from .database import async_session
+    from .models import AppSetting, File, User
+
+    marker = "caption_tag_backfill_v1"
+    empty = or_(File.tags_json.is_(None), File.tags_json == "", File.tags_json == "[]")
+    batch = (select(File.id, File.description, User.tag_exclusions_json)
+             .join(User, User.id == File.user_id)
+             .where(File.description.isnot(None), empty).order_by(File.id).limit(128))
+    # Do not overwrite captions or tags edited after the read.
+    save = update(File.__table__).where(
+        File.id == bindparam("target_id"), File.description == bindparam("caption"), empty,
+    ).values(tags_json=bindparam("tags_json"))
+    changed = 0
+    last_id = None
+    async with async_session() as db:
+        if await db.get(AppSetting, marker) is not None:
+            return
+        while True:
+            rows = (await db.execute(batch if last_id is None else batch.where(File.id > last_id))).all()
+            if not rows:
+                break
+            last_id = rows[-1].id
+            await db.commit()
+            changes = await asyncio.to_thread(_caption_updates, rows)
+            if changes:
+                result = await db.execute(save, changes)
+                changed += max(0, result.rowcount)
+                await db.commit()
+        await db.merge(AppSetting(key=marker, value="done"))
+        await db.commit()
+    logger.info("Caption tag backfill completed: updated=%s", changed)
+
+
 async def run_startup_maintenance() -> None:
     """Run non-critical migrations after the API has become available.
 
@@ -58,33 +111,7 @@ async def run_startup_maintenance() -> None:
     """
     await asyncio.sleep(2)
     try:
-        from .caption_metadata import extract_tags_from_caption
-        from .models import AppSetting, File, User
-        from .database import async_session
-        from sqlalchemy import select
-        import json
-        marker_key = "caption_tag_backfill_v1"
-        async with async_session() as db:
-            marker = await db.get(AppSetting, marker_key)
-            if marker is None:
-                rows = (await db.execute(
-                    select(File, User).join(User, User.id == File.user_id).where(File.description.isnot(None))
-                )).all()
-                changed = 0
-                for file, owner in rows:
-                    if file.tags_json not in (None, "", "[]"):
-                        continue
-                    try:
-                        exclusions = json.loads(owner.tag_exclusions_json or "[]")
-                    except (TypeError, ValueError):
-                        exclusions = []
-                    tags = extract_tags_from_caption(file.description, exclusions)
-                    if tags:
-                        file.tags_json = json.dumps(tags, ensure_ascii=False)
-                        changed += 1
-                db.add(AppSetting(key=marker_key, value="done"))
-                await db.commit()
-                logger.info("Caption tag backfill finished once: updated=%s", changed)
+        await backfill_caption_tags()
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -166,6 +193,7 @@ async def start_dependent_workers() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - verify DB and start/stop external workers."""
+    started_at = time.monotonic()
     logger.info("Starting کمد Backend...")
     logger.info(
         "Database target: host=%s port=%s pool=%s",
@@ -190,7 +218,7 @@ async def lifespan(app: FastAPI):
                 exc_info=True,
             )
             await asyncio.sleep(delay)
-    logger.info("Database migration revision verified")
+    logger.info("Database migration revision verified in %.3fs", time.monotonic() - started_at)
     if not settings.data_encryption_key:
         logger.warning("DATA_ENCRYPTION_KEY is not configured; persistent secrets still use the JWT compatibility key")
     try:
@@ -200,6 +228,7 @@ async def lifespan(app: FastAPI):
             logger.info("Persistent secret rotation finished: rotated=%s unreadable=%s", rotated, unreadable)
     except Exception:
         logger.exception("Persistent secret rotation failed; startup will continue with the configured key ring")
+    logger.info("Startup checks completed in %.3fs", time.monotonic() - started_at)
     tasks = [asyncio.create_task(run_startup_maintenance(), name="startup-maintenance")]
     if settings.local_dev_mode:
         logger.warning("Local development mode is active: external Telegram, Drive and monitor workers are disabled")
@@ -286,7 +315,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Range", "X-Workspace-User", "X-Komod-Device-ID", "X-Komod-Device-Model"],
-    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "X-Request-ID", "X-Komod-OTP-Required", "Server-Timing"],
+    expose_headers=["ETag", "Content-Range", "Accept-Ranges", "Content-Length", "X-Request-ID", "X-Komod-OTP-Required", "Server-Timing"],
 )
 
 

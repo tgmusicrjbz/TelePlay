@@ -24,7 +24,8 @@ data class FolderDetail(
     @SerializedName("folder") val folder: Folder,
     @SerializedName("subfolders") val subfolders: List<Folder>,
     @SerializedName("files") val files: List<FileItem>,
-    @SerializedName("parent_path") val parentPath: List<Folder>?
+    @SerializedName("parent_path") val parentPath: List<Folder>?,
+    @SerializedName("has_more") val hasMore: Boolean = false
 )
 /**
  * Folder with children for recursive tree views.

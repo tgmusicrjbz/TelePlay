@@ -41,30 +41,37 @@ export default function PwaManager() {
     useEffect(() => {
         if (nativeApp || !('serviceWorker' in navigator) || !import.meta.env.PROD) return;
         let refreshing = false;
+        let disposed = false;
         const register = async () => {
             try {
-                const registration = await navigator.serviceWorker.register('/sw.js', {
+                const early = (window as Window & {komodWorker?: Promise<ServiceWorkerRegistration | undefined>}).komodWorker;
+                const registration = await early ?? await navigator.serviceWorker.register('/sw.js', {
                     scope: '/',
                     updateViaCache: 'none',
                 });
                 await navigator.serviceWorker.ready;
                 // Ask the browser to avoid evicting downloaded media and the
                 // complete application shell under storage pressure.
-                await navigator.storage?.persist?.().catch(() => false);
+                if (disposed) return;
+                void navigator.storage?.persist?.().catch(() => false);
+                let warmTimer: number | undefined;
                 const warmOffline = () => {
-                    if (navigator.onLine) registration.active?.postMessage({ type: 'WARM_OFFLINE' });
+                    window.clearTimeout(warmTimer);
+                    const link = (navigator as Navigator & {connection?: {saveData?: boolean;effectiveType?:string}}).connection;
+                    const slow = link?.saveData || /2g|3g/.test(link?.effectiveType ?? '');
+                    warmTimer = window.setTimeout(() => {
+                        if (navigator.onLine) registration.active?.postMessage({type:'WARM_OFFLINE', slow});
+                    }, slow ? 15000 : 2500);
                 };
                 warmOffline();
                 if (registration.waiting) setWaitingWorker(registration.waiting);
-                registration.addEventListener('updatefound', () => {
+                const onUpdate = () => {
                     const worker = registration.installing;
                     worker?.addEventListener('statechange', () => {
                         if (worker.state === 'installed' && navigator.serviceWorker.controller) setWaitingWorker(worker);
                     });
-                });
-                // One lightweight check at launch catches deployments even if
-                // the cached shell was opened before the next hourly timer.
-                if (navigator.onLine) void registration.update().catch(() => undefined);
+                };
+                registration.addEventListener('updatefound', onUpdate);
                 let lastCheck = Date.now();
                 const timer = window.setInterval(() => { lastCheck=Date.now(); void registration.update(); }, 60 * 60 * 1000);
                 const checkForUpdate = () => {
@@ -78,6 +85,8 @@ export default function PwaManager() {
                 window.addEventListener('online', warmOffline);
                 return () => {
                     window.clearInterval(timer);
+                    window.clearTimeout(warmTimer);
+                    registration.removeEventListener('updatefound', onUpdate);
                     document.removeEventListener('visibilitychange', checkForUpdate);
                     window.removeEventListener('focus', checkForUpdate);
                     window.removeEventListener('online', warmOffline);
@@ -87,7 +96,7 @@ export default function PwaManager() {
             }
         };
         let cleanup: (() => void) | undefined;
-        register().then(result => { cleanup = result; });
+        register().then(result => { if (disposed) result?.(); else cleanup = result; });
         const controllerChanged = () => {
             // A new shell reloads only when playback is idle.
             if (!updateRequested.current) return;
@@ -97,6 +106,7 @@ export default function PwaManager() {
         };
         navigator.serviceWorker.addEventListener('controllerchange', controllerChanged);
         return () => {
+            disposed = true;
             cleanup?.();
             navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);
         };

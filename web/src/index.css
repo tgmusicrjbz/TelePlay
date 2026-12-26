@@ -329,6 +329,7 @@ body {
 .komod-dock-item.is-active .komod-dock-dot { width: 1rem; }
 
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 900px) {
+  .mobile-workspace-trigger { display: none !important; }
   .komod-side-rail { display: flex !important; width: 4.25rem; overflow-y: auto; padding-block: .4rem; }
   .komod-side-rail nav { margin-top: .35rem; gap: .15rem; padding-inline: .25rem; }
   .komod-side-item { min-height: 2.85rem; gap: .1rem; border-radius: .8rem; font-size: .56rem; }

@@ -12,7 +12,7 @@ from passlib.context import CryptContext
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, defer
 
 from ..auth import create_room_stream_token, get_current_user, verify_token_payload
 from ..config import get_settings
@@ -140,10 +140,13 @@ def _room_file(file: File, room: WatchRoom, owner: User, viewer: User) -> dict:
     return data
 
 
-async def _serialize(db: AsyncSession, room: WatchRoom, viewer: User, include_messages: bool = False) -> dict:
-    owner = await db.get(User, room.owner_user_id)
-    rows = (await db.execute(select(RoomMember, User).join(User, User.id == RoomMember.user_id).where(RoomMember.room_id == room.id).order_by(RoomMember.joined_at))).all()
-    files = await _files(db, room)
+async def _serialize(db: AsyncSession, room: WatchRoom, viewer: User, include_messages: bool = False, *, batch=None) -> dict:
+    if batch is not None:
+        owner, rows, files = batch
+    else:
+        owner = await db.get(User, room.owner_user_id)
+        rows = (await db.execute(select(RoomMember, User).join(User, User.id == RoomMember.user_id).where(RoomMember.room_id == room.id).order_by(RoomMember.joined_at))).all()
+        files = await _files(db, room)
     payload = {
         "id": room.id, "name": room.name, "theme": room.theme, "has_password": bool(room.password_hash),
         "max_members": room.max_members, "chat_enabled": room.chat_enabled, "voice_enabled": room.voice_enabled,
@@ -165,7 +168,22 @@ async def _serialize(db: AsyncSession, room: WatchRoom, viewer: User, include_me
 async def list_rooms(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await _cleanup_expired(db)
     rooms = (await db.execute(select(WatchRoom).join(RoomMember, RoomMember.room_id == WatchRoom.id).where(RoomMember.user_id == user.id, WatchRoom.expires_at > datetime.utcnow()).order_by(WatchRoom.updated_at.desc()))).scalars().all()
-    return [await _serialize(db, room, user) for room in rooms]
+    if not rooms:
+        return []
+    ids = [room.id for room in rooms]
+    owners = {owner.id: owner for owner in await db.scalars(
+        select(User).options(defer(User.profile_photo)).where(User.id.in_({room.owner_user_id for room in rooms})))}
+    members = {key: [] for key in ids}
+    items = {key: [] for key in ids}
+    for member, member_user in await db.execute(select(RoomMember, User).options(defer(User.profile_photo)).join(User, User.id == RoomMember.user_id)
+            .where(RoomMember.room_id.in_(ids)).order_by(RoomMember.joined_at)):
+        members[member.room_id].append((member, member_user))
+    for key, file in await db.execute(select(RoomItem.room_id, File).join(File, File.id == RoomItem.file_id)
+            .where(RoomItem.room_id.in_(ids)).options(defer(File.search_text), selectinload(File.watch_progress))
+            .order_by(RoomItem.position, RoomItem.id)):
+        items[key].append(file)
+    return [await _serialize(db, room, user, batch=(owners[room.owner_user_id], members[room.id], items[room.id]))
+            for room in rooms if room.owner_user_id in owners]
 
 
 @router.post("", status_code=201)

@@ -1,0 +1,133 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { api, TelegramFile, useAllFiles, useFiles } from '../lib/api';
+import { useAppStore } from '../lib/store';
+import { LibraryCards } from './FileCard';
+import ContentPreview from './ContentPreview';
+
+const item = (id:number):TelegramFile => ({
+    user_id:1, folder_id:null, file_id:String(id), file_unique_id:String(id),
+    description:null, mime_type:'audio/mpeg', duration:180, width:null, height:null,
+    updated_at:'2026-01-01', thumbnail_url:null,
+    id, file_name:'track-'+id, file_type:'audio', file_size:1234,
+    stream_url:'/api/stream/'+id, created_at:'2026-01-01', tags:[],
+});
+
+afterEach(()=>{
+    useAppStore.setState({contentPreviewFile:null});
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
+it('fetches only the requested picker pages and scopes the root separately',async()=>{
+    const client=new QueryClient();
+    const get=vi.spyOn(api,'get').mockImplementation(async (_,config)=>{
+        const {page}=config?.params as {page:number};
+        return {data:{page,per_page:100,total:10000,files:[item(page)]}};
+    });
+    const {result,rerender,unmount}=renderHook(
+        (folder:number|null|undefined)=>useAllFiles('audio,video',undefined,'created:desc',true,folder),
+        {initialProps:undefined as number|null|undefined,wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>},
+    );
+    await waitFor(()=>expect(result.current.hasNextPage).toBe(true));
+    expect(get).toHaveBeenCalledTimes(1);
+    await act(async()=>{await result.current.fetchNextPage()});
+    await waitFor(()=>expect(result.current.data?.files.map(file=>file.id)).toEqual([1,2]));
+    expect(get.mock.calls[1][1]?.params).toMatchObject({page:2,after_id:1});
+    rerender(null);
+    await waitFor(()=>expect(get).toHaveBeenCalledTimes(3));
+    expect(get.mock.calls[2][1]?.params).toMatchObject({page:1,root_only:true});
+    rerender(42);
+    await waitFor(()=>expect(get).toHaveBeenCalledTimes(4));
+    expect(get.mock.calls[3][1]?.params).toMatchObject({page:1,folder_id:42});
+    unmount();
+    client.clear();
+});
+
+it('keeps measured selection slots and restores cards with current handlers',()=>{
+    const nodes=new Set<Element>();
+    let deliver:IntersectionObserverCallback;
+    vi.stubGlobal('IntersectionObserver',class{
+        constructor(cb:IntersectionObserverCallback){deliver=cb}
+        observe(node:Element){nodes.add(node)}
+        unobserve(node:Element){nodes.delete(node)}
+    });
+    const client=new QueryClient();
+    const list=Array.from({length:120},(_,i)=>item(i+1));
+    const grid=(play:()=>void,files=list,selected=new Set<number>())=><QueryClientProvider client={client}>
+        <LibraryCards files={files} selected={selected} transcripts={new Set()} viewMode="grid"
+            onPlay={play} onSelect={()=>{}}/>
+    </QueryClientProvider>;
+    const original=vi.fn(),latest=vi.fn();
+    const {container,rerender,unmount}=render(grid(original));
+    const show=(start:number)=>act(()=>deliver([...nodes].map(target=>{
+        const id=Number(target.getAttribute('data-file-id'));
+        return {target,isIntersecting:id>=start&&id<start+12,boundingClientRect:{height:146}} as IntersectionObserverEntry;
+    }),{} as IntersectionObserver));
+    show(1);
+    expect(container.querySelectorAll('.library-card')).toHaveLength(12);
+    expect(container.querySelectorAll('[data-file-id]')).toHaveLength(120);
+    expect(container.querySelector('[data-file-id="120"]')).toHaveStyle({height:'146px'});
+    show(109);
+    rerender(grid(latest));
+    fireEvent.click(container.querySelector('.library-card[data-file-id="120"]')!);
+    expect(latest).toHaveBeenCalledOnce();
+    expect(original).not.toHaveBeenCalled();
+    const first=container.querySelector('[data-file-id="1"]');
+    rerender(grid(latest,[...list,item(121)],new Set([1])));
+    expect(container.querySelector('[data-file-id="1"]')).toBe(first);
+    expect(first).toHaveAttribute('data-selected','true');
+    expect(container.querySelectorAll('[data-file-id]')).toHaveLength(121);
+    show(1);
+    expect(container.querySelector('.library-card[data-file-id="1"]')).toBeTruthy();
+    unmount();
+    expect(nodes.size).toBe(0);
+    client.clear();
+});
+
+it('releases offline image URLs through twenty open and close cycles',()=>{
+    const client=new QueryClient();
+    vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
+    const get=vi.spyOn(api,'get').mockResolvedValue({data:{files:[]}});
+    const create=vi.fn(()=> 'blob:preview-'+Math.random());
+    const revoke=vi.fn();
+    vi.stubGlobal('URL',class extends URL{static createObjectURL=create;static revokeObjectURL=revoke});
+    vi.stubGlobal('ResizeObserver',class{observe(){} disconnect(){} unobserve(){}});
+    vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}));
+    const {unmount}=render(<QueryClientProvider client={client}><ContentPreview/></QueryClientProvider>);
+    for(let id=1;id<=20;id++){
+        act(()=>useAppStore.setState({contentPreviewFile:{...item(id),file_type:'image',offlineBlob:new Blob(['preview'])}}));
+        act(()=>useAppStore.setState({contentPreviewFile:null}));
+    }
+    unmount();
+    expect(get).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(20);
+    expect(revoke.mock.calls.map(([url])=>url)).toEqual(create.mock.results.map(result=>result.value));
+    client.clear();
+});
+
+it('seeks from the previous library page only for matching filters',async()=>{
+    const client=new QueryClient();
+    const get=vi.spyOn(api,'get').mockImplementation(async (_,config)=>{
+        const {page}=config?.params as {page:number};
+        return {data:{page,per_page:50,total:500,files:Array.from({length:50},(_,i)=>item((page-1)*50+i+1))}};
+    });
+    const {result,rerender,unmount}=renderHook(
+        ({page,folder})=>useFiles(folder,undefined,undefined,page,'name:asc'),
+        {initialProps:{page:1,folder:14},wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>},
+    );
+    await waitFor(()=>expect(result.current.data?.page).toBe(1));
+    rerender({page:2,folder:14});
+    await waitFor(()=>expect(result.current.data?.page).toBe(2));
+    expect(get.mock.calls[1][1]?.params).toMatchObject({page:2,after_id:50});
+    rerender({page:3,folder:29});
+    await waitFor(()=>expect(result.current.data?.page).toBe(3));
+    expect(get.mock.calls[2][1]?.params).not.toHaveProperty('after_id');
+    await act(async()=>{await client.invalidateQueries({queryKey:['files'],refetchType:'none'})});
+    rerender({page:3,folder:14});
+    await waitFor(()=>expect(get).toHaveBeenCalledTimes(4));
+    expect(get.mock.calls[3][1]?.params).not.toHaveProperty('after_id');
+    unmount();
+    client.clear();
+});

@@ -14,7 +14,8 @@ from jose import jwt, JWTError
 from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import bindparam, select, text
+from sqlalchemy import bindparam, select, text, and_
+from sqlalchemy.orm import defer
 
 from .config import get_settings
 from .database import get_db
@@ -149,6 +150,9 @@ def verify_short_link_token(token: str) -> Optional[dict]:
     """Verify and unpack a compact file/message link."""
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        # Only accept the canonical unpadded encoding emitted by this service.
+        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != token:
+            return None
         expected_size = _SHORT_LINK_STRUCT.size + _SHORT_LINK_SIGNATURE_BYTES
         if len(raw) != expected_size:
             return None
@@ -182,6 +186,9 @@ def create_recipient_delivery_token(recipient_telegram_id: int, chat_id: int, me
 def verify_recipient_delivery_token(token: str) -> Optional[dict]:
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        # Only accept the canonical unpadded encoding emitted by this service.
+        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != token:
+            return None
         expected_size = _RECIPIENT_DELIVERY_STRUCT.size + _RECIPIENT_DELIVERY_SIGNATURE_BYTES
         if len(raw) != expected_size:
             return None
@@ -306,8 +313,18 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    result = await db.execute(select(User).where(User.telegram_id == telegram_id))
-    user = result.scalar_one_or_none()
+    session_id = payload.get("sid") if payload else None
+    statement = select(User).where(User.telegram_id == telegram_id)
+    if request and request.url.path.startswith(("/api/files", "/api/folders", "/api/stream/", "/api/playlists", "/api/packs")):
+        statement = statement.options(defer(User.profile_photo))
+    if session_id:
+        statement = statement.add_columns(AuthSession).outerjoin(AuthSession, and_(
+            AuthSession.id == session_id, AuthSession.user_id == User.id,
+        ))
+        row = (await db.execute(statement)).one_or_none()
+        user, session = row if row else (None, None)
+    else:
+        user = (await db.execute(statement)).scalar_one_or_none()
     
     if not user:
         raise HTTPException(
@@ -329,11 +346,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    session_id = payload.get("sid") if payload else None
     if session_id:
-        session = (await db.execute(select(AuthSession).where(
-            AuthSession.id == session_id, AuthSession.user_id == user.id
-        ))).scalar_one_or_none()
         if session is None or session.revoked_at is not None:
             raise HTTPException(status_code=401, detail="Session has been revoked")
         if session.last_seen_at < datetime.utcnow() - timedelta(minutes=5):

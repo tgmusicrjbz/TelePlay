@@ -84,12 +84,12 @@ self.addEventListener('install', event => {
 });
 
 let optionalWarmPromise = null;
-function warmOptionalAssets() {
+function warmOptionalAssets(slow) {
   if (optionalWarmPromise) return optionalWarmPromise;
   optionalWarmPromise = (async () => {
     const cache = await caches.open(CACHE_NAME);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(4, OPTIONAL_BUILD_ASSETS.length) }, async () => {
+    const workers = Array.from({ length: Math.min(slow ? 1 : 2, OPTIONAL_BUILD_ASSETS.length) }, async () => {
       while (cursor < OPTIONAL_BUILD_ASSETS.length) {
         const asset = OPTIONAL_BUILD_ASSETS[cursor++];
         if (await cache.match(asset)) continue;
@@ -126,7 +126,7 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
-  if (event.data?.type === 'WARM_OFFLINE') event.waitUntil(warmOptionalAssets());
+  if (event.data?.type === 'WARM_OFFLINE') event.waitUntil(warmOptionalAssets(event.data.slow));
 });
 
 self.addEventListener('fetch', event => {
@@ -153,7 +153,8 @@ self.addEventListener('fetch', event => {
   // Cache only small thumbnails. Full image/media streams can be very large and
   // belong to the explicit offline-download store instead of the shell cache.
   const isCoverRequest = request.destination === 'image' && /^\/api\/stream\/\d+\/thumbnail$/.test(url.pathname);
-  if (isCoverRequest) {
+  // Playlist covers use authenticated HTTP revalidation and the server-side thumbnail cache.
+  if (isCoverRequest && !url.searchParams.has('playlist_cover')) {
     event.respondWith(
       caches.open(COVER_CACHE).then(async cache => {
         // Access tokens rotate. Cache by resource/workspace instead of the token,
@@ -162,6 +163,8 @@ self.addEventListener('fetch', event => {
         cacheUrl.searchParams.delete('token');
         const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
         const cached = await cache.match(cacheKey);
+        const stamp = Date.parse(cached?.headers.get('date') || '');
+        if (cached && Date.now() >= stamp && Date.now() - stamp < 60000) return cached;
         const network = fetch(request).then(async response => {
           if (response.ok) {
             await cache.put(cacheKey, response.clone());

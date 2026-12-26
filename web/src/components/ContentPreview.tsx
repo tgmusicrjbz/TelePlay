@@ -5,7 +5,8 @@ import { api, canPreviewText, type TelegramFile, useFiles, useRefineSTTText, use
 import { useAppStore } from '../lib/store';
 import { cacheTextFile, getOfflineText, updateOfflineTextDraft } from '../lib/offline';
 import CustomSelect from './CustomSelect';
-import MarkdownContent, { MarkdownInline } from './MarkdownContent';
+import { lazy, Suspense } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import EmbeddedImageStrip from './EmbeddedImageStrip';
 import InternalFileLinkPicker from './InternalFileLinkPicker';
 import ZoomableImage from './ZoomableImage';
@@ -14,11 +15,33 @@ import { downloadFileToDevice } from '../lib/deviceDownload';
 import {shortcutAction} from '../lib/keyboardShortcuts';
 import {applyInlineStyleChange,highlightColors,InlineSourceSelection,InlineStyleChange,rangeForInlineSelection,removeInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,textColors,updateInlineStyle} from '../lib/inlineTextStyles';
 
+const Reader = lazy(() => import('./MarkdownContent'));
+const Inline = lazy(() => import('./MarkdownContent').then(module => ({default:module.MarkdownInline})));
+function MarkdownContent(props: React.ComponentProps<typeof Reader>) {
+    return <Suspense fallback={<div className="whitespace-pre-wrap">{props.content}</div>}><Reader {...props}/></Suspense>;
+}
+function MarkdownInline(props: React.ComponentProps<typeof Inline>) {
+    return <Suspense fallback={props.content}><Inline {...props}/></Suspense>;
+}
 const readerFonts=markdownFonts;
 const emptyImageItems:TelegramFile[]=[];
 
 export default function ContentPreview() {
-    const { contentPreviewFile: file, contentPreviewHistory, setContentPreviewFile, goBackContentPreview, addToast, isContentPreviewMinimized, setContentPreviewMinimized, isPlayerMinimized, previewFile } = useAppStore();
+    const { contentPreviewFile: file, contentPreviewHistory, setContentPreviewFile, goBackContentPreview, addToast, isContentPreviewMinimized, setContentPreviewMinimized, isPlayerMinimized, previewFile } = useAppStore(useShallow(state=>({
+        contentPreviewFile:state.contentPreviewFile,contentPreviewHistory:state.contentPreviewHistory,
+        setContentPreviewFile:state.setContentPreviewFile,goBackContentPreview:state.goBackContentPreview,
+        addToast:state.addToast,isContentPreviewMinimized:state.isContentPreviewMinimized,
+        setContentPreviewMinimized:state.setContentPreviewMinimized,isPlayerMinimized:state.isPlayerMinimized,
+        previewFile:state.previewFile,
+    })));
+    const [localSource,setLocalSource]=useState<{blob:Blob;url:string}>();
+    useLayoutEffect(()=>{
+        const blob=file?.offlineBlob;
+        if(!blob){setLocalSource(undefined);return}
+        const url=URL.createObjectURL(blob);
+        setLocalSource({blob,url});
+        return ()=>URL.revokeObjectURL(url);
+    },[file?.offlineBlob]);
     const [content, setContent] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
@@ -99,8 +122,8 @@ export default function ContentPreview() {
     const textReader = Boolean(file && (canPreviewText(file) || textFirst));
     const show = !!file && (textFirst || (file.file_type !== 'audio' && file.file_type !== 'video'));
     const isTouchSelection=window.matchMedia('(pointer: coarse)').matches||window.innerWidth<640;
-    const {data:imageLibrary}=useFiles(undefined,'image','',1,'created:desc');
-    const {data:imageNeighborhood}=useQuery({queryKey:['image-neighbors',file?.id],queryFn:async()=> (await api.get<{items:TelegramFile[]}>(`/files/${file!.id}/image-neighbors`)).data,enabled:show&&file?.file_type==='image'&&!textFirst&&Boolean(file?.id&&file.id>0)&&navigator.onLine,staleTime:30_000});
+    const {data:imageNeighborhood,isError:neighborsFailed}=useQuery({queryKey:['image-neighbors',file?.id],queryFn:async()=> (await api.get<{items:TelegramFile[]}>(`/files/${file!.id}/image-neighbors`)).data,enabled:show&&file?.file_type==='image'&&!textFirst&&Boolean(file?.id&&file.id>0)&&navigator.onLine,staleTime:30_000});
+    const {data:imageLibrary}=useFiles(undefined,'image','',1,'created:desc',false,false,false,false,false,show&&file?.file_type==='image'&&!textFirst&&(!navigator.onLine||file.id<0||neighborsFailed));
     const imageItems=imageNeighborhood?.items||imageLibrary?.files||emptyImageItems;
     const imageIndex=file?.file_type==='image'?imageItems.findIndex(item=>item.id===file.id):-1;
     const showImageAt=(index:number)=>{const next=imageItems[index];if(next&&next.id!==file?.id){imageNavigationRef.current=true;setContentPreviewFile(next)}};
@@ -163,6 +186,7 @@ export default function ContentPreview() {
         localStorage.setItem('komod-reader-line-height', String(readerLineHeight));
         localStorage.setItem('komod-reader-tone', readerTone);
         localStorage.setItem('komod-reader-font', readerFont);
+        window.dispatchEvent(new Event('komod-reader-font-changed'));
         localStorage.setItem('komod-reader-wrap', readerWrap ? 'on' : 'off');
         localStorage.setItem('komod-reader-wide', readerWide ? 'on' : 'off');
         localStorage.setItem('komod-reader-align', readerAlign);
@@ -205,7 +229,7 @@ export default function ContentPreview() {
                 if (!navigator.onLine) throw new Error('این متن هنوز برای استفاده آفلاین ذخیره نشده است.');
                 const { data } = await api.get<{ content: string }>(`/files/${file.id}/text`);
                 const normalized=repairLegacyInlineStyles(data.content);
-                await cacheTextFile(file, normalized);
+                void cacheTextFile(file, normalized).catch(()=>undefined);
                 return normalized;
             } catch (err) {
                 const cached = await getOfflineText(file.id);
@@ -244,9 +268,10 @@ export default function ContentPreview() {
 
     if (!file || !show) { captureInlineSelectionRef.current=()=>undefined; return null; }
     const token = localStorage.getItem('access_token');
-    const isBlob = file.stream_url.startsWith('blob:');
+    const localUrl=file.offlineBlob&&file.offlineBlob===localSource?.blob ? localSource.url : undefined;
+    const isBlob = Boolean(localUrl)||file.stream_url.startsWith('blob:');
     const separator = file.stream_url.includes('?') ? '&' : '?';
-    const authorizedUrl = isBlob ? file.stream_url : `${file.stream_url}${separator}token=${encodeURIComponent(token || '')}`;
+    const authorizedUrl = file.offlineBlob ? (localUrl||'') : isBlob ? file.stream_url : `${file.stream_url}${separator}token=${encodeURIComponent(token || '')}`;
     const url = imageRetry && !isBlob ? `${authorizedUrl}&retry=${imageRetry}` : authorizedUrl;
     const thumbnailUrl=file.thumbnail_url?(file.thumbnail_url.startsWith('blob:')?file.thumbnail_url:`${file.thumbnail_url}${file.thumbnail_url.includes('?')?'&':'?'}token=${encodeURIComponent(token||'')}`):'';
     const selectedImageUrl=imageQuality==='original'||!thumbnailUrl?url:thumbnailUrl;

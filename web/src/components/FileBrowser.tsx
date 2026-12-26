@@ -1,4 +1,7 @@
-import { UsersRound } from 'lucide-react';
+import ModalShell from './ModalShell';
+import { useVisualViewport } from '../lib/useVisualViewport';
+import { switchWorkspace } from '../lib/workspaces';
+import { Check, UsersRound } from 'lucide-react';
 import PasswordInput from './PasswordInput';
 import CabinetPopover from './CabinetPopover';
 /**
@@ -11,7 +14,7 @@ import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronR
 import { api, useFiles, useFolders, useFolderTree, useUpdateFile, useUpdateFolder, useDeleteFolder, useDeleteFiles, useMoveFiles, TelegramFile, Folder, Pack, useActivityFeed, useDeleteFolders, useMoveFolders, canPreviewText, SortCriterion, SortField, serializeSort, useBatchUpdateFiles, BatchFileEdit, useUploadFile, useImportLink, useTagSettings, useUnlockVault, useWorkspaces, sendFilesToTelegram, useTTSJobs, useSTTJobs, SavedFilter, useSavedFilters, useUpdateSavedFilters, usePacks, useExpandSmartSearch, formatFileSize, LibraryChangeDetail, useDeletePack, useUpdatePack, useAccountPreferences } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { cacheAllTextNotes, queueOfflineText, saveFileOffline, savePackOffline } from '../lib/offline';
-import FileCard from './FileCard';
+import FileCard, { LibraryCards } from './FileCard';
 import EmbeddedImageStrip from './EmbeddedImageStrip';
 import FolderCard from './FolderCard';
 import NewFolderModal from './NewFolderModal';
@@ -105,7 +108,14 @@ const loadGooglePicker=()=>{
 export default function FileBrowser() {
     const readOnlyWorkspace = Boolean(localStorage.getItem('komod-active-workspace')) && localStorage.getItem('komod-active-workspace-permission') === 'read';
     const activeWorkspaceId = Number(localStorage.getItem('komod-active-workspace') || 0);
-    const {data:workspaces=[]} = useWorkspaces();
+    const [backgroundReady, setBackgroundReady] = useState(false);
+    useEffect(() => {
+        // Let first paint and the visible library requests take priority.
+        const timer = window.setTimeout(() => setBackgroundReady(true), 1200);
+        return () => window.clearTimeout(timer);
+    }, []);
+    const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+    const {data:workspaces=[]} = useWorkspaces(backgroundReady || Boolean(activeWorkspaceId) || workspaceMenuOpen);
     const activeSharedWorkspace = activeWorkspaceId ? workspaces.find(space=>space.user_id===activeWorkspaceId) : undefined;
     const {
         currentFolderId,
@@ -160,6 +170,7 @@ export default function FileBrowser() {
         selectionBox:state.selectionBox,setSelectionBox:state.setSelectionBox,activeSection:state.activeSection,setActiveSection:state.setActiveSection,addToast:state.addToast,setSelectedFiles:state.setSelectedFiles,
         setPlaylistFiles:state.setPlaylistFiles,startQueue:state.startQueue,
     })));
+    const settingsViewport = useVisualViewport(activeSection==='settings');
     useEffect(()=>{
         if(localStorage.getItem('komod-open-settings-after-login')!=='1') return;
         localStorage.removeItem('komod-open-settings-after-login');
@@ -200,8 +211,7 @@ export default function FileBrowser() {
     const [openPackId, setOpenPackId] = useState<number|null>(null);
     const [restorePackFileId,setRestorePackFileId]=useState<number|null>(null);
     const [selectionMode, setSelectionMode] = useState(false);
-    const [showSelectionMore,setShowSelectionMore]=useState(false);
-    const selectionMoreButtonRef=useRef<HTMLButtonElement>(null);
+    const [mobileMore, setMobileMore] = useState<HTMLElement | null>(null);
     const [selectionHint,setSelectionHint]=useState<{text:string;x:number;y:number}|null>(null);
     const selectionHintTimer=useRef<number|null>(null);
     const selectionHintHideTimer=useRef<number|null>(null);
@@ -279,11 +289,11 @@ export default function FileBrowser() {
     const [showVaultPrompt, setShowVaultPrompt] = useState(false);
     const [vaultPassword, setVaultPassword] = useState('');
     const unlockVault = useUnlockVault();
-    useTagSettings();
+    useTagSettings(backgroundReady || Boolean(searchQuery));
     const connectivity = useConnectivity();
     const serverOnline = connectivity === 'online';
-    const {data:globalTTSJobs=[],isSuccess:ttsJobsReady}=useTTSJobs(serverOnline);
-    const {data:globalSTTJobs=[],isSuccess:sttJobsReady}=useSTTJobs(serverOnline);
+    const {data:globalTTSJobs=[],isSuccess:ttsJobsReady}=useTTSJobs(serverOnline && backgroundReady);
+    const {data:globalSTTJobs=[],isSuccess:sttJobsReady}=useSTTJobs(serverOnline && backgroundReady);
     const knownSpeechJobs=useRef<Record<string,string>>({});
     const speechJobsInitialized=useRef(false);
     useEffect(()=>{
@@ -321,9 +331,11 @@ export default function FileBrowser() {
     }, []);
 
     useEffect(() => {
-        if (!serverOnline || forceOffline) return;
+        if (!serverOnline || forceOffline || (!backgroundReady && !hasActiveImportJobs)) return;
         let cancelled=false;
+        let timer = 0;
         const syncQueue=async()=>{try{
+            if (document.visibilityState === 'hidden') return;
             const [links,drives]=await Promise.all([
                 api.get<Omit<ImportStatus,'source'>[]>('/files/import-link/status'),
                 api.get<Omit<ImportStatus,'source'>[]>('/files/import-drive/status'),
@@ -332,11 +344,15 @@ export default function FileBrowser() {
                 ...links.data.map(job=>({...job,source:'link' as const})),
                 ...drives.data.map(job=>({...job,source:'drive' as const})),
             ]), dismissedImportJobIds.current));
-        }catch{/* وضعیت محلی حفظ می‌شود */}};
+        }catch{/* وضعیت محلی حفظ می‌شود */}
+        finally {
+            if(!cancelled && (hasActiveImportJobs || document.visibilityState==='hidden')){
+                timer=window.setTimeout(()=>void syncQueue(),4000);
+            }
+        }};
         void syncQueue();
-        const timer=hasActiveImportJobs?window.setInterval(()=>{if(document.visibilityState==='visible')void syncQueue()},4000):0;
-        return()=>{cancelled=true;window.clearInterval(timer)};
-    },[forceOffline,serverOnline,hasActiveImportJobs]);
+        return()=>{cancelled=true;window.clearTimeout(timer)};
+    },[forceOffline,serverOnline,hasActiveImportJobs,backgroundReady]);
 
     const dismissImportJobs = useCallback((jobIds:string[]) => {
         jobIds.forEach(jobId=>dismissedImportJobIds.current.add(jobId));
@@ -408,7 +424,7 @@ export default function FileBrowser() {
         window.addEventListener('popstate',sync);
         return()=>window.removeEventListener('popstate',sync);
     },[setFileTypeFilter]);
-    const {data:savedFilters=[]} = useSavedFilters();
+    const {data:savedFilters=[]} = useSavedFilters(activeSection==='files');
     const updateSavedFilters = useUpdateSavedFilters();
     const [activeSavedFilterId, setActiveSavedFilterId] = useState<string|null>(null);
     const [showViewDropdown, setShowViewDropdown] = useState(false);
@@ -421,13 +437,15 @@ export default function FileBrowser() {
     const [rootFilesMode, setRootFilesMode] = useState(() => localStorage.getItem('komod-root-files-mode') || 'folder');
     const [incomingFolderSetting, setIncomingFolderSetting] = useState(() => localStorage.getItem('komod-incoming-folder') || 'default');
     const {data:incomingPreferences}=useAccountPreferences();
-    const { data: rootFolders } = useFolders(null, folderSortValue, false, showHidden);
-    const { data: folderTree, isLoading: folderTreeLoading, error: folderTreeError } = useFolderTree(showHidden);
+    const { data: rootFolders } = useFolders(null, folderSortValue, false, showHidden, activeSection==='files'||showImportDrive||showImportLink);
+
     const [routeFolderId,setRouteFolderId]=useState<number|null>(()=>{
         const raw=window.location.pathname==='/'?new URLSearchParams(window.location.search).get('folder'):null;
         const id=raw?Number(raw):NaN;
         return Number.isSafeInteger(id)&&id>0?id:null;
     });
+    const needTree = Boolean(routeFolderId || currentFolderId || hiddenOnly || showAddMenu || showImportDrive || showImportLink || showTextComposer || moveItems);
+    const { data: folderTree, isLoading: folderTreeLoading, error: folderTreeError } = useFolderTree(showHidden, needTree);
     useEffect(()=>{
         const sync=()=>{
             const raw=window.location.pathname==='/'?new URLSearchParams(window.location.search).get('folder'):null;
@@ -438,12 +456,13 @@ export default function FileBrowser() {
         return()=>window.removeEventListener('popstate',sync);
     },[]);
     useEffect(()=>{
-        if(activeSection!=='files'||window.location.pathname!=='/'||!folderTree)return;
+        if(activeSection!=='files'||window.location.pathname!=='/')return;
         if(routeFolderId===null){
             if(currentFolderId!==null)setCurrentFolderId(null);
             if(breadcrumbs.length!==1)setBreadcrumbs([{id:null,name:'کمد من'}]);
             return;
         }
+        if(!folderTree)return;
         const find=(folders:Folder[],trail:Array<{id:number|null;name:string}>):Array<{id:number|null;name:string}>|null=>{
             for(const folder of folders){
                 const next=[...trail,{id:folder.id,name:folder.name}];
@@ -578,7 +597,8 @@ export default function FileBrowser() {
     const packOnlyFilter = packFilterActive && apiFileTypeFilter.length === 0;
     const effectiveSearchQuery=smartSearchQuery||debouncedSearchQuery;
     const browseAllFiles=currentFolderId===null&&contentScope==='files';
-    const { data: filesList, isLoading: filesLoading, isFetching: filesFetching, error: filesError, refetch: refetchFiles } = useFiles(hiddenOnly || effectiveSearchQuery || activeSavedFilterId || browseAllFiles ? undefined : effectiveFolderId, apiFileTypeFilter.join(',') || undefined, effectiveSearchQuery || undefined, page, sortValue, favoriteOnly, false, showHidden, hiddenOnly, browseAllFiles, activeSection === 'files');
+    const { data: filesList, isLoading: filesLoading, isFetching: filesFetching, error: filesError, refetch: refetchFiles } = useFiles(hiddenOnly || effectiveSearchQuery || activeSavedFilterId || browseAllFiles ? undefined : effectiveFolderId, apiFileTypeFilter.join(',') || undefined, effectiveSearchQuery || undefined, page, sortValue, favoriteOnly, false, showHidden, hiddenOnly, browseAllFiles, activeSection === 'files' && !packOnlyFilter && contentScope !== 'folders' &&
+        (browseAllFiles || !!effectiveSearchQuery || currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
     const { data: activityFeed, isLoading: activityLoading, isError: activityError, refetch: refetchActivity } = useActivityFeed(activeSection === 'activity', 50);
 
 
@@ -587,44 +607,40 @@ export default function FileBrowser() {
         if (filesList && activeSection === 'files') {
             setAllFiles(prev => {
                 if (filesList.page === 1) return filesList.files;
-                const refreshed = new Map(prev.map(f => [f.id, f]));
-                filesList.files.forEach(f => refreshed.set(f.id, f));
-                return Array.from(refreshed.values());
+                const incoming = new Map(filesList.files.map(file => [file.id, file]));
+                const merged = prev.map(file => {
+                    const replacement = incoming.get(file.id);
+                    if (!replacement) return file;
+                    incoming.delete(file.id);
+                    return replacement;
+                });
+                merged.push(...incoming.values());
+                return merged;
             });
             setHasMore(filesList.page * filesList.per_page < filesList.total);
         }
     }, [filesList, activeSection]);
 
-    // Determine which files to show
-    let displayFiles: TelegramFile[] | undefined;
-    let isLoading = false;
+    const {continueWatchingFiles,recentlyAddedFiles,displayFiles} = useMemo(()=>{
+        const query = searchQuery.trim().toLocaleLowerCase('fa');
+        const matches = (item: TelegramFile) => !query || item.file_name.toLocaleLowerCase('fa').includes(query)
+            || (item.description || '').toLocaleLowerCase('fa').includes(query);
+        const continued = (activityFeed?.continue_watching || []).filter(matches);
+        const ids = new Set(continued.map(item=>item.id));
+        const recent = (activityFeed?.recent || []).filter(item=>!ids.has(item.id)&&matches(item));
+        const displayed = activeSection==='activity' ? [...continued,...recent] : allFiles;
+        return {continueWatchingFiles:continued,recentlyAddedFiles:recent,
+            displayFiles:hiddenOnly ? displayed.filter(item=>item.is_hidden) : displayed};
+    },[activeSection,activityFeed,allFiles,hiddenOnly,searchQuery]);
+    let isLoading = activeSection==='activity' ? activityLoading : !packOnlyFilter && filesLoading;
 
-    const activityQuery = searchQuery.trim().toLocaleLowerCase('fa');
-    const matchesActivityQuery = (item: TelegramFile) => !activityQuery
-        || item.file_name.toLocaleLowerCase('fa').includes(activityQuery)
-        || (item.description || '').toLocaleLowerCase('fa').includes(activityQuery);
-    const continueWatchingFiles = (activityFeed?.continue_watching || []).filter(matchesActivityQuery);
-    const continueWatchingIds = new Set(continueWatchingFiles.map(item => item.id));
-    const recentlyAddedFiles = (activityFeed?.recent || [])
-        .filter(matchesActivityQuery)
-        .filter(item => !continueWatchingIds.has(item.id));
-
-    if (activeSection === 'activity') {
-        displayFiles = [...continueWatchingFiles, ...recentlyAddedFiles];
-        isLoading = activityLoading;
-    } else {
-        displayFiles = allFiles;
-        // A pack-only filter must not wait for the unrelated files request.
-        // This was the reason selecting «جعبه» could leave the page empty.
-        isLoading = packOnlyFilter ? false : filesLoading;
-    }
-    if (hiddenOnly) displayFiles = displayFiles?.filter(item => item.is_hidden);
-
-    // Folder and file visibility is controlled from one shared content switcher.
-    const { data: folders, isLoading: foldersLoading, isFetching: foldersFetching, error: foldersError, refetch: refetchFolders } = useFolders(currentFolderId, folderSortValue, favoriteOnly, showHidden);
+    const { data: folders, isLoading: foldersLoading, isFetching: foldersFetching, error: foldersError, refetch: refetchFolders } = useFolders(currentFolderId, folderSortValue, favoriteOnly, showHidden,
+        activeSection==='files' && contentScope!=='files' && fileTypeFilter.length===0);
     // When the default drawer is flattened into the root, files and packs must
     // use the same effective location. Otherwise the «pack» filter looks empty.
-    const { data: packs = [], isLoading: packsLoading, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery));
+    const { data: packs = [], isLoading: packsLoading, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery),
+        !activeWorkspaceId && (showCreatePack || (activeSection==='files' && (contentScope!=='folders'||packFilterActive) && (!fileTypeFilter.length||packFilterActive)))
+        && (currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
     const visibleFolders = (hiddenOnly ? hiddenFolderRoots : folders)?.filter(folder => {
         if (hiddenOnly && !folder.is_hidden) return false;
         if (currentFolderId === null && rootFilesMode === 'files' && folder.is_default) return false;
@@ -961,6 +977,10 @@ export default function FileBrowser() {
     }, [addToast, clipboard, currentFolderId, moveFilesMutation, moveFoldersMutation, setClipboard]);
 
 
+    const dragFrame = useRef(0);
+    const dragGeometry = useRef<Array<{file:boolean;id:number;x:number;y:number;width:number;height:number}>>([]);
+    const pendingDrag = useRef<null|(()=>void)>(null);
+    useEffect(()=>()=>window.cancelAnimationFrame(dragFrame.current), []);
     // Selection Box Logic
     const handleMouseDown = (e: React.MouseEvent) => {
         if (e.button !== 0) return; // Only left click
@@ -975,6 +995,12 @@ export default function FileBrowser() {
         if (rect) {
             const startX = e.clientX - rect.left + containerRef.current!.scrollLeft;
             const startY = e.clientY - rect.top + containerRef.current!.scrollTop;
+            const container = containerRef.current!;
+            dragGeometry.current = Array.from(container.querySelectorAll<HTMLElement>('[data-file-id],[data-folder-id]'), element=>{
+                const {left,top,width,height} = element.getBoundingClientRect();
+                return {file:!!element.dataset.fileId,id:Number(element.dataset.fileId||element.dataset.folderId),
+                    x:left-rect.left+container.scrollLeft,y:top-rect.top+container.scrollTop,width,height};
+            });
             selectionStart.current = { x: startX, y: startY };
             setSelectionBox({ x1: startX, y1: startY, x2: startX, y2: startY, active: true });
         }
@@ -987,66 +1013,41 @@ export default function FileBrowser() {
     const handleMouseMove = (e: React.MouseEvent) => {
         if (!isSelecting || !containerRef.current) return;
 
-        const rect = containerRef.current.getBoundingClientRect();
-        const currentX = e.clientX - rect.left + containerRef.current.scrollLeft;
-        const currentY = e.clientY - rect.top + containerRef.current.scrollTop;
-
-        setSelectionBox({
-            x1: selectionStart.current.x,
-            y1: selectionStart.current.y,
-            x2: currentX,
-            y2: currentY,
-            active: true
-        });
-
-        // Calculate selection
-        const box = {
-            left: Math.min(selectionStart.current.x, currentX),
-            top: Math.min(selectionStart.current.y, currentY),
-            right: Math.max(selectionStart.current.x, currentX),
-            bottom: Math.max(selectionStart.current.y, currentY),
+        const {clientX,clientY} = e;
+        pendingDrag.current = () => {
+            const container = containerRef.current;
+            if(!container)return;
+            const rect=container.getBoundingClientRect();
+            const {x:x1,y:y1}=selectionStart.current;
+            const x2=clientX-rect.left+container.scrollLeft, y2=clientY-rect.top+container.scrollTop;
+            setSelectionBox({x1,y1,x2,y2,active:true});
+            const files:number[]=[], folders:number[]=[];
+            for(const item of dragGeometry.current){
+                if(item.x < Math.max(x1,x2) && item.x+item.width > Math.min(x1,x2)
+                    && item.y < Math.max(y1,y2) && item.y+item.height > Math.min(y1,y2)){
+                    (item.file?files:folders).push(item.id);
+                }
+            }
+            const state=useAppStore.getState();
+            if(files.length===state.selectedFileIds.size && folders.length===state.selectedFolderIds.size
+                && files.every(id=>state.selectedFileIds.has(id)) && folders.every(id=>state.selectedFolderIds.has(id)))return;
+            if(files.length||folders.length)selectAll(files,folders);
+            else clearSelection();
         };
-
-        const fileIdsToSelect: number[] = [];
-        const folderIdsToSelect: number[] = [];
-
-        // Check files
-        const fileElements = containerRef.current.querySelectorAll('[data-file-id]');
-        fileElements.forEach((el) => {
-            const elRect = (el as HTMLElement).getBoundingClientRect();
-            const elLeft = elRect.left - rect.left + containerRef.current!.scrollLeft;
-            const elTop = elRect.top - rect.top + containerRef.current!.scrollTop;
-            const elRight = elLeft + elRect.width;
-            const elBottom = elTop + elRect.height;
-
-            if (elLeft < box.right && elRight > box.left && elTop < box.bottom && elBottom > box.top) {
-                fileIdsToSelect.push(Number((el as HTMLElement).dataset.fileId));
-            }
+        if(!dragFrame.current)dragFrame.current=window.requestAnimationFrame(()=>{
+            dragFrame.current=0;
+            pendingDrag.current?.();
+            pendingDrag.current=null;
         });
-
-        // Check folders
-        const folderElements = containerRef.current.querySelectorAll('[data-folder-id]');
-        folderElements.forEach((el) => {
-            const elRect = (el as HTMLElement).getBoundingClientRect();
-            const elLeft = elRect.left - rect.left + containerRef.current!.scrollLeft;
-            const elTop = elRect.top - rect.top + containerRef.current!.scrollTop;
-            const elRight = elLeft + elRect.width;
-            const elBottom = elTop + elRect.height;
-
-            if (elLeft < box.right && elRight > box.left && elTop < box.bottom && elBottom > box.top) {
-                folderIdsToSelect.push(Number((el as HTMLElement).dataset.folderId));
-            }
-        });
-
-        if (fileIdsToSelect.length > 0 || folderIdsToSelect.length > 0) {
-            selectAll(fileIdsToSelect, folderIdsToSelect);
-        } else {
-            clearSelection();
-        }
     };
 
     const handleMouseUp = () => {
         if (isSelecting) {
+            window.cancelAnimationFrame(dragFrame.current);
+            dragFrame.current=0;
+            pendingDrag.current?.();
+            pendingDrag.current=null;
+            dragGeometry.current=[];
             setIsSelecting(false);
             setSelectionBox(null);
         }
@@ -1133,7 +1134,7 @@ export default function FileBrowser() {
         if(!eligible.length)return;
         localStorage.setItem('komod-stt-source-files',JSON.stringify(eligible.map(file=>file.id)));
         if(eligible.length===1){localStorage.setItem('komod-stt-source-file',String(eligible[0].id));localStorage.setItem('komod-stt-source-title',eligible[0].file_name)}
-        setShowSelectionMore(false);
+        setMobileMore(null);
         cancelSelection();
         openSpeechTools('stt');
     };
@@ -1366,17 +1367,18 @@ export default function FileBrowser() {
     ]);
 
     // Keep selectedFiles in sync with selectedFileIds
+    const selectedFilesForActions = useMemo(() => selectedFileIds.size
+        ? displayFiles.filter(file => selectedFileIds.has(file.id)) : [], [displayFiles, selectedFileIds]);
     useEffect(() => {
-        const selectedFiles = displayFiles?.filter(f => selectedFileIds.has(f.id)) || [];
-        setSelectedFiles(selectedFiles);
-    }, [selectedFileIds, displayFiles, setSelectedFiles]);
+        setSelectedFiles(selectedFilesForActions);
+    }, [selectedFilesForActions, setSelectedFiles]);
 
     // Infinite scrolling
     useEffect(() => {
         const handleScroll = () => {
             if (containerRef.current && !isLoading && !filesFetching && hasMore && activeSection === 'files' && filesList?.page === page) {
                 const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
-                if (scrollTop + clientHeight >= scrollHeight - 100) {
+                if (scrollTop + clientHeight >= scrollHeight - Math.min(640, clientHeight * 0.75)) {
                     setPage(current => current === page ? current + 1 : current);
                 }
             }
@@ -1384,8 +1386,16 @@ export default function FileBrowser() {
 
         const container = containerRef.current;
         if (container) {
-            container.addEventListener('scroll', handleScroll);
-            return () => container.removeEventListener('scroll', handleScroll);
+            container.addEventListener('scroll', handleScroll, {passive:true});
+            // A fast swipe or a tall window may leave the end in view
+            // when the pending response arrives, with no further scroll event.
+            const frame = requestAnimationFrame(() => {
+                if(container.clientHeight>0 && container.scrollHeight>0)handleScroll();
+            });
+            return () => {
+                cancelAnimationFrame(frame);
+                container.removeEventListener('scroll', handleScroll);
+            };
         }
     }, [isLoading, filesFetching, filesList?.page, hasMore, activeSection, page]);
 
@@ -1396,13 +1406,27 @@ export default function FileBrowser() {
         setHasMore(true);
     }, [currentFolderId, fileTypeFilter, favoriteOnly, searchQuery, activeSection, sortValue, activeSavedFilterId, contentScope]);
 
-    const selectedFilesForActions = displayFiles?.filter(file => selectedFileIds.has(file.id)) || [];
     const selectedSpeechFilesForActions = selectedFilesForActions.filter(file=>file.file_type==='audio'||file.file_type==='video');
     const selectedTextFilesForActions = selectedFilesForActions.filter(file=>canPreviewText(file));
     const selectedPlayableFilesForActions = selectedFilesForActions.filter(file => file.file_type === 'audio' || file.file_type === 'video');
     const selectedFoldersForActions = folders?.filter(folder => selectedFolderIds.has(folder.id)) || [];
     const selectedPacksForActions = visiblePacks.filter(pack=>selectedPackIds.has(pack.id));
     const selectedItems = [...selectedFilesForActions, ...selectedFoldersForActions];
+    const hasSelectionActions = selectedItems.length > 0 || selectedPacksForActions.length > 0;
+    useEffect(() => {
+        if (!mobileMore && !desktopMore) return;
+        if (!hasSelectionActions || activeSection !== 'files' || readOnlyWorkspace) {
+            setMobileMore(null);
+            setDesktopMore(null);
+            return;
+        }
+        const closeHiddenMenu = () => {
+            if (mobileMore && !mobileMore.getClientRects().length) setMobileMore(null);
+            if (desktopMore && !desktopMore.getClientRects().length) setDesktopMore(null);
+        };
+        window.addEventListener('resize', closeHiddenMenu);
+        return () => window.removeEventListener('resize', closeHiddenMenu);
+    }, [mobileMore, desktopMore, hasSelectionActions, activeSection, readOnlyWorkspace]);
     const selectedItemCount=selectedItems.length+selectedPacksForActions.length;
     const combineSelectedTexts=()=>{if(selectedTextFilesForActions.length<2)return;const files=[...selectedTextFilesForActions],separatorMode=combineSeparator,includeNames=combineIncludeNames,rawTitle=combineTitle.trim()||'متن ترکیبی',folderId=effectiveFolderId;setShowCombineTexts(false);cancelSelection();addToast('ترکیب متن‌ها در پس‌زمینه شروع شد.','info');void (async()=>{try{const contents=await Promise.all(files.map(async file=>({file,content:(await api.get<{content:string}>(`/files/${file.id}/text`)).data.content})));const separator=separatorMode==='line'?'\n\n---\n\n':separatorMode==='blank'?'\n\n':'';const merged=contents.map(({file,content})=>`${includeNames?`## ${file.file_name}\n\n`:''}${content.trim()}`).join(separator);const name=/\.md$/i.test(rawTitle)?rawTitle:`${rawTitle}.md`;await uploadFileMutation.mutateAsync({file:new File([merged],name,{type:'text/markdown;charset=utf-8'}),folderId});addToast('فایل ترکیبی ساخته شد.','success')}catch(error:any){addToast(error?.response?.data?.detail||'ترکیب متن‌ها انجام نشد.','error')}})()};
     const selectFileRange=()=>{
@@ -1470,7 +1494,7 @@ export default function FileBrowser() {
         try{await updateSavedFilters.mutateAsync(savedFilters.filter(item=>item.id!==id));if(activeSavedFilterId===id)setActiveSavedFilterId(null);addToast('کشوی هوشمند حذف شد.');}
         catch{addToast('حذف فیلتر انجام نشد.','error')}
     };
-    const visibleFileIds = showFiles ? displayFiles?.map(file => file.id) || [] : [];
+    const visibleFileIds = useMemo(() => showFiles ? displayFiles.map(file => file.id) : [], [showFiles, displayFiles]);
     const visibleFolderIds = showFolders ? visibleFolders?.map(folder => folder.id) || [] : [];
     const totalSelectableFiles = showFiles ? (filesList?.total ?? visibleFileIds.length) : 0;
     const visiblePackIds = showPacks ? visiblePacks.map(pack=>pack.id) : [];
@@ -1481,7 +1505,7 @@ export default function FileBrowser() {
         && visibleFolderIds.every(id => selectedFolderIds.has(id))
         && visiblePackIds.every(id=>selectedPackIds.has(id));
     const someVisibleSelected = !allVisibleSelected && (
-        visibleFileIds.some(id=>selectedFileIds.has(id))
+        (selectedFileIds.size > 0 && visibleFileIds.some(id=>selectedFileIds.has(id)))
         || visibleFolderIds.some(id=>selectedFolderIds.has(id))
         || visiblePackIds.some(id=>selectedPackIds.has(id))
     );
@@ -1494,16 +1518,20 @@ export default function FileBrowser() {
                     const collected = new Set<number>();
                     const perPage = 100;
                     const totalPages = Math.ceil(totalSelectableFiles / perPage);
+                    let afterId:number|undefined;
                     for (let requestedPage = 1; requestedPage <= totalPages; requestedPage += 1) {
-                        const params:Record<string,unknown> = {page:requestedPage,per_page:perPage};
-                        if (!hiddenOnly && !activeSavedFilterId && !searchQuery.trim() && effectiveFolderId !== undefined) params.folder_id = effectiveFolderId;
+                        const params:Record<string,unknown> = {page:requestedPage,per_page:perPage,after_id:afterId};
+                        if (browseAllFiles) params.all_levels = true;
+                        if (!browseAllFiles && !hiddenOnly && !activeSavedFilterId && !effectiveSearchQuery && effectiveFolderId !== undefined) params.folder_id = effectiveFolderId;
                         if (apiFileTypeFilter.length) params.file_type = apiFileTypeFilter.join(',');
-                        if (searchQuery.trim()) params.search = searchQuery.trim();
+                        if (effectiveSearchQuery) params.search = effectiveSearchQuery;
                         if (sortValue) params.sort = sortValue;
                         if (favoriteOnly) params.favorite_only = true;
                         if (showHidden) params.include_hidden = true;
                         if (hiddenOnly) params.hidden_only = true;
                         const {data} = await api.get<{files:TelegramFile[]}>('/files',{params});
+                        if(!data.files.length)break;
+                        afterId=data.files[data.files.length-1].id;
                         data.files.forEach(file=>collected.add(file.id));
                     }
                     fileIds = Array.from(collected);
@@ -1542,14 +1570,14 @@ export default function FileBrowser() {
     };
     const cancelSelection = () => {
         setDesktopMore(null);
-        setShowSelectionMore(false);
+        setMobileMore(null);
         setShowSelectionDelete(false);
         clearSelection();
         setSelectedPackIds(new Set());
         setSelectionMode(false);
     };
     const requestSelectionDelete = () => {
-        setShowSelectionMore(false);
+        setMobileMore(null);
         if (selectedPacksForActions.length) {
             setShowSelectionDelete(true);
             return;
@@ -1585,13 +1613,13 @@ export default function FileBrowser() {
     const openSelectedPack = (edit=false) => {
         const pack=selectedPacksForActions[0];
         if(!pack)return;
-        setShowSelectionMore(false);
+        setMobileMore(null);
         setOpenPackId(pack.id);
         if(edit)window.setTimeout(()=>window.dispatchEvent(new Event('komod-pack-edit')),80);
     };
     const saveSelectedPacks = async () => {
         const selected=[...selectedPacksForActions];
-        setShowSelectionMore(false);
+        setMobileMore(null);
         addToast('ذخیرهٔ جعبه‌ها در پس‌زمینه شروع شد…','info');
         try {
             for(const pack of selected){
@@ -1604,7 +1632,7 @@ export default function FileBrowser() {
     const toggleSelectedPackBlur = async () => {
         const selected=[...selectedPacksForActions];
         const blur=selected.some(pack=>!pack.is_blurred);
-        setShowSelectionMore(false);
+        setMobileMore(null);
         try {
             for(const pack of selected)await updatePackMutation.mutateAsync({id:pack.id,is_blurred:blur});
             addToast(blur?'جعبه‌های انتخابی محو شدند.':'جعبه‌های انتخابی واضح شدند.','success');
@@ -1677,43 +1705,45 @@ export default function FileBrowser() {
     const moveSelectionHint=(x:number,y:number)=>{const start=selectionHintStart.current;if(start&&Math.hypot(x-start.x,y-start.y)>12){clearSelectionHintTimer();setSelectionHint(null)}};
     const selectionHintStyle=selectionHint?{left:selectionHint.x,top:selectionHint.y,maxWidth:Math.max(56,Math.min(256,2*Math.min(selectionHint.x,window.innerWidth-selectionHint.x)-12)),overflowWrap:'anywhere' as const}:undefined;
 
-    const renderCabinetFiles = () => showFiles && displayFiles?.map((file) => (
-                                        <FileCard
-                                            key={file.id}
-                                            file={file}
-                                            hasTranscript={transcriptFileIds.has(file.id)}
-                                            viewMode={viewMode}
-                                            selected={selectedFileIds.has(file.id)}
-                                            selectionMode={selectionMode}
-                                            onSelect={(multi) => { if (multi) setSelectionMode(true); selectFile(file.id, selectionMode || multi); }}
-                                            onPlay={() => handleFileOpen(file)}
-                                        />
-                                    ));
+    const renderCabinetFiles = () => showFiles && <LibraryCards
+        files={displayFiles} transcripts={transcriptFileIds} selected={selectedFileIds}
+        viewMode={viewMode} selectionMode={selectionMode} onPlay={handleFileOpen}
+        onSelect={(id,multi)=>{if(multi)setSelectionMode(true);selectFile(id,selectionMode||multi)}}/>;
     const desktopSelectionButton = 'flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-dark-200 hover:bg-white/[.07] lg:px-3';
     const selectionExtraActions = (desktop: boolean) => <>
                                 {selectedPacksForActions.length===1&&selectedItems.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedPack(false)}><Boxes className="h-4 w-4"/>بازکردن جعبه</button>}
                                 {selectedPacksForActions.length===1&&selectedItems.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedPack(true)}><Pencil className="h-4 w-4"/>ویرایش جعبه</button>}
                                 {selectedPacksForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>void saveSelectedPacks()}><DownloadCloud className="h-4 w-4"/>ذخیره آفلاین</button>}
                                 {selectedPacksForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>void toggleSelectedPackBlur()}>{selectedPacksForActions.every(pack=>pack.is_blurred)?<Eye className="h-4 w-4"/>:<EyeOff className="h-4 w-4"/>}{selectedPacksForActions.every(pack=>pack.is_blurred)?'واضح کردن جعبه‌ها':'محو کردن جعبه‌ها'}</button>}
-                                {selectedItems.length === 1&&selectedPacksForActions.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>{selectedFilesForActions[0]?setRenameFile(selectedFilesForActions[0]):setRenameFolder(selectedFoldersForActions[0]);setShowSelectionMore(false)}}><Pencil className="h-4 w-4"/>تغییر نام</button>}
-                                {selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{setShowBatchEdit(true);setShowSelectionMore(false)}}><Tags className="h-4 w-4"/>تگ و ویرایش</button>}
-                                {!desktop&&selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{setShowCreatePack(true);setShowSelectionMore(false)}}><Boxes className="h-4 w-4"/>افزودن به جعبه</button>}
+                                {selectedItems.length === 1&&selectedPacksForActions.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>{selectedFilesForActions[0]?setRenameFile(selectedFilesForActions[0]):setRenameFolder(selectedFoldersForActions[0]);setMobileMore(null)}}><Pencil className="h-4 w-4"/>تغییر نام</button>}
+                                {selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{setShowBatchEdit(true);setMobileMore(null)}}><Tags className="h-4 w-4"/>تگ و ویرایش</button>}
+                                {!desktop&&selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{setShowCreatePack(true);setMobileMore(null)}}><Boxes className="h-4 w-4"/>افزودن به جعبه</button>}
                                 {selectedPlayableFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{startQueue(selectedPlayableFilesForActions,0);cancelSelection();addToast('صف پخش ساخته شد.')}}><Play className="h-4 w-4"/>پخش پشت‌سرهم</button>}
-                                {selectedPlayableFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{setPlaylistFiles(selectedPlayableFilesForActions);setShowSelectionMore(false)}}><ListPlus className="h-4 w-4"/>پلی‌لیست</button>}
+                                {selectedPlayableFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{setPlaylistFiles(selectedPlayableFilesForActions);setMobileMore(null)}}><ListPlus className="h-4 w-4"/>افزودن به پلی‌لیست</button>}
                                 {selectedSpeechFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedSTT(selectedSpeechFilesForActions)}><FileAudio className="h-4 w-4"/>تبدیل جداگانه به متن</button>}
                                 {!desktop&&selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>void downloadSelectedFiles()}><Download className="h-4 w-4"/>دانلود</button>}
-                                {selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-upload-to-drive',{detail:{fileIds:selectedFilesForActions.map(file=>file.id),files:selectedFilesForActions}}));setShowSelectionMore(false)}}><UploadCloud className="h-4 w-4"/>ارسال به گوگل درایو</button>}
+                                {selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-upload-to-drive',{detail:{fileIds:selectedFilesForActions.map(file=>file.id),files:selectedFilesForActions}}));setMobileMore(null)}}><UploadCloud className="h-4 w-4"/>ارسال به گوگل درایو</button>}
                                 {selectedItems.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>void hideSelectedItems()}><EyeOff className="h-4 w-4"/>گاوصندوق</button>}
                                 {selectedFileIds.size>=2&&<button className="context-menu-item rounded-xl" onClick={selectFileRange}><ListChecks className="h-4 w-4"/>انتخاب فاصله</button>}
-                                {selectedTextFilesForActions.length>1&&<button className="context-menu-item rounded-xl" onClick={()=>{setShowCombineTexts(true);setShowSelectionMore(false)}}><Combine className="h-4 w-4"/>ترکیب متن‌ها</button>}
+                                {selectedTextFilesForActions.length>1&&<button className="context-menu-item rounded-xl" onClick={()=>{setShowCombineTexts(true);setMobileMore(null)}}><Combine className="h-4 w-4"/>ترکیب متن‌ها</button>}
     </>;
 
     return (
-        <div dir="rtl" className="app-shell flex h-screen bg-dark-950 text-white selection:bg-primary-500/30 overflow-hidden">
+        <div dir="rtl" className="app-shell flex h-screen bg-dark-950 text-white selection:bg-primary-500/30 overflow-hidden" style={settingsViewport?{height:settingsViewport.height}:undefined}>
             <a href="#main-content" className="skip-link">رفتن به محتوای اصلی</a>
             {hiddenOnly && createPortal(<div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+.75rem)] z-[270] mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-amber-300/25 bg-dark-950/95 p-2.5 text-amber-100 shadow-2xl backdrop-blur-xl"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/10"><EyeOff className="h-4 w-4"/></span><div className="min-w-0 flex-1"><strong className="block text-xs">فقط موارد مخفی</strong><span className="block truncate text-[10px] text-amber-100/60">{filesLoading||foldersLoading||folderTreeLoading?'در حال دریافت…':filesError||foldersError||folderTreeError?'نمایش موارد مخفی با خطا روبه‌رو شد':`${(shownFolderCount+shownFileCount).toLocaleString('fa-IR')} مورد`}</span></div><button type="button" onClick={closeVaultItems} className="flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-white/[.08] px-3 text-xs font-semibold hover:bg-white/[.13]" aria-label="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/>بازگشت</button></div>, document.body)}
             <Sidebar />
 
+            {workspaceMenuOpen&&<ModalShell title="تغییر کمد فعال" onClose={()=>setWorkspaceMenuOpen(false)} fitVisualViewport>
+                <div className="grid gap-2">{workspaces.map(space=>{
+                    const selected=activeWorkspaceId ? space.user_id===activeWorkspaceId : space.permission==='owner';
+                    const name=space.permission==='owner'?'کمد من':space.name;
+                    return <button type="button" key={space.user_id} aria-current={selected?'true':undefined} className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 text-right text-sm ${selected?'app-control-selected border-primary-400/20':'border-white/[.07] bg-dark-800/45'}`} onClick={()=>{if(selected)setWorkspaceMenuOpen(false);else switchWorkspace(space)}}>
+                        <span dir="auto" className="min-w-0 flex-1 truncate text-right">{name}</span>
+                        {selected&&<Check aria-hidden="true" className="h-4 w-4 shrink-0"/>}
+                    </button>;
+                })}</div>
+            </ModalShell>}
             <main id="main-content" tabIndex={-1} className="app-main relative flex min-w-0 flex-1 flex-col md:mr-24">
                 {/* Header */}
                 <header className="app-header sticky top-0 z-30 flex h-16 items-center justify-between px-4 sm:px-6">
@@ -1775,6 +1805,9 @@ export default function FileBrowser() {
 
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
+                        {(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
+                            <UsersRound aria-hidden="true" className="h-5 w-5"/>
+                        </button>}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (
@@ -1819,18 +1852,23 @@ export default function FileBrowser() {
                     {isFileDragOver&&<div className="pointer-events-none fixed inset-4 z-[220] flex items-center justify-center rounded-3xl border-2 border-dashed border-primary-400/60 bg-dark-950/80 backdrop-blur-sm"><div className="text-center"><Upload className="mx-auto h-10 w-10 text-primary-300"/><p className="mt-3 font-bold">فایل‌ها را اینجا رها کن</p><p className="mt-1 text-xs text-dark-400">چند فایل با هم هم پشتیبانی می‌شود</p></div></div>}
                     {pullEnabled && pullDistance > 0 && <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-dark-900/95 px-3 py-1.5 text-xs text-primary-200 shadow-xl backdrop-blur" style={{ transform: `translate(-50%, ${pullDistance / 3}px)` }}>{pullDistance >= 52 ? 'رها کن تا تازه بشه ✨' : 'برای تازه‌سازی پایین بکش'}</div>}
                     {!readOnlyWorkspace && (selectionMode || selectedItemCount > 0) && activeSection === 'files' && (
-                        <div onPointerDownCapture={event=>startSelectionHint(event.target,event.pointerType,event.clientX,event.clientY)} onPointerUpCapture={stopSelectionHint} onPointerCancelCapture={stopSelectionHint} onPointerMoveCapture={event=>{if(event.pointerType==='touch')moveSelectionHint(event.clientX,event.clientY)}} onContextMenu={event=>{if((event.target as HTMLElement).closest('button'))event.preventDefault()}} onClickCapture={event=>{if(selectionHintWasLongPress.current){event.preventDefault();event.stopPropagation();selectionHintWasLongPress.current=false}}} className="fixed inset-x-3 top-20 z-40 mx-auto flex min-h-14 max-w-md items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl sm:hidden">
-                            <span className="min-w-0 flex-1 truncate px-2 text-xs font-semibold text-primary-200">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
-                            {(selectedFilesForActions.length > 0||selectedPacksForActions.length>0) && <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sky-300 hover:bg-sky-500/10" aria-label="ارسال به تلگرام" title="ارسال به تلگرام" onClick={() => void sendSelectedToTelegram()}><Send className="h-5 w-5" /></button>}
-                            {selectedFilesForActions.length > 0 && <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-primary-200 hover:bg-primary-500/10" aria-label="ذخیره آفلاین" title="ذخیره آفلاین" onClick={() => { selectedFilesForActions.forEach(file => void saveFileOffline(file)); addToast(`${selectedFilesForActions.length.toLocaleString('fa-IR')} فایل به صف ذخیره آفلاین اضافه شد.`); }}><DownloadCloud className="h-5 w-5" /></button>}
-                            <button disabled={!selectedItems.length} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dark-200 disabled:opacity-30" aria-label="جابه‌جایی" title="جابه‌جایی" onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput className="h-5 w-5" /></button>
-                            <button disabled={!selectedItemCount} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-red-300 disabled:opacity-30" aria-label="حذف" title="حذف" onClick={requestSelectionDelete}><Trash2 className="h-5 w-5" /></button>
-                            <button ref={selectionMoreButtonRef} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${showSelectionMore?'bg-white/[.08] text-primary-200':'text-dark-300'}`} aria-label="کارهای بیشتر" title="کارهای بیشتر" onClick={()=>setShowSelectionMore(value=>!value)}><MoreVertical className="h-5 w-5"/></button>
-                            <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-dark-300" aria-label="پایان انتخاب گروهی" title="پایان انتخاب" onClick={cancelSelection}><X className="h-5 w-5" /></button>
-                            {showSelectionMore&&createPortal(<div className="fixed inset-0 z-[330]" onClick={()=>setShowSelectionMore(false)}><div data-selection-action-menu dir="ltr" className="fixed left-2 flex max-w-[calc(100vw-1rem)] items-center gap-1 overflow-x-auto rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl shadow-black/40 backdrop-blur-xl [&_.context-menu-item]:!flex [&_.context-menu-item]:!h-11 [&_.context-menu-item]:!w-11 [&_.context-menu-item]:!shrink-0 [&_.context-menu-item]:!items-center [&_.context-menu-item]:!justify-center [&_.context-menu-item]:!gap-0 [&_.context-menu-item]:!p-0 [&_.context-menu-item]:!text-[0] [&_.context-menu-item>svg]:!h-5 [&_.context-menu-item>svg]:!w-5" style={(()=>{const edge=8;const anchor=selectionMoreButtonRef.current?.getBoundingClientRect();const width=Math.min(392,window.innerWidth-edge*2);const top=Math.min((anchor?.bottom||128)+8,window.innerHeight-64);return{top,width}})()} onPointerDownCapture={event=>startSelectionHint(event.target,event.pointerType,event.clientX,event.clientY)} onPointerUpCapture={stopSelectionHint} onPointerCancelCapture={stopSelectionHint} onPointerMoveCapture={event=>{if(event.pointerType==='touch')moveSelectionHint(event.clientX,event.clientY)}} onContextMenu={event=>{if((event.target as HTMLElement).closest('button'))event.preventDefault()}} onMouseOver={event=>{const button=(event.target as HTMLElement).closest('button');if(button&&!button.title)button.title=button.textContent?.trim()||''}} onClickCapture={event=>{if(selectionHintWasLongPress.current){event.preventDefault();event.stopPropagation();selectionHintWasLongPress.current=false}}} onClick={event=>event.stopPropagation()}>
-                                {selectionExtraActions(false)}
-                                <button className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-dark-400 transition hover:bg-white/[.07] hover:text-white" onClick={()=>setShowSelectionMore(false)} aria-label="بستن" title="بستن"><X className="h-5 w-5"/></button>
-                            </div></div>,document.body)}
+                        <div className="sticky top-0 z-[105] mx-auto mb-3 flex min-h-14 max-w-md items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:hidden">
+                            <span aria-live="polite" className="min-w-0 flex-1 px-2 text-xs font-semibold text-primary-200">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
+                            <button type="button" disabled={!selectedItems.length} className="btn-icon !h-11 !w-11 shrink-0 text-dark-200 disabled:opacity-30" aria-label="جابه‌جایی" title="جابه‌جایی" onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput className="h-5 w-5" /></button>
+                            <button type="button" disabled={!hasSelectionActions} className="btn-icon !h-11 !w-11 shrink-0 text-red-300 hover:bg-red-500/10 disabled:opacity-30" aria-label="حذف" title="حذف" onClick={requestSelectionDelete}><Trash2 className="h-5 w-5" /></button>
+                            {hasSelectionActions && <button type="button" className={`btn-icon !h-11 !w-11 shrink-0 ${mobileMore?'app-control-selected':'text-dark-300'}`} aria-label="کارهای بیشتر" title="کارهای بیشتر" aria-haspopup="dialog" aria-expanded={Boolean(mobileMore)} onClick={event=>setMobileMore(mobileMore?null:event.currentTarget)}><MoreVertical className="h-5 w-5"/></button>}
+                            <button type="button" className="btn-icon !h-11 !w-11 shrink-0 text-dark-300" aria-label="پایان انتخاب گروهی" title="پایان انتخاب" onClick={cancelSelection}><X className="h-5 w-5" /></button>
+                            {mobileMore && hasSelectionActions && <CabinetPopover anchor={mobileMore} label="کارهای بیشتر انتخاب گروهی" onClose={()=>setMobileMore(null)}>
+                                <div data-selection-action-menu className="grid gap-0.5 [&_.context-menu-item]:min-h-11 [&_.context-menu-item]:w-full" onClick={event=>{if((event.target as HTMLElement).closest('button'))setMobileMore(null)}}>
+                                    {(selectedFilesForActions.length>0||selectedPacksForActions.length>0) && <button type="button" className="context-menu-item rounded-xl" onClick={()=>void sendSelectedToTelegram()}><Send className="h-4 w-4"/>ارسال به تلگرام</button>}
+                                    {selectedFilesForActions.length>0 && <button type="button" className="context-menu-item rounded-xl" onClick={()=>{
+                                        selectedFilesForActions.forEach(file=>void saveFileOffline(file));
+                                        addToast(`${selectedFilesForActions.length.toLocaleString('fa-IR')} فایل به صف ذخیره آفلاین اضافه شد.`);
+                                    }}><DownloadCloud className="h-4 w-4"/>ذخیره آفلاین فایل‌ها</button>}
+                                    {selectionExtraActions(false)}
+                                    <button type="button" className="context-menu-item mt-1 rounded-xl border-t border-white/[.08] text-dark-300" onClick={()=>setMobileMore(null)}><X className="h-4 w-4"/>بستن</button>
+                                </div>
+                            </CabinetPopover>}
                             {selectionHint&&createPortal(<div role="tooltip" className="pointer-events-none fixed z-[350] max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 -translate-y-full rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl" style={selectionHintStyle}>{selectionHint.text}</div>,document.body)}
                         </div>
                     )}
@@ -1845,27 +1883,6 @@ export default function FileBrowser() {
                                 <span className="h-6 w-12 animate-pulse rounded-lg bg-white/[.06] motion-reduce:animate-none"/><span className="h-6 w-12 animate-pulse rounded-lg bg-white/[.06] motion-reduce:animate-none"/>
                             </div> : <div className="flex shrink-0 items-center gap-1"><span className="rounded-lg bg-white/[.045] px-2 py-1 text-[10px] text-dark-300 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"><b className="ml-1 text-dark-100">{shownFolderCount.toLocaleString('fa-IR')}</b>کشو</span><span className="rounded-lg bg-white/[.045] px-2 py-1 text-[10px] text-dark-300 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"><b className="ml-1 text-dark-100">{(shownPackCount+shownFileCount).toLocaleString('fa-IR')}</b>مورد</span></div>)}
                         </div>
-                        {selectedItemCount > 0 ? (
-                            <div onMouseOverCapture={event=>{const button=(event.target as HTMLElement).closest('button');if(!button)return;const rect=button.getBoundingClientRect();const label=selectionButtonLabel(button);if(label)setSelectionHint({text:label,x:rect.left+rect.width/2,y:rect.bottom+46})}} onMouseLeave={()=>setSelectionHint(null)} className="desktop-selection-toolbar fixed left-6 right-6 top-20 z-40 mx-auto hidden w-max max-w-[calc(100vw-3rem)] flex-nowrap items-center gap-1.5 overflow-x-auto md:max-w-[calc(100vw-10rem)] rounded-2xl border border-primary-500/20 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl sm:flex md:hidden [&_.btn-secondary]:flex [&_.btn-secondary]:h-10 [&_.btn-secondary]:w-10 [&_.btn-secondary]:shrink-0 [&_.btn-secondary]:items-center [&_.btn-secondary]:justify-center [&_.btn-secondary]:p-0 [&_.btn-secondary]:text-[0] [&_.btn-secondary>svg]:h-[18px] [&_.btn-secondary>svg]:w-[18px]">
-                                <span className="shrink-0 rounded-xl bg-primary-500/10 px-3 py-2 text-xs font-semibold text-primary-200">{selectedItemCount.toLocaleString('fa-IR')} انتخاب</span>
-                                {selectedItems.length === 1&&selectedPacksForActions.length===0 && <button title="تغییر نام" aria-label="تغییر نام" className="btn-secondary" onClick={() => selectedFilesForActions[0] ? setRenameFile(selectedFilesForActions[0]) : setRenameFolder(selectedFoldersForActions[0])}><Pencil/>تغییر نام</button>}
-                                {selectedFilesForActions.length > 0 && <button title="تگ‌ها و ویرایش" aria-label="تگ‌ها و ویرایش" className="btn-secondary" onClick={() => setShowBatchEdit(true)}><Tags/>تگ‌ها و ویرایش</button>}
-                                {selectedTextFilesForActions.length > 1 && <button title="ترکیب متن‌ها" aria-label="ترکیب متن‌ها" className="btn-secondary text-primary-200" onClick={()=>setShowCombineTexts(true)}><Combine/>ترکیب متن‌ها</button>}
-                                {selectedFileIds.size>=2&&<button title="انتخاب فاصله" aria-label="انتخاب فاصله" className="btn-secondary text-primary-200" onClick={selectFileRange}><ListChecks/>انتخاب فاصله</button>}
-                                {selectedFilesForActions.length > 0 && <button title="ساخت جعبه" aria-label="ساخت جعبه" className="btn-secondary text-violet-200" onClick={() => setShowCreatePack(true)}><Boxes/>ساخت جعبه</button>}
-                                {selectedPlayableFilesForActions.length > 0 && <button title="پخش پشت‌سرهم" aria-label="پخش پشت‌سرهم" className="btn-secondary text-emerald-200" onClick={() => { startQueue(selectedPlayableFilesForActions,0); cancelSelection(); addToast('صف پخش موقت ساخته شد.'); }}><Play/>پخش پشت‌سرهم</button>}
-                                {selectedPlayableFilesForActions.length > 0 && <button title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست" className="btn-secondary" onClick={() => setPlaylistFiles(selectedPlayableFilesForActions)}><ListPlus/>افزودن به پلی‌لیست</button>}
-                                {selectedSpeechFilesForActions.length > 0 && <button title="تبدیل صوت به متن" aria-label="تبدیل صوت به متن" className="btn-secondary text-primary-200" onClick={() => openSelectedSTT(selectedSpeechFilesForActions)}><FileAudio/>تبدیل به متن</button>}
-                                {selectedFilesForActions.length > 0 && <button title="ذخیره آفلاین" aria-label="ذخیره آفلاین" className="btn-secondary" onClick={() => { selectedFilesForActions.forEach(file => void saveFileOffline(file)); addToast(`${selectedFilesForActions.length.toLocaleString('fa-IR')} فایل به صف ذخیره آفلاین اضافه شد.`); }}><DownloadCloud/>ذخیره آفلاین</button>}
-                                {selectedFilesForActions.length > 0 && <button title="دانلود" aria-label="دانلود" className="btn-secondary" onClick={() => void downloadSelectedFiles()}><Download/>دانلود</button>}
-                                {(selectedFilesForActions.length > 0||selectedPacksForActions.length>0) && <button title="ارسال به تلگرام" aria-label="ارسال به تلگرام" className="btn-secondary text-sky-200" onClick={() => void sendSelectedToTelegram()}><Send/>ارسال به تلگرام</button>}
-                                {selectedFilesForActions.length > 0 && <button title="ارسال به گوگل درایو" aria-label="ارسال به گوگل درایو" className="btn-secondary text-sky-200" onClick={()=>window.dispatchEvent(new CustomEvent('komod-upload-to-drive',{detail:{fileIds:selectedFilesForActions.map(file=>file.id),files:selectedFilesForActions}}))}><UploadCloud/>ارسال به گوگل درایو</button>}
-                                {selectedItems.length>0&&<button title="مخفی‌کردن" aria-label="مخفی‌کردن" className="btn-secondary" onClick={()=>void hideSelectedItems()}><EyeOff/>مخفی‌کردن</button>}
-                                {selectedItems.length>0&&<button title="جابه‌جایی" aria-label="جابه‌جایی" className="btn-secondary" onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput/>جابه‌جایی</button>}
-                                {selectedItemCount>0&&<button title="حذف" aria-label="حذف" className="btn-secondary text-red-300" onClick={requestSelectionDelete}><Trash2/>حذف</button>}
-                                <button className="btn-icon shrink-0" title="پایان انتخاب" onClick={cancelSelection}><X className="w-4 h-4" /></button>
-                            </div>
-                        ) : null}
                         {!readOnlyWorkspace && activeSection === 'files' && (selectionMode || selectedItemCount > 0) && <div
                             data-desktop-selection-bar className="fixed inset-x-4 bottom-6 z-40 mx-auto hidden w-max max-w-[calc(100vw-8rem)] items-center gap-1 rounded-2xl border border-white/[.09] bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:right-28 md:flex">
                             <span className="shrink-0 rounded-xl bg-white/[.06] px-3 py-2 text-xs font-semibold text-dark-100">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
@@ -1879,7 +1896,7 @@ export default function FileBrowser() {
                                 <button type="button" className={desktopSelectionButton} aria-haspopup="dialog" aria-expanded={Boolean(desktopMore)} onClick={event => setDesktopMore(desktopMore ? null : event.currentTarget)}><MoreVertical className="h-4 w-4"/>بیشتر</button>
                             </>}
                             <button type="button" className="btn-icon h-9 w-9 shrink-0" aria-label="پایان انتخاب گروهی" onClick={cancelSelection}><X className="h-4 w-4"/></button>
-                            {desktopMore && selectedItemCount > 0 && <CabinetPopover anchor={desktopMore} above label="کارهای بیشتر انتخاب گروهی" onClose={() => setDesktopMore(null)}>
+                            {desktopMore && hasSelectionActions && <CabinetPopover anchor={desktopMore} above label="کارهای بیشتر انتخاب گروهی" onClose={() => setDesktopMore(null)}>
                                 <div onClick={() => setDesktopMore(null)} className="[&_.context-menu-item]:min-h-9 [&_.context-menu-item]:text-xs">
                                     {(selectedFilesForActions.length > 0 || selectedPacksForActions.length > 0) && <button className="context-menu-item rounded-xl" onClick={() => void sendSelectedToTelegram()}><Send className="h-4 w-4"/>ارسال به تلگرام</button>}
                                     {selectedFilesForActions.length > 0 && <button className="context-menu-item rounded-xl" onClick={() => {
@@ -1926,7 +1943,7 @@ export default function FileBrowser() {
                                 </div>
                                 {selectionHint&&!selectionMode&&createPortal(<div role="tooltip" className="pointer-events-none fixed z-[350] max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 -translate-y-full rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl" style={selectionHintStyle}>{selectionHint.text}</div>,document.body)}
                             </div>
-                            {contentScope !== 'folders' && <div role="group" aria-label="نوع فایل" className="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-1">
+                            {contentScope !== 'folders' && <div role="group" aria-label="نوع فایل" className="grid min-w-0 grid-cols-3 gap-1.5 pb-1 sm:flex sm:items-center sm:overflow-x-auto">
                                 {([
                                     ['همه', null, Grid, 'bg-primary-500/20 text-[rgb(var(--accent-ink,var(--primary-200)))]'],
                                     ['ویدیو', 'video', Film, 'bg-violet-500/20 text-violet-800 dark:text-violet-300'],
@@ -1937,7 +1954,7 @@ export default function FileBrowser() {
                                 ] as const).map(([label, type, Icon, iconColors]) => {
                                     const active = type ? fileTypeFilter.includes(type) : fileTypeFilter.length === 0;
                                     return <button key={label} type="button" aria-pressed={active} onClick={() => toggleFileType(type)}
-                                        className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs transition-colors ${active ? 'app-control-selected border-primary-400/20' : 'border-white/[.08] bg-dark-900/55 text-dark-200 hover:border-primary-400/25 hover:bg-primary-500/[.08]'}`}>
+                                        className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs transition-colors sm:shrink-0 sm:justify-start md:[@media(pointer:fine)]:min-h-9 ${active ? 'app-control-selected border-primary-400/20' : 'border-white/[.08] bg-dark-900/55 text-dark-200 hover:border-primary-400/25 hover:bg-primary-500/[.08]'}`}>
                                         <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg ${iconColors}`}><Icon aria-hidden="true" className="h-3.5 w-3.5"/></span>{label}
                                     </button>;
                                 })}

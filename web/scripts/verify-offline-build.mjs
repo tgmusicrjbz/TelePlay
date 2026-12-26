@@ -28,6 +28,10 @@ if (worker.includes('__KOMOD_BUILD_ID__') || worker.includes('__KOMOD_CORE_BUILD
 if (!/^[a-f0-9]{12}$/.test(buildInfo.build_id) || !indexHtml.includes(`<meta name="komod-build-id" content="${buildInfo.build_id}"`) || !worker.includes(`const BUILD_ID = '${buildInfo.build_id}'`)) {
     throw new Error('Displayed, published and offline build identifiers differ.');
 }
+const library = indexHtml.match(/<meta name="komod-library-module" content="([^"]+)"/)?.[1];
+if (!library || !worker.includes(JSON.stringify(library)) || !bootSource.includes('komod-library-module')) {
+    throw new Error('Missing authenticated library preload or offline asset.');
+}
 if (!indexHtml.includes('<script async src="/boot.js"></script>')) {
     throw new Error('The external boot script is missing from the application shell.');
 }

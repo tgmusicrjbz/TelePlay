@@ -2,6 +2,10 @@
 File management API endpoints.
 """
 from typing import Optional
+from weakref import WeakValueDictionary
+from functools import lru_cache
+from collections import OrderedDict
+from time import monotonic
 import asyncio
 import hashlib
 from difflib import SequenceMatcher
@@ -16,8 +20,8 @@ import shutil
 import tempfile
 from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, delete, update, asc, desc, exists, false, and_, or_
-from sqlalchemy.orm import selectinload
+from sqlalchemy import select, true, func, delete, update, asc, desc, exists, false, and_, or_
+from sqlalchemy.orm import selectinload, defer
 from pydantic import BaseModel, Field
 from datetime import datetime, timedelta
 from passlib.context import CryptContext
@@ -67,7 +71,9 @@ settings = get_settings()
 logger = logging.getLogger(__name__)
 limiter = Limiter(key_func=get_remote_address)
 share_password_context = CryptContext(schemes=["pbkdf2_sha256"], pbkdf2_sha256__default_rounds=310_000, deprecated="auto")
-_text_index_locks: dict[int, asyncio.Lock] = {}
+_text_index_locks = WeakValueDictionary()
+_index_retry = OrderedDict()
+_search_slots = asyncio.Semaphore(2)
 _smart_search_cache: dict[tuple[int, str, str, str], tuple[datetime, dict[str, object]]] = {}
 _related_terms_cache: dict[tuple[int, int, str, str, str], tuple[datetime, list[str]]] = {}
 _ai_insights_cache: dict[tuple[int, int, str, str], tuple[datetime, dict[str, object]]] = {}
@@ -537,6 +543,12 @@ def decode_searchable_text(raw: bytes) -> str | None:
     if not raw or len(raw) > 1024 * 1024:
         return None
 
+    encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    try:
+        return raw.decode(encoding)[:1_000_000]
+    except UnicodeDecodeError:
+        return None
+
 
 def normalize_fuzzy_text(value: str) -> str:
     """Normalize common Persian/Arabic variants before typo comparison."""
@@ -547,8 +559,10 @@ def normalize_fuzzy_text(value: str) -> str:
     return " ".join(value.split())
 
 
-def fuzzy_text_score(needle: str, value: str) -> float:
+def fuzzy_text_score(needle: str, value: str, ratio=None) -> float:
     """Return the best bounded similarity against words and short phrases."""
+    if ratio is None:
+        ratio = lambda text: SequenceMatcher(None, needle, text).ratio()
     sampled = value if len(value) <= 20_000 else f"{value[:10_000]} {value[-10_000:]}"
     normalized = normalize_fuzzy_text(sampled)
     if not needle or not normalized:
@@ -568,7 +582,7 @@ def fuzzy_text_score(needle: str, value: str) -> float:
             key=lambda word: len(target_chars & set(word)) / max(1, len(target_chars | set(word))),
             reverse=True,
         )[:24]
-        return max((SequenceMatcher(None, target, word).ratio() for word in likely), default=0.0)
+        return max((ratio(word) for word in likely), default=0.0)
     best = 0.0
     width = len(needle_words)
     needle_chars = set(needle)
@@ -580,64 +594,94 @@ def fuzzy_text_score(needle: str, value: str) -> float:
             reverse=True,
         )[:24]
         for phrase in likely:
-            best = max(best, SequenceMatcher(None, needle, phrase).ratio())
+            best = max(best, ratio(phrase))
             if best >= 0.94:
                 return best
     return best
 
 
-def fuzzy_file_score(file: File, search: str) -> float:
-    """Rank one file without exposing its indexed note content."""
-    needle = normalize_fuzzy_text(search)
-    if len(needle) < 3:
-        return 0.0
-    try:
-        tags = " ".join(str(item) for item in json.loads(file.tags_json or "[]"))
-    except (TypeError, ValueError, json.JSONDecodeError):
-        tags = ""
-    title = str(Path(file.file_name).stem)
-    return max(
-        fuzzy_text_score(needle, title),
-        fuzzy_text_score(needle, tags),
-        fuzzy_text_score(needle, file.description or ""),
-        fuzzy_text_score(needle, file.search_text or ""),
-    )
-    encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    try:
-        return raw.decode(encoding)[:1_000_000]
-    except UnicodeDecodeError:
-        return None
+def rank_candidates(candidates, needle, threshold):
+    """Keep similarity caches local to this search, including private note text."""
+    @lru_cache(maxsize=8192)
+    def ratio(value):
+        matcher = SequenceMatcher(None, needle, value)
+        # Neither bound can reject a match above the original threshold.
+        if matcher.real_quick_ratio() < threshold or matcher.quick_ratio() < threshold:
+            return 0.0
+        return matcher.ratio()
+
+    @lru_cache(maxsize=256)
+    def score(value):
+        return fuzzy_text_score(needle, value, ratio)
+
+    ranked = []
+    for file in candidates:
+        try:
+            tags = " ".join(map(str, json.loads(file.tags_json or "[]")))
+        except (TypeError, ValueError):
+            tags = ""
+        title = Path(file.file_name).stem
+        best = max(score(title), score(tags), score(file.description or ""), score(file.search_text or ""))
+        if best >= threshold:
+            ranked.append((-best, file.file_name.casefold(), file.id, title.strip()))
+    ranked.sort()
+    return ranked
 
 
 async def index_missing_text_notes(db: AsyncSession, user_id: int) -> int:
-    """Lazily index legacy notes once, keeping app startup fast."""
+    """Backfill in bounded batches. Keep first-search results complete."""
     lock = _text_index_locks.setdefault(user_id, asyncio.Lock())
+    indexed = 0
     async with lock:
-        notes = (await db.execute(select(File).where(
-            File.user_id == user_id, File.file_type == "text", File.search_text.is_(None)
-        ).order_by(File.id))).scalars().all()
-        indexed = 0
-        for note in notes:
-            try:
-                message = await get_message_from_channel(note.channel_message_id, note.storage_channel_id)
-                if message is None:
-                    continue
-                document = getattr(message, "document", None)
-                if document is None:
-                    content = getattr(message, "text", None) or note.description or ""
-                elif (note.file_size or 0) <= 1024 * 1024:
-                    contents = await telegram.tg_client.download_media(message, in_memory=True)
-                    content = decode_searchable_text(contents.getvalue()) if contents is not None else None
-                else:
-                    content = ""
-                if content is not None:
-                    note.search_text = content
-                    indexed += 1
-            except Exception:
-                logger.warning("Could not index legacy text note %s", note.id, exc_info=True)
-        if indexed:
+        cursor = 0
+        while True:
+            rows = (await db.execute(select(
+                File.id, File.channel_message_id, File.storage_channel_id, File.file_size, File.description,
+            ).where(File.user_id == user_id, File.file_type == "text",
+                    File.search_text.is_(None), File.id > cursor).order_by(File.id).limit(32))).all()
+            if not rows:
+                break
+            cursor = rows[-1].id
             await db.commit()
-        return indexed
+
+            async def fetch(note):
+                key = (user_id, note.id, note.channel_message_id)
+                if _index_retry.get(key, 0) > monotonic():
+                    return None
+                try:
+                    message = await get_message_from_channel(note.channel_message_id, note.storage_channel_id)
+                    if message is not None:
+                        if getattr(message, "document", None) is None:
+                            return getattr(message, "text", None) or note.description or ""
+                        if (note.file_size or 0) > 1024 * 1024:
+                            return ""
+                        data = await telegram.tg_client.download_media(message, in_memory=True)
+                        if data is not None:
+                            content = decode_searchable_text(data.getvalue())
+                            if content is not None:
+                                return content
+                except Exception:
+                    logger.warning("Could not index text note %s", note.id, exc_info=True)
+                _index_retry[key] = monotonic() + 60
+                if len(_index_retry) > 2048:
+                    _index_retry.popitem(last=False)
+                return None
+
+            for i in range(0, len(rows), 4):
+                group = rows[i:i + 4]
+                results = await asyncio.gather(*(fetch(note) for note in group))
+                for note, content in zip(group, results):
+                    if content is not None:
+                        result = await db.execute(update(File).where(
+                            File.id == note.id, File.user_id == user_id,
+                            File.channel_message_id == note.channel_message_id,
+                            File.search_text.is_(None),
+                        ).values(search_text=content))
+                        indexed += result.rowcount
+                await db.commit()
+            if len(rows) < 32:
+                break
+    return indexed
 
 
 @router.post("/import-link/metadata")
@@ -1166,6 +1210,7 @@ async def upload_file(
         if folder is None:
             raise HTTPException(status_code=404, detail="Folder not found")
     require_scoped_folder(request, folder_id)
+    await db.commit()
 
     temporary_dir: str | None = None
     temporary_path: str | None = None
@@ -1175,9 +1220,12 @@ async def upload_file(
         temporary_path = str(Path(temporary_dir) / filename)
         digest = hashlib.sha256()
         with open(temporary_path, "wb") as temporary:
+            def write_chunk(data):
+                temporary.write(data)
+                digest.update(data)
+
             while chunk := await upload.read(1024 * 1024):
-                temporary.write(chunk)
-                digest.update(chunk)
+                await asyncio.to_thread(write_chunk, chunk)
         file_size = os.path.getsize(temporary_path)
         if file_size == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
@@ -1187,7 +1235,7 @@ async def upload_file(
         search_text = decode_searchable_text(Path(temporary_path).read_bytes()) if file_type == "text" and file_size <= 1024 * 1024 else None
         duplicate = (await db.execute(select(File).where(
             File.user_id == current_user.id, File.content_hash == content_hash,
-        ).order_by(File.id.asc()))).scalars().first()
+        ).order_by(File.id.asc()).limit(1))).scalars().first()
         if duplicate is not None:
             shortcut = File(
                 user_id=current_user.id, folder_id=folder_id,
@@ -1217,9 +1265,10 @@ async def upload_file(
                 selectinload(File.watch_progress)
             ))).scalar_one()
             return FileResponse(**add_urls_to_file(shortcut))
+        await db.commit()  # No duplicate. Release the read transaction before upload.
         embedded_cover_path: str | None = None
         if file_type == "audio" and Path(filename).suffix.lower() == ".mp3":
-            cover_bytes = extract_embedded_cover(temporary_path)
+            cover_bytes = await asyncio.to_thread(extract_embedded_cover, temporary_path)
             if cover_bytes:
                 embedded_cover_path = str(Path(temporary_dir) / "embedded-cover.jpg")
                 Path(embedded_cover_path).write_bytes(cover_bytes)
@@ -1290,18 +1339,70 @@ async def upload_file(
             shutil.rmtree(temporary_dir, ignore_errors=True)
 
 
-def apply_file_sort(query, sort: Optional[str]):
-    """Apply a comma-separated, stable multi-column sort such as name:asc,type:desc."""
+def file_order(sort: Optional[str]):
+    """One source of truth for ORDER BY and the sequential seek predicate."""
     criteria = []
     for raw in (sort or "created:desc").split(",")[:6]:
         field, _, direction = raw.strip().partition(":")
-        column = FILE_SORT_FIELDS.get(field)
-        if column is None:
-            continue
-        criteria.append(desc(column) if direction.lower() == "desc" else asc(column))
-    if not criteria:
-        criteria = [desc(File.created_at)]
+        if field in FILE_SORT_FIELDS:
+            criteria.append((field, direction.lower() == "desc"))
+    return criteria or [("created", True)]
+
+
+def apply_file_sort(query, sort: Optional[str]):
+    criteria = [(desc if reverse else asc)(FILE_SORT_FIELDS[field])
+                for field, reverse in file_order(sort)]
     return query.order_by(desc(File.is_pinned), *criteria, asc(File.id))
+
+
+async def page_boundary(db, query, count_query, sort, after_id):
+    """Fetch an authorized anchor with the exact total in one round trip.
+
+    The client only passes the last id. Read sort keys from the same filtered
+    query, including vault/workspace restrictions. Missing or moved anchors
+    fall back to the original numbered page. Duration comparisons respect the
+    native NULL ordering of each supported database.
+    """
+    order = file_order(sort)
+    if not after_id:
+        return (await db.execute(count_query)).scalar_one(), None
+    columns = [FILE_SORT_FIELDS[field] for field, _ in order]
+    anchor = query.with_only_columns(
+        File.id, File.is_pinned, *(col.label(f"k{i}") for i, col in enumerate(columns))
+    ).where(File.id == after_id).subquery()
+    totals = count_query.subquery()
+    row = (await db.execute(select(totals, anchor).select_from(totals.outerjoin(anchor, true())))).one()
+    total, last_id, pinned, *values = row
+    if last_id is None:
+        return total, None
+
+    # Stable tie-break on id, with mixed ascending/descending keys. An
+    # explicit leading range lets SQLite seek directly into the sort index.
+    tail = File.id > last_id
+    for col, (field, reverse), value in reversed(list(zip(columns, order, values))):
+        if field == "duration":
+            # NULL compares low on SQLite and high on PostgreSQL.
+            nulls_first = (db.get_bind().dialect.name == "sqlite") != reverse
+            if value is None:
+                tail = and_(col.is_(None), tail)
+                if nulls_first:
+                    tail = or_(col.isnot(None), tail)
+                continue
+            if not nulls_first:
+                tail = or_(col.is_(None), col < value if reverse else col > value,
+                           and_(col == value, tail))
+                continue
+        elif value is None:
+            return total, None
+        later = col < value if reverse else col > value
+        tail = or_(later, and_(col == value, tail))
+    if order[0][0] != "duration":
+        first = columns[0]
+        bound = first <= values[0] if order[0][1] else first >= values[0]
+        tail = and_(bound, tail)
+    if pinned:
+        return total, or_(File.is_pinned.is_(False), tail)
+    return total, and_(File.is_pinned.is_(False), tail)
 
 
 @router.get("/{file_id}/text")
@@ -1576,9 +1677,12 @@ async def list_files(
     request: Request = None,
     hidden_only: bool = False,
     all_levels: bool = Query(False, description="List files from every folder level"),
+    root_only: bool = False,
+    selected_ids: Optional[str] = None,
+    after_id: Optional[int] = None,
 ):
     """List user's files with optional filtering."""
-    query = select(File).where(File.user_id == current_user.id, File.is_embedded.is_(False)).options(selectinload(File.watch_progress))
+    query = select(File).where(File.user_id == current_user.id, File.is_embedded.is_(False)).options(defer(File.search_text), selectinload(File.watch_progress))
     scope = workspace_scope(request)
     if scope and (scope["folder_ids"] or scope["file_ids"]):
         allowed_folders = getattr(request.state, "workspace_allowed_folder_ids", set())
@@ -1599,8 +1703,16 @@ async def list_files(
     # A regular uploaded file can also be chosen as a cover. Using it as a
     # cover must not hide that file from the cabinet or search results.
 
-    # Apply filters
-    if folder_id is not None:
+    # The picker can restore a selection without walking every preceding page.
+    # Keep workspace, vault and pack filters on both paths.
+    if selected_ids is not None:
+        ids = selected_ids.split(",")
+        if len(ids) > 100 or any(not v.isdecimal() or len(v) > 18 for v in ids):
+            raise HTTPException(status_code=422, detail="Invalid file selection")
+        query = query.where(File.id.in_([int(v) for v in ids]))
+    if root_only:
+        query = query.where(File.folder_id.is_(None))
+    elif folder_id is not None:
         query = query.where(File.folder_id == folder_id)
     elif not all_levels and scope and (scope["folder_ids"] or scope["file_ids"]) and not search and not file_type and not favorite_only:
         query = query.where(File.id.in_(scope["file_ids"]) if scope["file_ids"] else false())
@@ -1611,13 +1723,13 @@ async def list_files(
     # A pack marked as exclusive owns the visibility of its members regardless
     # of where the pack and source files live. Stable file ids still keep the
     # members available inside the pack itself.
-    query = query.where(~exists().where(
-        PackItem.file_id == File.id,
-        PackItem.pack_id == Pack.id,
-        Pack.user_id == current_user.id,
-        Pack.hide_member_files.is_(True),
-    ))
-        
+    # PackItem.file_id is non-null. Materialize the user's excluded ids once,
+    # rather than probing the pack tables for every row skipped by OFFSET.
+    hidden_members = select(PackItem.file_id).join(Pack, Pack.id == PackItem.pack_id).where(
+        Pack.user_id == current_user.id, Pack.hide_member_files.is_(True),
+    )
+    query = query.where(File.id.not_in(hidden_members))
+
     if file_type:
         file_types = [item.strip() for item in file_type.split(",") if item.strip()]
         if file_types:
@@ -1664,39 +1776,56 @@ async def list_files(
             query = query.where(or_(*or_groups))
     
     # Get total count
-    count_query = select(func.count()).select_from(query.subquery())
-    total = (await db.execute(count_query)).scalar()
+    count_query = select(func.count()).select_from(query.with_only_columns(File.id).subquery())
+    total, boundary = await page_boundary(
+        db, query, count_query, sort,
+        after_id if page > 1 and after_id and 0 < after_id < 2**63 else None,
+    )
 
     # Preserve exact search semantics first. A single plain phrase falls back
     # to typo-tolerant ranking only when there are no exact matches.
     simple_fuzzy_search = bool(search and not re.search(r"[#;؛,،]", search) and len(normalize_fuzzy_text(search)) >= 3)
     if simple_fuzzy_search and not total:
-        candidates = (await db.execute(base_query.limit(2000))).scalars().unique().all()
-        threshold = 0.72 if len(normalize_fuzzy_text(search)) <= 5 else 0.64
-        ranked = sorted(
-            ((fuzzy_file_score(file, search), file) for file in candidates),
-            key=lambda item: (-item[0], item[1].file_name.casefold(), item[1].id),
-        )
-        ranked = [item for item in ranked if item[0] >= threshold]
+        needle = normalize_fuzzy_text(search)
+        threshold = 0.72 if len(needle) <= 5 else 0.64
+        candidates = (await db.execute(base_query.with_only_columns(
+            File.id, File.file_name, File.tags_json, File.description, File.search_text,
+        ).limit(2000))).all()
+        await db.commit()
+        async with _search_slots:
+            ranked = await asyncio.to_thread(rank_candidates, candidates, needle, threshold)
         if ranked:
-            fuzzy_files = [item[1] for item in ranked]
-            page_files = fuzzy_files[(page - 1) * per_page:page * per_page]
+            ids = [row[2] for row in ranked[(page - 1) * per_page:page * per_page]]
+            page_query = base_query.where(File.id.in_(ids))
+            by_id = {item.id: item for item in (await db.scalars(page_query)).all()} if ids else {}
             suggestions = []
-            for file in fuzzy_files:
-                suggestion = Path(file.file_name).stem.strip()
+            for _, _, _, suggestion in ranked:
                 if suggestion and suggestion.casefold() not in {item.casefold() for item in suggestions}:
                     suggestions.append(suggestion)
                 if len(suggestions) == 5:
                     break
             return FileListResponse(
-                files=[FileResponse(**add_urls_to_file(file)) for file in page_files],
-                total=len(fuzzy_files), page=page, per_page=per_page,
+                files=[FileResponse(**add_urls_to_file(by_id[i])) for i in ids if i in by_id],
+                total=len(ranked), page=page, per_page=per_page,
                 search_mode="fuzzy", suggestions=suggestions,
             )
-    
-    # Apply pagination
+
+    if not total:
+        return FileListResponse(files=[], total=0, page=page, per_page=per_page, search_mode="exact")
+
+    # For deep pages, only walk index keys until the requested slice.
+    # Hydrate large metadata columns for those ids, preserving the same order.
     query = apply_file_sort(query, sort)
-    query = query.offset((page - 1) * per_page).limit(per_page)
+    offset = (page - 1) * per_page
+    if boundary is not None:
+        query = query.where(boundary).limit(per_page)
+    elif offset:
+        page_ids = query.with_only_columns(File.id).offset(offset).limit(per_page)
+        query = apply_file_sort(select(File).where(File.id.in_(page_ids)).options(
+            defer(File.search_text), selectinload(File.watch_progress),
+        ), sort)
+    else:
+        query = query.limit(per_page)
     
     result = await db.execute(query)
     files = result.scalars().all()
@@ -1808,8 +1937,6 @@ async def get_storage_stats(
             clauses.append(File.folder_id.in_(allowed_folders))
         if clauses:
             conditions.append(or_(*clauses))
-    result = await db.execute(select(func.sum(File.file_size), func.count(File.id)).where(*conditions))
-    total_size, total_files = result.one()
     breakdown_result = await db.execute(
         select(File.file_type, func.count(File.id), func.sum(File.file_size))
         .where(*conditions)
@@ -1821,8 +1948,8 @@ async def get_storage_stats(
     ]
     
     return {
-        "total_size": total_size or 0,
-        "total_files": total_files or 0,
+        "total_size": sum(entry["size"] for entry in by_type),
+        "total_files": sum(entry["count"] for entry in by_type),
         "by_type": by_type,
         "limit": -1  # Unlimited
     }
@@ -1934,7 +2061,7 @@ async def image_neighbors(
         if allowed_folders:
             clauses.append(File.folder_id.in_(allowed_folders))
         conditions.append(or_(*clauses))
-    base = select(File).where(*conditions).options(selectinload(File.watch_progress))
+    base = select(File).where(*conditions).options(defer(File.search_text), selectinload(File.watch_progress))
     newer = (await db.execute(base.where(or_(File.created_at > current.created_at, and_(File.created_at == current.created_at, File.id > current.id))).order_by(File.created_at.asc(), File.id.asc()).limit(2))).scalars().all()
     older = (await db.execute(base.where(or_(File.created_at < current.created_at, and_(File.created_at == current.created_at, File.id < current.id))).order_by(File.created_at.desc(), File.id.desc()).limit(2))).scalars().all()
     items = [*reversed(newer), current, *older]

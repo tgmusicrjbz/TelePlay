@@ -33,11 +33,18 @@ def _cover_candidates(playlist: Playlist) -> list[int]:
 
 
 def _selected_cover_ids(playlist: Playlist) -> list[int]:
-    candidates = _cover_candidates(playlist)
+    return _choose_covers(playlist, _cover_candidates(playlist))
+
+
+def _choose_covers(playlist, candidates):
     available = set(candidates)
     selected = list(dict.fromkeys(file_id for file_id in (playlist.cover_media_ids or []) if file_id in available))[:4]
     if not playlist.cover_is_manual:
-        selected.extend(file_id for file_id in candidates if file_id not in selected)
+        for file_id in candidates:
+            if len(selected) == 4:
+                break
+            if file_id not in selected:
+                selected.append(file_id)
     return selected[:4]
 
 
@@ -48,28 +55,41 @@ def _refresh_auto_covers(playlist: Playlist) -> None:
 
 def _playlist_response(playlist: Playlist) -> PlaylistResponse:
     ordered = sorted((item for item in playlist.items if not item.file.is_hidden), key=lambda item: (item.position, item.id))
-    selected_cover_ids = _selected_cover_ids(playlist)
-    covers = [f"/api/stream/{file_id}/thumbnail?quality=best&workspace={playlist.user_id}" for file_id in selected_cover_ids]
-    custom_cover_id = playlist.cover_file_id if playlist.cover_file and not playlist.cover_file.is_hidden else None
-    cover_url = f"/api/stream/{custom_cover_id}?workspace={playlist.user_id}" if custom_cover_id else (covers[0] if covers else None)
+    summary = _summary(playlist, [item.file for item in ordered])
     return PlaylistResponse(
+        **summary.model_dump(),
+        items=[PlaylistItemResponse(id=item.id, position=index, added_at=item.added_at,
+                                    display_name=item.display_name, file=_file_response(item.file))
+               for index, item in enumerate(ordered)],
+    )
+
+
+def _summary(playlist, files):
+    selected_cover_ids = _choose_covers(playlist, list(dict.fromkeys(f.id for f in files if f.thumbnail_file_id)))
+    covers = [f"/api/stream/{file_id}/thumbnail?playlist_cover=1&workspace={playlist.user_id}" for file_id in selected_cover_ids]
+    custom_cover_id = playlist.cover_file_id if playlist.cover_file and not playlist.cover_file.is_hidden else None
+    if custom_cover_id:
+        suffix = "/thumbnail?playlist_cover=1&" if playlist.cover_file.thumbnail_file_id else "?"
+        cover_url = f"/api/stream/{custom_cover_id}{suffix}workspace={playlist.user_id}"
+    else:
+        cover_url = covers[0] if covers else None
+    return PlaylistSummary(
         id=playlist.id,
         name=playlist.name,
         description=playlist.description,
-        item_count=len(ordered),
-        total_duration=sum(item.file.duration or 0 for item in ordered),
+        item_count=len(files),
+        total_duration=sum(item.duration or 0 for item in files),
         cover_url=cover_url,
         cover_file_id=custom_cover_id,
         cover_media_ids=selected_cover_ids,
         cover_is_manual=playlist.cover_is_manual,
         cover_urls=covers,
-        audio_count=sum(item.file.file_type == "audio" for item in ordered),
-        video_count=sum(item.file.file_type == "video" for item in ordered),
-        preview_names=[item.file.file_name for item in ordered[:2]],
+        audio_count=sum(item.file_type == "audio" for item in files),
+        video_count=sum(item.file_type == "video" for item in files),
+        preview_names=[item.file_name for item in files[:2]],
         position=playlist.position,
         created_at=playlist.created_at,
         updated_at=playlist.updated_at,
-        items=[PlaylistItemResponse(id=item.id, position=index, added_at=item.added_at, display_name=item.display_name, file=_file_response(item.file)) for index, item in enumerate(ordered)],
     )
 
 
@@ -90,10 +110,22 @@ async def list_playlists(db: AsyncSession = Depends(get_db), current_user: User 
     playlists = (await db.execute(
         select(Playlist)
         .where(Playlist.user_id == current_user.id, Playlist.group_chat_id.is_(None))
-        .options(selectinload(Playlist.items).selectinload(PlaylistItem.file).selectinload(File.watch_progress), selectinload(Playlist.cover_file))
+        .options(selectinload(Playlist.cover_file).load_only(File.id, File.thumbnail_file_id, File.is_hidden))
         .order_by(Playlist.position.asc(), Playlist.updated_at.desc(), Playlist.id.desc())
     )).scalars().unique().all()
-    return [PlaylistSummary(**_playlist_response(playlist).model_dump(exclude={"items"})) for playlist in playlists]
+    if not playlists:
+        return []
+    # No item ORM graphs, progress, private text or per-file response objects.
+    grouped = {p.id: [] for p in playlists}
+    rows = await db.execute(select(
+        PlaylistItem.playlist_id, File.id, File.file_name, File.file_type, File.duration, File.thumbnail_file_id,
+    ).join(File, File.id == PlaylistItem.file_id).join(Playlist, Playlist.id == PlaylistItem.playlist_id)
+        .where(Playlist.user_id == current_user.id, Playlist.group_chat_id.is_(None), File.is_hidden.is_(False))
+        .order_by(PlaylistItem.playlist_id, PlaylistItem.position, PlaylistItem.id))
+    for row in rows:
+        if row.playlist_id in grouped:
+            grouped[row.playlist_id].append(row)
+    return [_summary(p, grouped[p.id]) for p in playlists]
 
 
 @router.post("", response_model=PlaylistResponse, status_code=201)

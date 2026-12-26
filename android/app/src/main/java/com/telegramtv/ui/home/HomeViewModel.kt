@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import javax.inject.Inject
 
 /**
@@ -78,18 +80,13 @@ class HomeViewModel @Inject constructor(
     /**
      * Fallback when TV browse endpoint is not available.
      */
-    private suspend fun loadDataFallback() {
-        // Load continue watching
-        val continueResult = filesRepository.getContinueWatching()
-        val continueWatching = continueResult.getOrDefault(emptyList())
-
-        // Load recent files
-        val recentResult = filesRepository.getRecentFiles(20)
-        val recentFiles = recentResult.getOrDefault(emptyList())
-
-        // Load folders
-        val foldersResult = foldersRepository.getFolders()
-        val folders = foldersResult.getOrDefault(emptyList())
+    private suspend fun loadDataFallback() = coroutineScope {
+        val watching = async { filesRepository.getContinueWatching() }
+        val recent = async { filesRepository.getRecentFiles(20) }
+        val root = async { foldersRepository.getFolders() }
+        val continueWatching = watching.await().getOrDefault(emptyList())
+        val recentFiles = recent.await().getOrDefault(emptyList())
+        val folders = root.await().getOrDefault(emptyList())
 
         _uiState.value = _uiState.value.copy(
             isLoading = false,

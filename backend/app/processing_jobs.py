@@ -1,12 +1,14 @@
 """Small persistence layer shared by background processing queues."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import defer
 
 from .database import async_session
 from .json_fields import load_json_object
@@ -52,15 +54,18 @@ async def create_job(*, job_id: str, user_id: int, kind: str, title: str, payloa
 async def update_job(job_id: str, status: dict) -> None:
     """Persist a status snapshot; missing records are harmless in unit tests."""
     try:
+        changes = {
+            "result_json": json.dumps(status, ensure_ascii=False),
+            "finished_at": _parse_time(status.get("finished_at")),
+        }
+        if "state" in status:
+            changes["state"] = str(status["state"])
+        if "progress" in status:
+            changes["progress"] = int(status["progress"] or 0)
+        if "message" in status:
+            changes["message"] = str(status["message"])[:500]
         async with async_session() as db:
-            record = await db.get(ProcessingJob, job_id)
-            if record is None:
-                return
-            record.state = str(status.get("state", record.state))
-            record.progress = int(status.get("progress", record.progress) or 0)
-            record.message = str(status.get("message", record.message))[:500]
-            record.result_json = json.dumps(status, ensure_ascii=False)
-            record.finished_at = _parse_time(status.get("finished_at"))
+            await db.execute(update(ProcessingJob).where(ProcessingJob.id == job_id).values(**changes))
             await db.commit()
     except Exception:
         logger.warning("Could not persist processing job %s", job_id, exc_info=True)
@@ -95,6 +100,9 @@ async def load_jobs(
     until the user removes them. Ephemeral queues may pass a retention window
     to preserve their existing automatic cleanup behavior.
     """
+    query = select(ProcessingJob.created_at, ProcessingJob.payload_json, ProcessingJob.result_json).where(
+        ProcessingJob.kind == kind
+    )
     async with async_session() as db:
         if recent_for is not None:
             cutoff = datetime.utcnow() - recent_for
@@ -104,29 +112,33 @@ async def load_jobs(
                 ProcessingJob.finished_at.is_not(None),
                 ProcessingJob.finished_at < cutoff,
             ))
-            rows = (await db.execute(select(ProcessingJob).where(
-                ProcessingJob.kind == kind,
+            rows = (await db.execute(query.where(
                 (ProcessingJob.state.not_in(TERMINAL_STATES))
                 | (ProcessingJob.finished_at.is_(None))
                 | (ProcessingJob.finished_at >= cutoff),
-            ).order_by(ProcessingJob.created_at))).scalars().all()
+            ).order_by(ProcessingJob.created_at))).all()
             await db.commit()
-            return [(_parse_json(row.payload_json), _parse_json(row.result_json)) for row in rows]
-
-        active = (await db.execute(
-            select(ProcessingJob).where(
-                ProcessingJob.kind == kind,
+        else:
+            active = (await db.execute(query.where(
                 ProcessingJob.state.not_in(TERMINAL_STATES),
-            ).order_by(ProcessingJob.created_at)
-        )).scalars().all()
-        finished = (await db.execute(
-            select(ProcessingJob).where(
-                ProcessingJob.kind == kind,
+            ).order_by(ProcessingJob.created_at))).all()
+            finished = (await db.execute(query.where(
                 ProcessingJob.state.in_(TERMINAL_STATES),
-            ).order_by(ProcessingJob.created_at.desc()).limit(max(0, history_limit))
-        )).scalars().all()
-    rows = sorted([*active, *finished], key=lambda row: row.created_at or datetime.min)
-    return [(_parse_json(row.payload_json), _parse_json(row.result_json)) for row in rows]
+            ).order_by(ProcessingJob.created_at.desc()).limit(max(0, history_limit)))).all()
+            rows = [*active, *finished]
+
+    def decode():
+        if recent_for is None:
+            rows.sort(key=lambda row: row.created_at or datetime.min)
+        return [(_parse_json(row.payload_json), _parse_json(row.result_json)) for row in rows]
+
+    return await asyncio.to_thread(decode) if rows else []
+
+
+def _status_query(kind: str):
+    query = select(ProcessingJob).where(ProcessingJob.kind == kind)
+    # Only TTS needs the input to remove expired preview URLs.
+    return query if kind == "tts" else query.options(defer(ProcessingJob.payload_json))
 
 
 def _status_from_row(row: ProcessingJob) -> dict[str, Any]:
@@ -142,8 +154,7 @@ def _status_from_row(row: ProcessingJob) -> dict[str, Any]:
         status.setdefault("finished_at", row.finished_at.isoformat())
     # Preview audio lives only in process memory. A persisted playback URL must
     # not be returned after a restart because it would lead to a dead player.
-    payload = _parse_json(row.payload_json)
-    if row.kind == "tts" and payload.get("output_mode") == "preview":
+    if row.kind == "tts" and _parse_json(row.payload_json).get("output_mode") == "preview":
         status.pop("stream_url", None)
     return status
 
@@ -151,8 +162,7 @@ def _status_from_row(row: ProcessingJob) -> dict[str, Any]:
 async def list_job_statuses(kind: str, user_id: int, limit: int = 100) -> list[dict[str, Any]]:
     """Read one user's durable history directly from the database."""
     async with async_session() as db:
-        rows = (await db.execute(select(ProcessingJob).where(
-            ProcessingJob.kind == kind,
+        rows = (await db.execute(_status_query(kind).where(
             ProcessingJob.user_id == user_id,
         ).order_by(ProcessingJob.created_at.desc()).limit(max(1, limit)))).scalars().all()
     return [_status_from_row(row) for row in rows]
@@ -161,10 +171,9 @@ async def list_job_statuses(kind: str, user_id: int, limit: int = 100) -> list[d
 async def job_status(job_id: str, user_id: int, kind: str) -> dict[str, Any] | None:
     """Return a persisted status for reliable manual history deletion."""
     async with async_session() as db:
-        row = (await db.execute(select(ProcessingJob).where(
+        row = (await db.execute(_status_query(kind).where(
             ProcessingJob.id == job_id,
             ProcessingJob.user_id == user_id,
-            ProcessingJob.kind == kind,
         ))).scalar_one_or_none()
     if row is None:
         return None

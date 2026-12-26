@@ -7,6 +7,10 @@ import logging
 import mimetypes
 import shutil
 import tempfile
+from weakref import WeakValueDictionary
+from collections import OrderedDict
+from hashlib import sha256
+from time import monotonic
 from datetime import datetime, timedelta
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
@@ -24,7 +28,7 @@ from ..schemas import PublicShareUnlock
 from ..audit import add_security_event, request_ip
 from .. import telegram
 from ..telegram import get_message_from_channel
-from ..streaming import stream_file as stream_file_generator
+from ..streaming import playable_message_media, stream_file as stream_file_generator
 from ..services import select_best_thumbnail, telegram_text_with_links
 from ..storage_sync import purge_deleted_storage_messages
 from ..media_metadata import extract_embedded_cover
@@ -38,7 +42,37 @@ limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter(prefix="/stream", tags=["Streaming"])
 settings = get_settings()
-_audio_variant_locks: dict[int, asyncio.Lock] = {}
+_audio_variant_locks = WeakValueDictionary()
+_conversion_slots = asyncio.Semaphore(2)
+_lookup_locks = WeakValueDictionary()
+_message_cache = OrderedDict()
+
+
+async def storage_message(file):
+    # Only used after per-request authorization of an immutable media record.
+    key = (id(telegram.tg_client), file.storage_channel_id, file.channel_message_id, file.file_unique_id)
+    lock = _lookup_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        cached = _message_cache.get(key)
+        if cached and cached[0] > monotonic():
+            return cached[1]
+        message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
+        if message:
+            _message_cache[key] = (monotonic() + 15, message)
+            _message_cache.move_to_end(key)
+            while len(_message_cache) > 256:
+                _message_cache.popitem(last=False)
+        return message
+
+
+async def release_read(db):
+    # Request sessions use expire_on_commit=False. End read-only transactions
+    # before waiting for Telegram or streaming to a slow receiver.
+    if db is not None and db.in_transaction():
+        await db.commit()
+
+
+
 _compatible_video_tasks: dict[int, asyncio.Task] = {}
 _compatible_video_status: dict[int, dict] = {}
 share_password_context = CryptContext(schemes=["pbkdf2_sha256"], pbkdf2_sha256__default_rounds=310_000, deprecated="auto")
@@ -92,18 +126,6 @@ def media_type_for(file: File) -> str:
     if file.file_type == "video":
         return "video/mp4"
     return "application/octet-stream"
-
-
-def playable_message_media(message):
-    """Return every Telegram media shape that can be streamed by the player."""
-    return (
-        getattr(message, "video", None)
-        or getattr(message, "animation", None)
-        or getattr(message, "video_note", None)
-        or getattr(message, "audio", None)
-        or getattr(message, "voice", None)
-        or getattr(message, "document", None)
-    )
 
 
 async def download_playable_media(message, target: Path):
@@ -200,8 +222,10 @@ async def prepare_audio_variant(
     if not shutil.which("ffmpeg"):
         raise HTTPException(status_code=503, detail="نسخه کم‌حجم صدا روی این سرور فعال نیست.")
     lock = _audio_variant_locks.setdefault(file_id, asyncio.Lock())
-    async with lock:
+    await release_read(db)
+    async with lock, _conversion_slots:
         await db.refresh(file)
+        await release_read(db)
         if file.audio_variant_message_id:
             return {"stream_url": f"/api/stream/{file.id}/audio", "size": file.audio_variant_size, "cached": True}
         message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
@@ -255,6 +279,7 @@ async def stream_audio_variant(
         raise HTTPException(status_code=404, detail="نسخه صوتی هنوز آماده نشده است.")
     if file.is_hidden:
         require_vault_access(request, current_user)
+    await release_read(db)
     message = await get_message_from_channel(file.audio_variant_message_id, file.audio_variant_storage_channel_id)
     if message is None:
         raise HTTPException(status_code=404, detail="نسخه صوتی پیدا نشد.")
@@ -278,7 +303,7 @@ async def _build_compatible_video(file_id: int, user_id: int) -> None:
     status = _compatible_video_status.setdefault(file_id, {})
     try:
         status.update(state="downloading", progress=10, message="در حال دریافت فایل اصلی")
-        async with async_session() as db:
+        async with _conversion_slots, async_session() as db:
             file = await db.get(File, file_id)
             user = await db.get(User, user_id)
             if file is None or user is None or file.user_id != user.id or file.file_type != "video":
@@ -286,6 +311,7 @@ async def _build_compatible_video(file_id: int, user_id: int) -> None:
             if file.compatible_video_message_id:
                 status.update(state="done", progress=100, message="نسخه سازگار آماده است", stream_url=f"/api/stream/{file.id}/compatible")
                 return
+            await release_read(db)
             message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
             if message is None:
                 raise RuntimeError("فایل در فضای ذخیره‌سازی پیدا نشد.")
@@ -332,6 +358,11 @@ async def _build_compatible_video(file_id: int, user_id: int) -> None:
         status.update(state="error", progress=0, message=detail)
     finally:
         _compatible_video_tasks.pop(file_id, None)
+        for old_id in list(_compatible_video_status):
+            if len(_compatible_video_status) <= 256:
+                break
+            if old_id not in _compatible_video_tasks:
+                _compatible_video_status.pop(old_id, None)
 
 
 @router.post("/{file_id:int}/compatible-video", status_code=202)
@@ -379,6 +410,7 @@ async def stream_compatible_video(
         raise HTTPException(status_code=404, detail="نسخه سازگار هنوز آماده نشده است.")
     if file.is_hidden:
         require_vault_access(request, current_user)
+    await release_read(db)
     message = await get_message_from_channel(file.compatible_video_message_id, file.compatible_video_storage_channel_id)
     if message is None:
         raise HTTPException(status_code=404, detail="نسخه سازگار پیدا نشد.")
@@ -412,8 +444,9 @@ async def stream_file(
     if file.is_hidden:
         require_vault_access(request, current_user)
     
-    # Get message from channel
-    message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
+    await release_read(db)
+    message = (await storage_message(file) if file.file_type in {"audio", "video"}
+               else await get_message_from_channel(file.channel_message_id, file.storage_channel_id))
     if not message:
         channel_id = file.storage_channel_id or settings.telegram_storage_channel_id
         removed = await purge_deleted_storage_messages(
@@ -468,6 +501,11 @@ async def stream_file(
         "Accept-Ranges": "bytes",
         "Cache-Control": "private, no-transform",
     }
+    # Only an actual Telegram media identity can validate a resumed download.
+    media_id = getattr(media, "file_unique_id", None)
+    if media_id:
+        identity = f"{file.user_id}:{media_id}:{file_size}".encode()
+        headers["ETag"] = f'"{sha256(identity).hexdigest()}"'
     if range_header:
         headers["Content-Range"] = f"bytes {from_bytes}-{until_bytes}/{file_size}"
     
@@ -479,6 +517,13 @@ async def stream_file(
     )
 
 
+# Cache bytes only after the request has passed the normal media authorization checks.
+_PLAYLIST_COVER_TTL = 24 * 60 * 60
+_PLAYLIST_COVER_MAX_ENTRIES = 128
+_PLAYLIST_COVER_MAX_BYTES = 256 * 1024
+_playlist_cover_cache: OrderedDict[tuple, tuple[float, bytes, str, str]] = OrderedDict()
+
+
 @router.get("/{file_id:int}/thumbnail")
 async def get_thumbnail(
     file_id: int,
@@ -486,7 +531,7 @@ async def get_thumbnail(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get file thumbnail."""
+    """Get a file thumbnail, with a bounded cache for playlist covers."""
     # Get file from database
     file = await accessible_media_file(db, file_id, current_user)
     
@@ -495,56 +540,95 @@ async def get_thumbnail(
     if file.is_hidden:
         require_vault_access(request, current_user)
     
-    try:
-        # Get the message and download thumbnail
-        message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
-        if not message:
-            raise HTTPException(status_code=404, detail="Message not found")
+    await release_read(db)
+    playlist_cover = request.query_params.get("playlist_cover") == "1" and not file.is_hidden
+    cache_key = (file.id, file.storage_channel_id, file.channel_message_id, file.file_unique_id, file.thumbnail_file_id)
 
-        # Extract thumbnail object
-        thumbnail = None
-        if message.audio:
-            audio_bytes = await telegram.tg_client.download_media(message, in_memory=True)
-            embedded_cover = extract_embedded_cover(audio_bytes) if audio_bytes else None
-            if embedded_cover:
-                return Response(content=embedded_cover, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=604800, stale-while-revalidate=2592000"})
-        if message.video and message.video.thumbs:
-            thumbnail = select_best_thumbnail(message.video.thumbs)
-        elif getattr(message, "video_note", None) and message.video_note.thumbs:
-            thumbnail = select_best_thumbnail(message.video_note.thumbs)
-        elif message.document and message.document.thumbs:
-            thumbnail = select_best_thumbnail(message.document.thumbs)
-        elif message.audio and message.audio.thumbs:
-            thumbnail = select_best_thumbnail(message.audio.thumbs)
-        elif message.photo:
-            thumbnail = select_best_thumbnail(message.photo.sizes)
-            
-        if not thumbnail:
-            # Try using the file_id directly if stored (fallback)
-            if file.thumbnail_file_id:
-                try:
-                    thumb_bytes = await telegram.tg_client.download_media(file.thumbnail_file_id, in_memory=True)
-                    return Response(
-                        content=thumb_bytes.getvalue(),
-                        media_type="image/jpeg",
-                        headers={"Cache-Control": "private, max-age=604800, stale-while-revalidate=2592000"},
-                    )
-                except Exception:
-                    pass
-            raise HTTPException(status_code=404, detail="Thumbnail not found in message")
-        
-        # Download thumbnail to memory
-        thumb_bytes = await telegram.tg_client.download_media(thumbnail.file_id, in_memory=True)
-        
-        return Response(
-            content=thumb_bytes.getvalue(),
-            media_type="image/jpeg",
-            headers={"Cache-Control": "private, max-age=604800, stale-while-revalidate=2592000"},
-        )
-    except Exception as e:
-        # Log error internally, don't expose details to users
-        logger.error(f"Thumbnail error for file {file_id}: {e}")
-        raise HTTPException(status_code=500, detail="Failed to get thumbnail")
+    def cover_response(content: bytes, etag: str, media_type: str) -> Response:
+        headers = {
+            "Cache-Control": "private, no-cache",
+            "ETag": etag,
+            "Vary": "Authorization, X-Workspace-User, X-Komod-Vault-Token",
+        }
+        validators = request.headers.get("if-none-match", "")
+        if any(value.strip().removeprefix("W/") in (etag, "*") for value in validators.split(",")):
+            return Response(status_code=304, headers=headers)
+        return Response(content=content, media_type=media_type, headers=headers)
+
+    def respond(content, etag, media_type):
+        if not playlist_cover:
+            return Response(content=content, media_type=media_type, headers={
+                "Cache-Control": "private, max-age=604800, stale-while-revalidate=2592000",
+            })
+        return cover_response(content, etag, media_type)
+
+    def thumbnail_response(content: bytes, media_type: str = "image/jpeg") -> Response:
+        etag = f'"{sha256(content).hexdigest()}"'
+        if not file.is_hidden and content and len(content) <= _PLAYLIST_COVER_MAX_BYTES:
+            _playlist_cover_cache[cache_key] = (monotonic() + _PLAYLIST_COVER_TTL, content, etag, media_type)
+            _playlist_cover_cache.move_to_end(cache_key)
+            if len(_playlist_cover_cache) > _PLAYLIST_COVER_MAX_ENTRIES:
+                _playlist_cover_cache.popitem(last=False)
+        return respond(content, etag, media_type)
+
+    lock = _lookup_locks.setdefault(("thumbnail", *cache_key), asyncio.Lock())
+    async with lock:
+        if not file.is_hidden and (cached := _playlist_cover_cache.get(cache_key)):
+            expires, content, etag, media_type = cached
+            if expires > monotonic():
+                _playlist_cover_cache.move_to_end(cache_key)
+                return respond(content, etag, media_type)
+            del _playlist_cover_cache[cache_key]
+
+        try:
+            # Get the message and download thumbnail
+            message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
+            if not message:
+                raise HTTPException(status_code=404, detail="Message not found")
+
+            # Extract thumbnail object
+            thumbnail = None
+            if message.audio and not getattr(message.audio, "thumbs", None):
+                audio_bytes = await telegram.tg_client.download_media(message, in_memory=True)
+                embedded_cover = await asyncio.to_thread(extract_embedded_cover, audio_bytes) if audio_bytes else None
+                if embedded_cover:
+                    return thumbnail_response(embedded_cover)
+            if message.video and message.video.thumbs:
+                thumbnail = select_best_thumbnail(message.video.thumbs)
+            elif getattr(message, "video_note", None) and message.video_note.thumbs:
+                thumbnail = select_best_thumbnail(message.video_note.thumbs)
+            elif message.document and message.document.thumbs:
+                thumbnail = select_best_thumbnail(message.document.thumbs)
+            elif message.audio and message.audio.thumbs:
+                thumbnail = select_best_thumbnail(message.audio.thumbs)
+            elif message.photo:
+                thumbnail = select_best_thumbnail(message.photo.sizes)
+
+            if not thumbnail:
+                # Try using the file_id directly if stored (fallback)
+                if file.thumbnail_file_id:
+                    try:
+                        thumb_bytes = await telegram.tg_client.download_media(file.thumbnail_file_id, in_memory=True)
+                        content_type = (
+                            media_type_for(file)
+                            if file.file_type == "image" and file.thumbnail_file_id == file.file_id
+                            else "image/jpeg"
+                        )
+                        return thumbnail_response(thumb_bytes.getvalue(), content_type)
+                    except Exception:
+                        pass
+                raise HTTPException(status_code=404, detail="Thumbnail not found in message")
+
+            # Download thumbnail to memory
+            thumb_bytes = await telegram.tg_client.download_media(thumbnail.file_id, in_memory=True)
+
+            return thumbnail_response(thumb_bytes.getvalue())
+        except HTTPException:
+            raise
+        except Exception as e:
+            # Log error internally, don't expose details to users
+            logger.error(f"Thumbnail error for file {file_id}: {e}")
+            raise HTTPException(status_code=500, detail="Failed to get thumbnail")
 
 
 async def _active_public_file(public_hash: str, db: AsyncSession) -> File:
@@ -623,6 +707,7 @@ async def stream_public_file(
     if download and not file.public_allow_download:
         raise HTTPException(status_code=403, detail="دانلود برای این پیوند غیرفعال است.")
     await _register_public_view(file, request, db, bool(download))
+    await release_read(db)
         
     file_size = file.file_size
     

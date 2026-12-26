@@ -5,7 +5,7 @@ from typing import List
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, defer
 
 from ..database import get_db
 from ..models import File, User, Folder, WatchProgress
@@ -139,6 +139,8 @@ async def tv_folder_detail(
     folder_id: int,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    page: int = 1,
+    per_page: int | None = None,
 ):
     """
     Get folder details with files and subfolders for TV client.
@@ -163,36 +165,39 @@ async def tv_folder_detail(
     )
     subfolders = subfolders_result.scalars().all()
     
-    # Get files in this folder
-    files_result = await db.execute(
-        select(File)
-        .where(File.user_id == current_user.id, File.folder_id == folder_id, File.is_hidden.is_(False))
-        .options(selectinload(File.watch_progress))
-        .order_by(File.file_name)
-    )
-    files = files_result.scalars().all()
-    
-    # Build parent path for breadcrumb navigation
+    # Older clients omit per_page and still receive the complete directory.
+    stmt = select(File).where(
+        File.user_id == current_user.id, File.folder_id == folder_id, File.is_hidden.is_(False),
+    ).options(defer(File.search_text), selectinload(File.watch_progress)).order_by(File.file_name, File.id)
+    limit = max(1, min(per_page, 200)) if per_page is not None else None
+    if limit:
+        stmt = stmt.offset((max(1, page) - 1) * limit).limit(limit + 1)
+    files = (await db.scalars(stmt)).all()
+    has_more = bool(limit and len(files) > limit)
+    if has_more:
+        files.pop()
+
     parent_path = []
-    current_folder = folder
-    while current_folder.parent_id:
-        parent_result = await db.execute(
-            select(Folder).where(Folder.id == current_folder.parent_id)
-        )
-        parent = parent_result.scalar_one_or_none()
-        if parent:
-            parent_path.insert(0, {
-                "id": parent.id,
-                "name": parent.name,
-                "parent_id": parent.parent_id,
-                "user_id": parent.user_id,
+    if folder.parent_id:
+        ancestors = select(Folder.id, Folder.parent_id, Folder.name, Folder.user_id,
+                           Folder.created_at, Folder.updated_at).where(
+            Folder.id == folder.parent_id, Folder.user_id == current_user.id,
+        ).cte("ancestors", recursive=True)
+        ancestors = ancestors.union(select(
+            Folder.id, Folder.parent_id, Folder.name, Folder.user_id, Folder.created_at, Folder.updated_at,
+        ).join(ancestors, Folder.id == ancestors.c.parent_id).where(Folder.user_id == current_user.id))
+        by_id = {row.id: row for row in await db.execute(select(ancestors))}
+        key = folder.parent_id
+        while key in by_id:
+            parent = by_id.pop(key)
+            parent_path.append({
+                **parent._mapping,
                 "created_at": parent.created_at.isoformat() if parent.created_at else None,
                 "updated_at": parent.updated_at.isoformat() if parent.updated_at else None,
             })
-            current_folder = parent
-        else:
-            break
-    
+            key = parent.parent_id
+        parent_path.reverse()
+
     return {
         "folder": {
             "id": folder.id,
@@ -214,5 +219,6 @@ async def tv_folder_detail(
             for sf in subfolders
         ],
         "files": [add_urls_to_file(f) for f in files],
+        "has_more": has_more,
         "parent_path": parent_path
     }

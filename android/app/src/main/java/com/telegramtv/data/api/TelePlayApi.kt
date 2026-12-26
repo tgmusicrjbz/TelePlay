@@ -127,7 +127,11 @@ interface TelePlayApi {
      * Get folder details including files and subfolders.
      */
     @GET("tv/folder/{id}")
-    suspend fun getFolder(@Path("id") folderId: Int): Response<FolderDetail>
+    suspend fun getFolder(
+        @Path("id") folderId: Int,
+        @Query("page") page: Int = 1,
+        @Query("per_page") perPage: Int = 200
+    ): Response<FolderDetail>
 
     /**
      * Create a new folder.

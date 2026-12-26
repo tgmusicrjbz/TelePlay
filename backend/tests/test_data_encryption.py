@@ -89,6 +89,7 @@ class DataEncryptionTests(TestCase):
         class Session:
             committed = False
             async def execute(self, _query): return Result()
+            async def get(self, _model, _key): return None
             async def commit(self): self.committed = True
 
         class Context:

@@ -28,7 +28,11 @@ def _file_response(file: File) -> FileResponse:
 
 def _pack_summary(pack: Pack) -> PackSummary:
     ordered = sorted((item for item in pack.items if not item.file.is_hidden), key=lambda item: (item.position, item.id))
-    visual = [item.file for item in ordered if item.file.file_type in ("image", "video") and item.file.thumbnail_file_id]
+    return _summarize_files(pack, [item.file for item in ordered])
+
+
+def _summarize_files(pack, files):
+    visual = [item for item in files if item.file_type in ("image", "video") and item.thumbnail_file_id]
     previews = [f"/api/stream/{file.id}/thumbnail?quality=best&workspace={pack.user_id}" for file in visual[:4]]
     custom_cover_id = pack.cover_file_id if pack.cover_file and not pack.cover_file.is_hidden else None
     if custom_cover_id:
@@ -37,15 +41,15 @@ def _pack_summary(pack: Pack) -> PackSummary:
     else:
         cover_url = previews[0] if previews else None
     counts: dict[str, int] = {}
-    for item in ordered:
-        counts[item.file.file_type] = counts.get(item.file.file_type, 0) + 1
+    for item in files:
+        counts[item.file_type] = counts.get(item.file_type, 0) + 1
     return PackSummary(
         id=pack.id, name=pack.name, description=pack.description,
-        parent_folder_id=pack.parent_folder_id, item_count=len(ordered),
+        parent_folder_id=pack.parent_folder_id, item_count=len(files),
         cover_file_id=custom_cover_id, cover_position_x=pack.cover_position_x, cover_position_y=pack.cover_position_y,
         cover_zoom=pack.cover_zoom, hide_member_files=pack.hide_member_files, is_blurred=pack.is_blurred, cover_url=cover_url,
         cover_urls=([cover_url] + previews)[:4] if cover_url else previews,
-        preview_names=[item.file.file_name for item in ordered[:2]],
+        preview_names=[item.file_name for item in files[:2]],
         type_counts=counts, position=pack.position,
         created_at=pack.created_at, updated_at=pack.updated_at,
     )
@@ -103,11 +107,20 @@ async def list_packs(
     condition = True if all_folders else (Pack.parent_folder_id.is_(None) if parent_folder_id is None else Pack.parent_folder_id == parent_folder_id)
     packs = (await db.execute(
         select(Pack).where(Pack.user_id == current_user.id, condition).options(
-            selectinload(Pack.items).selectinload(PackItem.file),
-            selectinload(Pack.cover_file),
+            selectinload(Pack.cover_file).load_only(File.id, File.thumbnail_file_id, File.is_hidden),
         ).order_by(Pack.position, Pack.updated_at.desc())
     )).scalars().unique().all()
-    return [_pack_summary(pack) for pack in packs]
+    if not packs:
+        return []
+    grouped = {p.id: [] for p in packs}
+    rows = await db.execute(select(PackItem.pack_id, File.id, File.file_type, File.file_name, File.thumbnail_file_id)
+        .join(File, File.id == PackItem.file_id).join(Pack, Pack.id == PackItem.pack_id)
+        .where(Pack.user_id == current_user.id, condition, File.is_hidden.is_(False))
+        .order_by(PackItem.pack_id, PackItem.position, PackItem.id))
+    for row in rows:
+        if row.pack_id in grouped:
+            grouped[row.pack_id].append(row)
+    return [_summarize_files(p, grouped[p.id]) for p in packs]
 
 
 @router.post("", response_model=PackResponse, status_code=201)

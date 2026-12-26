@@ -1,4 +1,4 @@
-"""Background speech-to-text jobs backed by the configured Gemini keys."""
+"""Background speech-to-text jobs for Telegram and the library."""
 from __future__ import annotations
 
 import asyncio
@@ -31,6 +31,14 @@ from .models import File, Folder, TTSUsage, User
 from .gemini_keys import decrypt_user_keys
 from .processing_jobs import create_job, load_jobs, update_job
 from .services import sanitize_filename
+from .transcribe_worker import (
+    BACKGROUND_DURATION_SECONDS,
+    BACKGROUND_FILE_BYTES,
+    MAX_FILE_BYTES,
+    supports_background_jobs,
+    transcribe_background,
+    transcribe_file,
+)
 from .tts import GeminiRequestError
 
 logger = logging.getLogger(__name__)
@@ -553,7 +561,7 @@ class STTQueue:
 
     @property
     def available(self) -> bool:
-        return bool(self.provider.api_keys)
+        return bool(settings.transcribe_api_key or self.provider.api_keys)
 
     async def start(self) -> None:
         if not self._recovered:
@@ -612,7 +620,7 @@ class STTQueue:
 
     async def enqueue(self, job: STTJob) -> int:
         if not self.available and not job.api_keys:
-            raise RuntimeError("GEMINI_API_KEYS is not configured")
+            raise RuntimeError("TRANSCRIBE_API_KEY or GEMINI_API_KEYS must be configured")
         if job.api_keys and not self.available and not any(not task.done() for task in self.tasks):
             worker_count = 1
             self.tasks = [asyncio.create_task(self._run(), name=f"gemini-stt-worker-{index + 1}") for index in range(worker_count)]
@@ -712,16 +720,17 @@ class STTQueue:
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                logger.exception("STT job %s failed", job.id)
-                self.statuses[job.id].update(state="error", message=str(error) or "تبدیل صدا به متن انجام نشد.", finished_at=datetime.utcnow().isoformat())
-                await self._persist_status(job.id)
+                if not self.controls.get(job.id):
+                    logger.exception("STT job %s failed", job.id)
+                    self.statuses[job.id].update(state="error", message=str(error) or "تبدیل صدا به متن انجام نشد.", finished_at=datetime.utcnow().isoformat())
+                    await self._persist_status(job.id)
             finally:
                 if job.status_chat_id and job.status_message_id and self.statuses.get(job.id, {}).get("state") in TERMINAL_STATES:
                     try:
                         await telegram.tg_client.delete_messages(job.status_chat_id, job.status_message_id)
                     except Exception:
                         logger.debug("Could not remove STT status message", exc_info=True)
-                if job.cleanup_source:
+                if job.cleanup_source and self.statuses.get(job.id, {}).get("state") in TERMINAL_STATES:
                     await self._cleanup_temporary_source(job)
                 self.queue.task_done()
 
@@ -746,6 +755,10 @@ class STTQueue:
             text_model=job.text_model or "gemini-3.8-flash",
             stt_mode=job.stt_mode,
         )
+        worker_key = settings.transcribe_api_key.get_secret_value()
+        worker_can_transcribe = bool(worker_key and not job.prompt.strip() and job.stt_mode == "verbatim")
+        if not provider.api_keys and (not worker_can_transcribe or any(job.post_prompts or [])):
+            raise RuntimeError("برای این نوع رونویسی یا ویرایش متن، کلید Gemini لازم است.")
         async with async_session() as db:
             source = (await db.execute(select(File).where(File.id == job.source_file_id, File.user_id == job.user_id))).scalar_one_or_none()
             user = await db.get(User, job.user_id)
@@ -757,6 +770,7 @@ class STTQueue:
                 if has_audio_variant else source.storage_channel_id or user.storage_channel_id or settings.telegram_storage_channel_id
             )
             message_id = source.audio_variant_message_id if has_audio_variant else source.channel_message_id
+            await db.commit()  # Release the connection before external work and status writes.
             message = await telegram.tg_client.get_messages(channel_id, message_id)
             if not message:
                 raise RuntimeError("نسخه اصلی فایل در دسترس نیست.")
@@ -770,9 +784,20 @@ class STTQueue:
                     raise RuntimeError("دریافت فایل از فضای ذخیره‌سازی انجام نشد.")
                 media_path = Path(downloaded)
                 mime_type = "audio/mp4" if has_audio_variant else source.mime_type or mimetypes.guess_type(media_path.name)[0] or "audio/ogg"
+                media_size = media_path.stat().st_size
+                use_worker = worker_can_transcribe and (media_size <= MAX_FILE_BYTES or not provider.api_keys)
+                if use_worker and mime_type == "application/octet-stream":
+                    mime_type = mimetypes.guess_type(media_path.name)[0] or mime_type
                 source_duration = int(source.duration or 0)
                 if source_duration <= 0:
                     source_duration = await asyncio.to_thread(probe_media_duration, media_path)
+                resume_worker = bool(self.statuses[job.id].get("worker_background"))
+                long_worker_media = source_duration >= BACKGROUND_DURATION_SECONDS or media_size > BACKGROUND_FILE_BYTES
+                needs_audio_extraction = source.file_type == "video" and not has_audio_variant
+                async_worker = use_worker and (resume_worker or (
+                    long_worker_media and (not needs_audio_extraction or shutil.which("ffmpeg"))
+                    and await supports_background_jobs(worker_key)
+                ))
                 async def transcribe_with_recovery(path: Path, media_type: str, prompt: str, label: str) -> str:
                     async def notify(message: str) -> None:
                         self.statuses[job.id].update(state="transcribing", message=message)
@@ -799,8 +824,15 @@ class STTQueue:
                 # API calls, which needlessly consumes project RPM and uploads.
                 hydrogen = provider.stt_model == "gemini-4-hydrogen"
                 segment_seconds = 8 * 60 if hydrogen else STT_SEGMENT_SECONDS
-                segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration, segment_seconds) if not hydrogen or source_duration > segment_seconds else []
-                if not segments and shutil.which("ffmpeg") and ((source.file_type == "video" and not has_audio_variant) or media_path.stat().st_size > 18 * 1024 * 1024):
+                segments = []
+                if not use_worker and (not hydrogen or source_duration > segment_seconds):
+                    segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration, segment_seconds)
+                needs_compression = (
+                    (media_size > MAX_FILE_BYTES or (async_worker and needs_audio_extraction))
+                    if use_worker else
+                    (source.file_type == "video" and not has_audio_variant) or media_size > 18 * 1024 * 1024
+                )
+                if not segments and needs_compression and shutil.which("ffmpeg"):
                     compressed = Path(directory) / "speech.mp3"
                     command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(media_path), "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(compressed)]
                     await asyncio.to_thread(subprocess.run, command, check=True, capture_output=True)
@@ -842,7 +874,21 @@ class STTQueue:
                 else:
                     self.statuses[job.id].update(state="transcribing", message="در حال تبدیل", progress=45)
                     await self._persist_status(job.id)
-                    markdown = await transcribe_with_recovery(media_path, mime_type, job.prompt, "full")
+                    if async_worker:
+                        self.statuses[job.id].update(
+                            worker_background=True, message="در حال پیگیری رونویسی فایل بلند",
+                        )
+                        await self._persist_status(job.id)
+                        async with self.request_semaphore:
+                            markdown = await transcribe_background(
+                                media_path, mime_type, worker_key, job.id,
+                                resume=resume_worker, cancelled=lambda: bool(self.controls.get(job.id)),
+                            )
+                    elif use_worker:
+                        async with self.request_semaphore:
+                            markdown = await transcribe_file(media_path, mime_type, worker_key)
+                    else:
+                        markdown = await transcribe_with_recovery(media_path, mime_type, job.prompt, "full")
                     markdown = normalize_transcript(markdown, keep_timestamps=prompt_requests_timestamps(job.prompt))
             if self.controls.get(job.id):
                 return

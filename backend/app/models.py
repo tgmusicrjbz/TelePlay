@@ -3,7 +3,7 @@ Database models for TelePlay streaming app.
 """
 from datetime import date, datetime
 from typing import Optional, List
-from sqlalchemy import BigInteger, String, Integer, Boolean, ForeignKey, Date, DateTime, Text, Index, UniqueConstraint, LargeBinary, Float, JSON
+from sqlalchemy import func, BigInteger, String, Integer, Boolean, ForeignKey, Date, DateTime, Text, Index, UniqueConstraint, LargeBinary, Float, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -532,6 +532,9 @@ class File(Base):
     
     # Indexes
     __table_args__ = (
+        Index("idx_files_name_page", user_id, is_hidden, is_embedded, is_pinned.desc(), func.lower(file_name), id, file_type),
+        Index("idx_files_folder_page", user_id, folder_id, is_hidden, is_embedded, is_pinned.desc(), created_at.desc(), id),
+        Index("idx_files_library_page", user_id, is_hidden, is_embedded, is_pinned.desc(), created_at.desc(), id),
         Index("idx_file_user_folder", user_id, folder_id),
         Index("idx_file_type", file_type),
         Index("idx_file_user_hidden_created", user_id, is_hidden, created_at),
@@ -559,6 +562,7 @@ class WatchProgress(Base):
     
     # Unique constraint
     __table_args__ = (
+        Index("idx_watch_file", file_id),
         Index("idx_watch_user_file", user_id, file_id, unique=True),
     )
 

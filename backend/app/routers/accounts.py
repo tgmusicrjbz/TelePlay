@@ -443,8 +443,10 @@ async def get_tag_settings(current_user: User = Depends(get_current_user), db: A
         excluded_tags = []
     counts = {item["name"].casefold(): 0 for item in definitions}
     discovered: dict[str, str] = {}
-    rows = (await db.execute(select(File.tags_json).where(File.user_id == current_user.id))).scalars().all()
-    for raw in rows:
+    rows = (await db.execute(select(File.tags_json, func.count()).where(
+        File.user_id == current_user.id, File.tags_json != "[]",
+    ).group_by(File.tags_json).order_by(func.min(File.id)))).all()
+    for raw, occurrences in rows:
         try:
             values = json.loads(raw or "[]")
         except (TypeError, ValueError, json.JSONDecodeError):
@@ -456,7 +458,7 @@ async def get_tag_settings(current_user: User = Depends(get_current_user), db: A
                 unique.setdefault(name.casefold(), name)
         for key, name in unique.items():
             discovered.setdefault(key, name)
-            counts[key] = counts.get(key, 0) + 1
+            counts[key] = counts.get(key, 0) + occurrences
     configured = {item["name"].casefold() for item in definitions}
     for key, name in sorted(discovered.items(), key=lambda item: item[1].casefold()):
         if key not in configured and len(definitions) < 100:

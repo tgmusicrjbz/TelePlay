@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update, delete, text, asc, desc
 
 from ..database import get_db
-from ..models import Folder, File, User, WatchProgress
+from ..models import Folder, File, User, WatchProgress, Pack, PackItem
 from ..schemas import FolderResponse, FolderCreate, FolderUpdate, FolderWithChildren
 from ..auth import get_current_user, has_vault_access, require_vault_access, workspace_scope
 from ..telegram import delete_from_storage_channel
@@ -53,6 +53,13 @@ async def validate_folder_cover(db: AsyncSession, user_id: int, file_id: int | N
 
 async def ensure_default_folder(db: AsyncSession, user_id: int) -> Folder:
     """Create the system drawer once and migrate legacy root files into it."""
+    # Existing libraries usually need neither a write nor a per-user lock.
+    ready = await db.scalar(select(Folder).where(
+        Folder.user_id == user_id, Folder.is_default.is_(True),
+        ~select(File.id).where(File.user_id == user_id, File.folder_id.is_(None)).exists(),
+    ))
+    if ready is not None:
+        return ready
     if db.bind is not None and db.bind.dialect.name == "postgresql":
         await db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": user_id})
     folder = (await db.execute(select(Folder).where(
@@ -93,25 +100,51 @@ async def resolve_incoming_folder(db: AsyncSession, user: User, file_type: str) 
     return await ensure_default_folder(db, user.id)
 
 
-async def get_all_folder_counts(db: AsyncSession, user_id: int, include_hidden: bool = False) -> dict[int, int]:
-    result = await db.execute(text("""
-        WITH RECURSIVE hierarchy(ancestor_id, descendant_id) AS (
-            SELECT id, id FROM folders WHERE user_id = :user_id
-            UNION ALL
-            SELECT h.ancestor_id, f.id FROM hierarchy h
-            JOIN folders f ON f.parent_id = h.descendant_id
-            WHERE f.user_id = :user_id
+async def get_all_folder_counts(db: AsyncSession, user_id: int, include_hidden: bool = False, *, media_only: bool = False, allowed=None) -> dict[int, int]:
+    # Aggregate files once, then roll up direct counts from leaves to roots.
+    # Include hidden branches in the hierarchy to preserve the original semantics.
+    parents = dict((await db.execute(select(Folder.id, Folder.parent_id).where(Folder.user_id == user_id))).all())
+    direct = select(File.folder_id, func.count()).where(
+        File.user_id == user_id, File.folder_id.is_not(None), File.is_embedded.is_(False),
+    )
+    if not include_hidden:
+        direct = direct.where(File.is_hidden.is_(False))
+    if media_only:
+        excluded = select(PackItem.file_id).join(Pack, Pack.id == PackItem.pack_id).where(
+            Pack.user_id == user_id, Pack.hide_member_files.is_(True),
         )
-        SELECT h.ancestor_id, COUNT(fi.id)
-        FROM hierarchy h
-        LEFT JOIN files fi ON fi.folder_id = h.descendant_id AND fi.user_id = :user_id
-            AND (:include_hidden OR NOT fi.is_hidden) AND NOT fi.is_embedded
-        GROUP BY h.ancestor_id
-    """), {"user_id": user_id, "include_hidden": include_hidden})
-    return {int(folder_id): int(count) for folder_id, count in result.all()}
+        direct = direct.where(File.file_type.in_(("audio", "video")), File.id.not_in(excluded))
+        if allowed is not None:
+            direct = direct.where(File.folder_id.in_(allowed))
+    counts = dict((await db.execute(direct.group_by(File.folder_id))).all())
+    children = dict.fromkeys(parents, 0)
+    for parent in parents.values():
+        if parent in children:
+            children[parent] += 1
+    leaves = [key for key, count in children.items() if not count]
+    while leaves:
+        key = leaves.pop()
+        parent = parents[key]
+        if parent in children:
+            counts[parent] = counts.get(parent, 0) + counts.get(key, 0)
+            children[parent] -= 1
+            if not children[parent]:
+                leaves.append(parent)
+    return counts
 
 
-async def delete_folder_contents(db: AsyncSession, folder: Folder, delete_contents: bool) -> None:
+async def cleanup_folder_messages(batches):
+    for channel_id, batch in batches:
+        try:
+            if channel_id is None:
+                await delete_from_storage_channel(batch)
+            else:
+                await delete_from_storage_channel(batch, channel_id)
+        except Exception:
+            logger.warning("Failed to clean up unreferenced folder messages", exc_info=True)
+
+
+async def delete_folder_contents(db: AsyncSession, folder: Folder, delete_contents: bool, *, cleanup=None) -> None:
     """Remove one folder, optionally removing its entire subtree and channel media."""
     if not delete_contents:
         # Keep direct files and subfolders at the deleted folder's previous level.
@@ -136,15 +169,12 @@ async def delete_folder_contents(db: AsyncSession, folder: Folder, delete_conten
     if owner is None or owner.delete_storage_files:
         messages_by_channel = await unreferenced_storage_messages(db, files)
         audio_messages_by_channel = await unreferenced_audio_variant_messages(db, files)
-        for channel_id, message_ids in messages_by_channel.items():
-            for start in range(0, len(message_ids), 100):
-                batch = message_ids[start:start + 100]
-                deleted = await delete_from_storage_channel(batch, channel_id) if channel_id is not None else await delete_from_storage_channel(batch)
-                if not deleted:
-                    logger.warning("Telegram cleanup failed for folder %s; deleting stale database rows", folder.id)
-        for channel_id, message_ids in audio_messages_by_channel.items():
-            for start in range(0, len(message_ids), 100):
-                await delete_from_storage_channel(message_ids[start:start + 100], channel_id)
+        batches = [(channel, ids[i:i+100]) for groups in (messages_by_channel, audio_messages_by_channel)
+                   for channel, ids in groups.items() for i in range(0, len(ids), 100)]
+        if cleanup is None:
+            await cleanup_folder_messages(batches)
+        else:
+            cleanup.extend(batches)
     file_ids = [file.id for file in files]
     if file_ids:
         await db.execute(delete(WatchProgress).where(WatchProgress.file_id.in_(file_ids)))
@@ -201,6 +231,8 @@ async def list_folders(
     if favorite_only:
         stmt = stmt.where(Folder.is_favorite.is_(True))
     folders = (await db.execute(stmt)).scalars().all()
+    if not folders:
+        return []
     counts = await get_all_folder_counts(db, current_user.id, include_hidden)
     criteria = []
     for raw in (sort or "name:asc").split(",")[:4]:
@@ -229,6 +261,7 @@ async def get_folder_tree(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     request: Request = None,
+    media_only: bool = False,
 ):
     """Get the complete drawer tree with recursive counts."""
     await ensure_default_folder(db, current_user.id)
@@ -242,7 +275,13 @@ async def get_folder_tree(
     else:
         stmt = stmt.where(Folder.is_hidden.is_(False))
     folders = (await db.execute(stmt.order_by(Folder.name))).scalars().all()
-    counts = await get_all_folder_counts(db, current_user.id, include_hidden)
+    if not folders:
+        return []
+    counts = await get_all_folder_counts(
+        db, current_user.id, include_hidden, media_only=media_only,
+        allowed=getattr(request.state, "workspace_allowed_folder_ids", set())
+        if scope and (scope["folder_ids"] or scope["file_ids"]) else None,
+    )
     folder_map = {folder.id: {
         "id": folder.id, "name": folder.name, "description": folder.description,
         "parent_id": folder.parent_id, "user_id": folder.user_id,
@@ -496,8 +535,10 @@ async def delete_folder(
             if not target or destination == folder_id:
                 raise HTTPException(status_code=400, detail="Invalid destination folder")
         await db.execute(update(File).where(File.folder_id == folder_id).values(folder_id=destination))
-    await delete_folder_contents(db, folder, delete_contents)
+    cleanup = []
+    await delete_folder_contents(db, folder, delete_contents, cleanup=cleanup)
     await db.commit()
+    await cleanup_folder_messages(cleanup)
     
     return {"message": "Folder deleted successfully"}
 
@@ -512,6 +553,7 @@ async def batch_delete_folders(
 ):
     """Delete selected folders with the same explicit content choice."""
     deleted = 0
+    cleanup = []
     for folder_id in dict.fromkeys(folder_ids):
         folder = (await db.execute(select(Folder).where(
             Folder.id == folder_id, Folder.user_id == current_user.id
@@ -522,10 +564,11 @@ async def batch_delete_folders(
             require_vault_access(request, current_user)
         if folder.is_default:
             continue
-        await delete_folder_contents(db, folder, delete_contents)
+        await delete_folder_contents(db, folder, delete_contents, cleanup=cleanup)
         await db.flush()
         deleted += 1
     await db.commit()
+    await cleanup_folder_messages(cleanup)
     return {"message": f"Deleted {deleted} folders"}
 
 

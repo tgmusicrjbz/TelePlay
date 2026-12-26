@@ -2,6 +2,47 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'vite';
+import { compactClasses } from './compact-classes.mjs';
+
+async function verifyCompactClasses() {
+    const plugin = compactClasses(async () => [path.resolve('src/components/FileBrowser.tsx')]);
+    await plugin.buildStart();
+    const utilities = { tailwind: { layer: 'utilities' } };
+    const rule = { selector: '.items-center', raws: utilities };
+    const pseudo = { selector: '.items-center:hover', raws: utilities };
+    const reserved = { selector: '._a', raws: {} };
+    const css = plugin.config().css.postcss.plugins.at(-1);
+    css.OnceExit({
+        source: { input: { file: '/src/index.css' } },
+        walkRules: visit => [reserved, rule, pseudo].forEach(visit),
+    });
+    const alias = rule.selector.split(',.')[1];
+    assert.ok(alias && alias !== '_a');
+    assert.equal(pseudo.selector, '.items-center:hover,.' + alias + ':hover');
+
+    const repeated = 'items-center custom-preserved-class';
+    const source = [
+        'const __komodClass0 = "untouched";',
+        'export const render = flag => [',
+        '  {className: "' + repeated + '"},',
+        '  {className: flag ? "' + repeated + '" : "unchanged"},',
+        '  {className: `items-center prefix-${flag} ${flag ? "items-center" : ""} suffix`},',
+        '  {title: "items-center", className: __komodClass0}',
+        '];',
+    ].join('\n');
+    const {code} = plugin.renderChunk(source, {fileName: 'fixture.js'});
+    assert.equal(code.split('custom-preserved-class').length, 2);
+    const {render} = await import('data:text/javascript,' + encodeURIComponent(code));
+    assert.deepEqual(render(true), [
+        {className: alias + ' custom-preserved-class'},
+        {className: alias + ' custom-preserved-class'},
+        {className: alias + ' prefix-true ' + alias + ' suffix'},
+        {title: 'items-center', className: 'untouched'},
+    ]);
+    assert.equal(render(false)[1].className, 'unchanged');
+}
+
+await verifyCompactClasses();
 
 const vite = await createServer({
     appType: 'custom',
@@ -64,10 +105,9 @@ try {
     assert.equal(browserSource.includes('className="mx-auto w-full max-w-7xl animate-fade-in"'), true, 'cabinet empty state must align with the content width');
     assert.equal(browserSource.includes('sm:flex" aria-label="انتخاب نما"'), true, 'desktop cabinet view icons must remain side by side');
     assert.equal(browserSource.includes('فایل‌ها و کشوها، کنار هم و آمادهٔ دسترسی'), false, 'the redundant cabinet subtitle must stay removed');
-    assert.equal(browserSource.includes('data-selection-action-menu'), true, 'mobile multi-selection must open a unified icon action row');
-    assert.equal(browserSource.includes('showSelectionMore&&createPortal'), true, 'mobile selection actions must escape the cabinet stacking context');
-    assert.equal(browserSource.includes('selectionMoreButtonRef.current?.getBoundingClientRect()'), true, 'mobile selection actions must stay anchored below the three-dot button');
-    assert.equal(browserSource.includes('flex items-end bg-black/60 p-3'), false, 'mobile selection actions must not fall back to a bottom sheet');
+    assert.match(browserSource, /hasSelectionActions && <button[^\n]+aria-label="کارهای بیشتر"/, 'mobile selection overflow must be gated by available actions');
+    assert.match(browserSource, /mobileMore && hasSelectionActions && <CabinetPopover anchor=\{mobileMore\}/, 'mobile selection overflow must use the anchored, keyboard-dismissible popover');
+    assert.match(browserSource, /data-selection-action-menu className="grid[^"]+min-h-11/, 'mobile selection overflow must display a column of labeled touch actions');
     const fileCardSource = await readFile(path.resolve(process.cwd(), 'src/components/FileCard.tsx'), 'utf8');
     assert.match(fileCardSource, /!selectionMode && <div className="relative z-30\b[^"]*">\s*<button\s+aria-label="گزینه‌های فایل"/, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');

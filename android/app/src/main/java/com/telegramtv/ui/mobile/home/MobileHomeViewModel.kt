@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Job
 import javax.inject.Inject
 import android.content.Context
 import android.content.Intent
@@ -79,8 +81,11 @@ class MobileHomeViewModel @Inject constructor(
         }
     }
 
+    private var loading: Job? = null
+
     fun loadContent(folderId: Int? = null, folderName: String = "Home") {
-        viewModelScope.launch {
+        loading?.cancel()
+        loading = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
                 currentFolderId = folderId,
@@ -95,13 +100,14 @@ class MobileHomeViewModel @Inject constructor(
             }
             
             if (folderId == null) {
-                // Root
-                val foldersResult = foldersRepository.getFolders(parentId = null)
-                val filesResult = filesRepository.getFiles(folderId = null)
-                
-                // Fetch extra home content
-                val continueResult = filesRepository.getContinueWatching()
-                val recentResult = filesRepository.getRecentFiles()
+                val folders = async { foldersRepository.getFolders(parentId = null) }
+                val files = async { filesRepository.getFiles(folderId = null) }
+                val watching = async { filesRepository.getContinueWatching() }
+                val recent = async { filesRepository.getRecentFiles() }
+                val foldersResult = folders.await()
+                val filesResult = files.await()
+                val continueResult = watching.await()
+                val recentResult = recent.await()
 
                 if (foldersResult.isSuccess && filesResult.isSuccess) {
                     val allFiles = filesResult.getOrNull()?.items ?: emptyList()
@@ -123,7 +129,11 @@ class MobileHomeViewModel @Inject constructor(
                 }
             } else {
                 // Subfolder
-                val folderResult = foldersRepository.getFolder(folderId)
+                val folderResult = foldersRepository.getFolder(folderId) { first ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false, folders = first.subfolders, files = first.files
+                    )
+                }
                 if (folderResult.isSuccess) {
                     val detail = folderResult.getOrThrow()
                     _uiState.value = _uiState.value.copy(

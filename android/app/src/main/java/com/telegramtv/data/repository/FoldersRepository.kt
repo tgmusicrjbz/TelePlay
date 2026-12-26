@@ -36,14 +36,25 @@ class FoldersRepository @Inject constructor(
     /**
      * Get folder details with files and subfolders.
      */
-    suspend fun getFolder(folderId: Int): Result<FolderDetail> {
+    suspend fun getFolder(
+        folderId: Int,
+        onFirstPage: (FolderDetail) -> Unit = {}
+    ): Result<FolderDetail> {
         return try {
-            val response = api.getFolder(folderId)
-            if (response.isSuccessful) {
-                Result.success(response.body()!!)
-            } else {
-                Result.failure(Exception("Folder not found"))
-            }
+            val first = api.getFolder(folderId).body()
+                ?: return Result.failure(Exception("Folder not found"))
+            if (!first.hasMore) return Result.success(first)
+            onFirstPage(first)
+            val files = first.files.toMutableList()
+            var page = 1
+            do {
+                val next = api.getFolder(folderId, ++page).body()
+                    ?: return Result.failure(Exception("Failed to load folder page"))
+                files.addAll(next.files)
+            } while (next.hasMore && next.files.isNotEmpty())
+            Result.success(first.copy(files = files.distinctBy { it.id }, hasMore = false))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -57,7 +57,12 @@ class FolderViewModel @Inject constructor(
             val serverUrl = settingsRepository.getServerUrl()
             _uiState.value = _uiState.value.copy(serverUrl = serverUrl)
 
-            val result = foldersRepository.getFolder(folderId)
+            val result = foldersRepository.getFolder(folderId) { first ->
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false, folder = first.folder, subfolders = first.subfolders,
+                    files = first.files, parentPath = first.parentPath.orEmpty()
+                )
+            }
             result.fold(
                 onSuccess = { folderDetail ->
                     _uiState.value = _uiState.value.copy(

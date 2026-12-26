@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import io
@@ -606,13 +607,86 @@ class TTSJob:
     id: str = ""
 
 
+class PreviewStore:
+    """Disk-backed expiring previews. Do not retain entire WAVs between reads."""
+    def __init__(self, ttl=3600, capacity=512 * 1024 * 1024):
+        self.ttl = ttl
+        self.capacity = capacity
+        self.entries = {}
+        self.total = 0
+        self.readers: dict[Path, int] = {}
+        self.retired: set[Path] = set()
+
+    def path_for(self, key):
+        entry = self.entries.get(key)
+        return entry[0] if entry else None
+
+    @contextmanager
+    def hold(self, path: Path):
+        # Keep active responses readable after eviction, including on Windows.
+        self.readers[path] = self.readers.get(path, 0) + 1
+        try:
+            yield
+        finally:
+            self.readers[path] -= 1
+            if not self.readers[path]:
+                del self.readers[path]
+                if path in self.retired:
+                    self.retired.remove(path)
+                    path.unlink(missing_ok=True)
+
+    def discard(self, key):
+        entry = self.entries.pop(key, None)
+        if entry:
+            path, size, timer = entry
+            timer.cancel()
+            self.total -= size
+            if path in self.readers:
+                self.retired.add(path)
+            else:
+                path.unlink(missing_ok=True)
+
+    def put(self, key, source):
+        self.discard(key)
+        size = source.stat().st_size
+        while self.entries and self.total + size > self.capacity:
+            self.discard(next(iter(self.entries)))
+        with tempfile.NamedTemporaryFile(prefix="komod-preview-", suffix=".wav", delete=False) as temp:
+            path = Path(temp.name)
+        try:
+            source.replace(path)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+        timer = asyncio.get_running_loop().call_later(self.ttl, self.discard, key)
+        self.entries[key] = (path, size, timer)
+        self.total += size
+
+    def __getitem__(self, key):
+        return self.entries[key][0].read_bytes()
+
+    async def read(self, key):
+        entry = self.entries.get(key)
+        if entry:
+            try:
+                with self.hold(entry[0]):
+                    return await asyncio.to_thread(entry[0].read_bytes)
+            except FileNotFoundError:
+                return None
+        return None
+
+    def clear(self):
+        for key in list(self.entries):
+            self.discard(key)
+
+
 class TTSQueue:
     def __init__(self, provider: GeminiTTSProvider | None = None) -> None:
         self.provider = provider or GeminiTTSProvider(settings.gemini_api_keys)
         self.queue: asyncio.Queue[TTSJob] = asyncio.Queue()
         self.statuses: dict[str, dict] = {}
         self.controls: dict[str, dict[str, bool]] = {}
-        self.audio_outputs: dict[str, bytes] = {}
+        self.audio_outputs = PreviewStore()
         self.task: asyncio.Task | None = None
         self.tasks: list[asyncio.Task] = []
         self.active_job_ids: set[str] = set()
@@ -688,6 +762,7 @@ class TTSQueue:
             await asyncio.gather(*self.tasks, return_exceptions=True)
         self.tasks = []
         self.task = None
+        self.audio_outputs.clear()
 
     async def enqueue(self, job: TTSJob) -> int:
         if not self.available and not job.api_keys:
@@ -764,7 +839,7 @@ class TTSQueue:
             return False
         self.statuses.pop(job_id, None)
         self.controls.pop(job_id, None)
-        self.audio_outputs.pop(job_id, None)
+        self.audio_outputs.discard(job_id)
         self.durable_job_ids.discard(job_id)
         return True
 
@@ -773,7 +848,7 @@ class TTSQueue:
         for job_id in job_ids:
             self.statuses.pop(job_id, None)
             self.controls.pop(job_id, None)
-            self.audio_outputs.pop(job_id, None)
+            self.audio_outputs.discard(job_id)
             self.durable_job_ids.discard(job_id)
         return len(job_ids)
 
@@ -868,7 +943,7 @@ class TTSQueue:
             merged_path = await asyncio.to_thread(merge_wav_files, part_paths, build_path / "merged.wav")
             merged = time.perf_counter()
             if job.output_mode == "preview":
-                self.audio_outputs[job.id] = await asyncio.to_thread(merged_path.read_bytes)
+                self.audio_outputs.put(job.id, merged_path)
                 self.statuses[job.id].update(
                     state="done", message="آمادهٔ پخش", progress=100,
                     stream_url=f"/api/tts/jobs/{job.id}/audio", finished_at=datetime.utcnow().isoformat(),

@@ -1,7 +1,7 @@
 /**
  * FileCard component - displays a single file in grid or list view
  */
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { Play, MoreVertical, StickyNote, Film, Music, FileText, Image, Check, Star, Pin, Link2 } from 'lucide-react';
 import { TelegramFile, formatFileSize, formatDuration, useUpdateFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
@@ -14,20 +14,99 @@ interface FileCardProps {
     hasTranscript?: boolean;
     viewMode: 'grid' | 'dense' | 'compact' | 'list';
     selected: boolean;
+    windowed?: boolean;
     selectionMode?: boolean;
     onSelect: (multi: boolean) => void;
     onPlay: () => void;
 }
 
-export default function FileCard({
+type LibraryProps = Pick<FileCardProps, 'viewMode' | 'selectionMode'> & {
+    files: TelegramFile[];
+    selected: ReadonlySet<number>;
+    transcripts: ReadonlySet<number>;
+    onSelect: (id:number, multi:boolean) => void;
+    onPlay: (file:TelegramFile) => void;
+};
+
+type PageProps = Omit<LibraryProps, 'onPlay' | 'onSelect'> & {
+    handlers: {current: Pick<LibraryProps,'onPlay'|'onSelect'>};
+    windowed: boolean;
+};
+
+// Skip reconciliation of previous pages on append, even for placeholder cards.
+// Limit comparisons to the items and selection flags within this page.
+const FilePage = memo(function FilePage({files,selected,transcripts,handlers,...props}:PageProps){
+    return <>{files.map(file=><FileCard {...props} key={file.id} file={file}
+        hasTranscript={transcripts.has(file.id)} selected={selected.has(file.id)}
+        onSelect={multi=>handlers.current.onSelect(file.id,multi)}
+        onPlay={()=>handlers.current.onPlay(file)}/>)}</>;
+}, (a,b)=>a.viewMode===b.viewMode && a.selectionMode===b.selectionMode && a.windowed===b.windowed
+    && a.handlers===b.handlers && a.files.length===b.files.length && a.files.every((file,i)=>
+        file===b.files[i] && a.selected.has(file.id)===b.selected.has(file.id)
+        && a.transcripts.has(file.id)===b.transcripts.has(file.id)));
+
+export function LibraryCards({files,onSelect,onPlay,...props}:LibraryProps){
+    const handlers=useRef({onSelect,onPlay});
+    useLayoutEffect(()=>{handlers.current={onSelect,onPlay}});
+    const pages=[];
+    for(let i=0;i<files.length;i+=50){
+        pages.push(<FilePage key={i} {...props} handlers={handlers} files={files.slice(i,i+50)}
+            windowed={files.length>100}/>);
+    }
+    return <>{pages}</>;
+}
+
+// A single observer for the whole library. Preserve each measured grid slot
+// (and its selection geometry) while removing expensive offscreen contents.
+const visibility = new WeakMap<Element,(entry:IntersectionObserverEntry)=>void>();
+let observer: IntersectionObserver | undefined;
+function useCardWindow(enabled:boolean){
+    const [height,setHeight]=useState(0);
+    const element=useRef<HTMLDivElement|null>(null);
+    const attach=useCallback((node:HTMLDivElement|null)=>{
+        if(element.current){
+            observer?.unobserve(element.current);
+            visibility.delete(element.current);
+        }
+        element.current=node;
+        if(!node||!enabled||typeof IntersectionObserver==='undefined')return;
+        observer??=new IntersectionObserver(entries=>{
+            for(const entry of entries)visibility.get(entry.target)?.(entry);
+        },{rootMargin:'800px 0px'});
+        visibility.set(node,entry=>{
+            if(entry.isIntersecting)setHeight(0);
+            else if(!node.contains(document.activeElement)&&entry.boundingClientRect.height>0){
+                setHeight(value=>value||entry.boundingClientRect.height);
+            }
+        });
+        observer.observe(node);
+    },[enabled]);
+    return {height:enabled?height:0,attach};
+}
+
+// Stable handlers keep memoized cards current even when a parent changes its
+// selection or the playback queue without changing the visual props.
+export default function FileCard({onPlay, onSelect, ...props}: FileCardProps) {
+    const handlers = useRef({onPlay,onSelect});
+    useLayoutEffect(()=>{ handlers.current={onPlay,onSelect}; });
+    const play = useCallback(()=>handlers.current.onPlay(),[]);
+    const select = useCallback((multi:boolean)=>handlers.current.onSelect(multi),[]);
+    const {height,attach}=useCardWindow(Boolean(props.windowed));
+    if(height)return <div ref={attach} style={{height}} data-file-id={props.file.id} data-selected={props.selected}
+        aria-label={props.file.file_name} onClick={()=>props.selectionMode?select(true):play()}/>;
+    return <CardBody attach={attach} {...props} onPlay={play} onSelect={select}/>;
+}
+
+const CardBody = memo(function CardBody({
     file,
+    attach,
     hasTranscript = false,
     viewMode,
     selected,
     selectionMode = false,
     onSelect,
     onPlay
-}: FileCardProps) {
+}: FileCardProps & {attach:(node:HTMLDivElement|null)=>void}) {
     const showMenu = useAppStore(state=>state.activeContextMenu?.type==='file'&&state.activeContextMenu.item.id===file.id);
     const setActiveContextMenu = useAppStore(state=>state.setActiveContextMenu);
     const addToast = useAppStore(state=>state.addToast);
@@ -44,6 +123,7 @@ export default function FileCard({
     );
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressed = useRef(false);
+    useEffect(()=>()=>{if(longPressTimer.current)clearTimeout(longPressTimer.current)},[]);
     const toggleFavorite = async (event: React.MouseEvent) => {
         event.stopPropagation();
         await updateFile.mutateAsync({ id: file.id, is_favorite: !file.is_favorite });
@@ -119,7 +199,7 @@ export default function FileCard({
                 onPointerUp={endLongPress}
                 onPointerCancel={endLongPress}
                 onPointerLeave={endLongPress}
-                data-file-id={file.id}
+                ref={attach} data-file-id={file.id}
             >
             <BlurredPreview active={Boolean(file.is_blurred)} card compact />
             {selectionMode && <div className="absolute left-0 top-0 z-30 flex h-11 w-11 items-center justify-center"><div className={`flex h-6 w-6 items-center justify-center rounded-md border ${selected ? 'border-primary-400 bg-primary-500 text-white' : 'border-white/30 bg-dark-900/90'}`}>{selected && <Check className="h-4 w-4" />}</div></div>}
@@ -209,7 +289,7 @@ export default function FileCard({
             onPointerUp={endLongPress}
             onPointerCancel={endLongPress}
             onPointerLeave={endLongPress}
-            data-file-id={file.id}
+            ref={attach} data-file-id={file.id}
         >
             <BlurredPreview active={Boolean(file.is_blurred)} card />
             {selectionMode && <div className="absolute left-0 top-0 z-30 flex h-11 w-11 items-center justify-center"><div className={`flex h-6 w-6 items-center justify-center rounded-md border ${selected ? 'border-primary-400 bg-primary-500 text-white' : 'border-white/30 bg-dark-900/90'}`}>{selected && <Check className="h-4 w-4" />}</div></div>}
@@ -297,4 +377,4 @@ export default function FileCard({
             </div>
         </div>
     );
-}
+} );

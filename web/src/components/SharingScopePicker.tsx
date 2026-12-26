@@ -123,20 +123,20 @@ export default function SharingScopePicker({ folders, folderIds, setFolderIds, f
     </ul>;
 
     const count = folderIds.length + fileIds.length;
-    return <ModalShell title="انتخاب محدودهٔ دسترسی" subtitle="انتخاب یک کشو، فایل‌های آن و زیرکشوهایش را در دسترس قرار می‌دهد." icon={<Warehouse />} width="xl" zIndex={210}
-        onClose={onClose} footer={<><button type="button" className="btn-secondary ml-auto min-h-10 px-3 text-xs" disabled={!count || busy} onClick={() => { setTab(tab === 'review' ? initialTab : 'review'); setReviewLimit(20); }}>{count.toLocaleString('fa-IR')} مورد انتخاب شده</button><button type="button" className="btn-primary min-h-10 px-6 text-sm disabled:opacity-40" disabled={busy} onClick={onClose}>تأیید</button></>}>
+    return <ModalShell title="انتخاب محدودهٔ دسترسی" subtitle="انتخاب یک کشو، فایل‌های آن و زیرکشوهایش را در دسترس قرار می‌دهد." icon={<Warehouse />} width="xl" zIndex={210} fitVisualViewport
+        onClose={onClose} footer={<div className="flex w-full items-center justify-between gap-2"><button type="button" className="btn-secondary min-h-11 min-w-0 px-3 text-xs" disabled={!count || busy} onClick={() => { setTab(tab === 'review' ? initialTab : 'review'); setReviewLimit(20); }}>{count.toLocaleString('fa-IR')} مورد انتخاب شده</button><button type="button" className="btn-primary min-h-11 shrink-0 px-5 text-sm disabled:opacity-40" disabled={busy} onClick={onClose}>تأیید</button></div>}>
         <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-white/[.07] bg-dark-950/45 p-1">
             {(['folders', 'files'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={`min-h-10 rounded-lg text-sm ${tab === value ? 'bg-white/10 text-dark-100' : 'text-dark-400 hover:bg-white/[.045]'}`}>{value === 'folders' ? 'کشوها' : 'فایل‌ها'}</button>)}
         </div>
         {tab === 'folders' && <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-                <input className="input min-w-40 flex-1" aria-label="جست‌وجوی کشوها" placeholder="جست‌وجوی کشوها" value={folderQuery} onChange={event => setFolderQuery(event.target.value)} />
+                <input className="input min-w-40 flex-1 text-base md:text-sm" aria-label="جست‌وجوی کشوها" placeholder="جست‌وجوی کشوها" value={folderQuery} onChange={event => setFolderQuery(event.target.value)} />
                 {!needle&&folders.length>0&&<button type="button" className="btn-secondary min-h-10 px-3 text-xs" onClick={()=>setFolderIds(allFoldersSelected?[]:Array.from(folderNames.keys()))}>{allFoldersSelected?'لغو انتخاب همهٔ کشوها':'انتخاب همهٔ کشوها'}</button>}
             </div>
             {folders.some(folder => matchesFolder(folder, needle)) ? renderTree(folders) : <p className="py-8 text-center text-sm text-dark-300">کشویی پیدا نشد.</p>}
         </>}
         {tab === 'files' && <>
-            <input className="input w-full" disabled={busy} aria-label="جست‌وجوی فایل‌ها" placeholder="جست‌وجوی فایل‌ها" value={fileQuery} onChange={event => { setFileQuery(event.target.value); setPage(1); setError(''); }} />
+            <input className="input w-full text-base md:text-sm" disabled={busy} aria-label="جست‌وجوی فایل‌ها" placeholder="جست‌وجوی فایل‌ها" value={fileQuery} onChange={event => { setFileQuery(event.target.value); setPage(1); setError(''); }} />
             <div className="my-2 flex items-center justify-between gap-2">
                 <p className="text-xs text-dark-300">{query ? 'نتیجهٔ جست‌وجو' : 'فایل‌های تازه'}</p>
                 {query && <button type="button" disabled={busy || !data?.files.length} className="btn-secondary min-h-9 px-2 text-xs disabled:opacity-40" onClick={() => void addAll()}>{busy ? 'در حال افزودن…' : 'افزودن همهٔ نتایج'}</button>}

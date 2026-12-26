@@ -4,7 +4,10 @@ import { publishLocalTransfer } from './transfers';
 import { isEffectivelyOnline } from './connectivity';
 
 const DB_NAME = 'komod-offline';
-const DB_VERSION = 4;
+const DB_VERSION = 6;
+const PARTS = 'partial-download';
+interface Part { offset:number; key:string; etag:string; data:Blob; }
+const clearParts = () => transaction(PARTS,'readwrite',s=>s.clear()).catch(()=>{});
 const MEDIA_STORE = 'media';
 const PLAYLIST_STORE = 'playlists';
 const TEXT_STORE = 'texts';
@@ -23,7 +26,7 @@ export interface OfflineJobProgress extends OfflineDownloadProgress { id: string
 export interface OfflineStorageEstimate { required: number; usage: number; quota: number; available: number; enough: boolean; persistent: boolean; }
 let textOutboxSyncing = false;
 type OfflineSaveOptions = {silentProgress?:boolean;skipManifest?:boolean};
-type OfflineQueueJob = { file: TelegramFile; onProgress?: (loaded:number,total:number)=>void; options?: OfflineSaveOptions; resolve:()=>void; reject:(error:unknown)=>void };
+type OfflineQueueJob = { owner?:number; file: TelegramFile; onProgress?: (loaded:number,total:number)=>void; options?: OfflineSaveOptions; resolve:()=>void; reject:(error:unknown)=>void };
 const offlineQueue: OfflineQueueJob[] = [];
 const offlinePromises = new Map<number, Promise<void>>();
 const activeControllers = new Map<number, AbortController>();
@@ -53,11 +56,17 @@ function openDatabase(): Promise<IDBDatabase> {
         const request = indexedDB.open(DB_NAME, DB_VERSION);
         request.onupgradeneeded = () => {
             const db = request.result;
+            if (!db.objectStoreNames.contains(PARTS)) db.createObjectStore(PARTS, {keyPath:'offset'});
             if (!db.objectStoreNames.contains(MEDIA_STORE)) db.createObjectStore(MEDIA_STORE, { keyPath: 'id' });
             if (!db.objectStoreNames.contains(PLAYLIST_STORE)) db.createObjectStore(PLAYLIST_STORE, { keyPath: 'id' });
             if (!db.objectStoreNames.contains(TEXT_STORE)) db.createObjectStore(TEXT_STORE, { keyPath: 'id' });
             if (!db.objectStoreNames.contains(TEXT_OUTBOX_STORE)) db.createObjectStore(TEXT_OUTBOX_STORE, { keyPath: 'id' });
             if (!db.objectStoreNames.contains(FOLDER_STORE)) db.createObjectStore(FOLDER_STORE, { keyPath: 'id' });
+            for(const name of [MEDIA_STORE,TEXT_STORE]){
+                const store=request.transaction!.objectStore(name);
+                if(!store.indexNames.contains('owner'))store.createIndex('owner','ownerUserId');
+                if(!store.indexNames.contains('fileOwner'))store.createIndex('fileOwner','file.user_id');
+            }
         };
         request.onsuccess = () => {
             const db = request.result;
@@ -115,9 +124,9 @@ const belongsToActiveUser = (record: {ownerUserId?:number;file?:TelegramFile}) =
 };
 export const listOfflineMedia = async () => (await transaction<OfflineMedia[]>(MEDIA_STORE, 'readonly', store => store.getAll())).filter(belongsToActiveUser);
 export const getOfflineMedia = async (id: number) => { const record=await transaction<OfflineMedia | undefined>(MEDIA_STORE, 'readonly', store => store.get(id)); return record&&belongsToActiveUser(record)?record:undefined; };
-export const listOfflinePlaylists = async () => {
+export const listOfflinePlaylists = async (knownMedia?: OfflineMedia[]) => {
     const records=await transaction<OfflinePlaylist[]>(PLAYLIST_STORE,'readonly',store=>store.getAll());
-    const media=await listOfflineMedia(); const ownedIds=new Set(media.map(item=>item.id)); const userId=activeUserId();
+    const media=knownMedia??await listOfflineMedia(); const ownedIds=new Set(media.map(item=>item.id)); const userId=activeUserId();
     return records.filter(item=>item.ownerUserId===userId || (!item.ownerUserId&&item.fileIds.some(id=>ownedIds.has(id))));
 };
 export const getOfflineText = async (id: number) => { const record=await transaction<OfflineText | undefined>(TEXT_STORE,'readonly',store=>store.get(id)); return record&&belongsToActiveUser(record)?record:undefined; };
@@ -164,44 +173,116 @@ export async function removeOfflineFolder(id: string): Promise<void> {
     window.dispatchEvent(new Event(OFFLINE_CHANGED_EVENT));
 }
 
-async function performFileOffline(file: TelegramFile, onProgress?: (loaded: number, total: number) => void, options?: OfflineSaveOptions): Promise<void> {
+async function performFileOffline(owner:number|undefined, file: TelegramFile, onProgress?: (loaded: number, total: number) => void, options?: OfflineSaveOptions): Promise<void> {
+    if(owner!==activeUserId()) throw new DOMException("Account changed","AbortError");
     if (!isEffectivelyOnline()) throw new Error('برای ذخیره اولیه باید آنلاین باشی.');
     const jobId = `file-${file.id}`;
     if (!options?.silentProgress) emitProgress({ id: jobId, kind: 'file', title: file.file_name, state: 'downloading', done: 0, total: 1, failed: 0, currentName: file.file_name, loaded: 0, size: file.file_size });
     await navigator.storage?.persist?.();
     const controller = new AbortController();
     activeControllers.set(file.id, controller);
+    let stallTimer=0, stalled=false;
+    const pieceSize=8*1024*1024;
+    const key=owner && file.file_size>pieceSize ? JSON.stringify([owner,file.id,file.file_unique_id,file.file_size]) : '';
+    const checkOwner=()=>{
+        if(owner!==activeUserId())controller.abort();
+        if(controller.signal.aborted)throw new DOMException("Cancelled","AbortError");
+    };
+    const resetStallTimer=()=>{
+        window.clearTimeout(stallTimer);
+        stallTimer=window.setTimeout(()=>{stalled=true;controller.abort()},120_000);
+    };
     try {
         if (await getOfflineMedia(file.id)) {
             onProgress?.(file.file_size, file.file_size);
             if (!options?.silentProgress) emitProgress({ id: jobId, kind: 'file', title: file.file_name, state: 'done', done: 1, total: 1, failed: 0, currentName: file.file_name, loaded: file.file_size, size: file.file_size });
             return;
         }
-        const storage = await estimateOfflineStorage(Math.ceil((file.file_size || 0) * 1.05));
-        if (!storage.enough) throw new Error('فضای آزاد این دستگاه برای ذخیره این فایل کافی نیست.');
         const source = file.stream_url.replace(/^\/api/, '');
-        const response = await api.get<Blob>(source, {
-            responseType: 'blob',
-            // Large Telegram-backed streams can take minutes on mobile data.
-            timeout: 0,
-            signal: controller.signal,
-            onDownloadProgress: event => {
-                const total = event.total || file.file_size || 0;
-                onProgress?.(event.loaded, total);
-                if (!options?.silentProgress) emitProgress({ id: jobId, kind: 'file', title: file.file_name, state: 'downloading', done: 0, total: 1, failed: 0, currentName: file.file_name, loaded: event.loaded, size: total });
-            },
-        });
-        const blob = response.data;
+        // Keep only the last large transfer. Validate every piece, including the
+        // next server response, before joining across restarts or browser tabs.
+        const parts: Blob[]=[];
+        let offset=0, total=file.file_size||0, retries=0, etag='', restarted=false;
+        if(key){
+            const saved=await transaction<Part[]>(PARTS,'readonly',s=>s.getAll()).catch(()=>[]);
+            for(const part of saved){
+                if(part.key!==key || part.offset!==offset || !part.data.size || !part.etag ||
+                    (etag && etag!==part.etag) || offset+part.data.size>=total) break;
+                etag=part.etag;
+                parts.push(part.data);
+                offset+=part.data.size;
+            }
+            if(parts.length!==saved.length)await clearParts();
+        }
+        const storage = await estimateOfflineStorage(Math.ceil((total-offset)*1.05));
+        if (!storage.enough) throw new Error('فضای آزاد این دستگاه برای ذخیره این فایل کافی نیست.');
+        do {
+            checkOwner();
+            const ranged=total>pieceSize;
+            resetStallTimer();
+            try {
+                const response = await api.get<Blob>(source, {
+                    responseType:'blob', timeout:0, signal:controller.signal,
+                    headers:ranged?{Range:`bytes=${offset}-${Math.min(total,offset+pieceSize)-1}`}:undefined,
+                    onDownloadProgress:event=>{
+                        resetStallTimer();
+                        const loaded=offset+event.loaded, size=total||event.total||0;
+                        onProgress?.(loaded,size);
+                        if(!options?.silentProgress)emitProgress({id:jobId,kind:'file',title:file.file_name,state:'downloading',done:0,total:1,failed:0,currentName:file.file_name,loaded,size});
+                    },
+                });
+                window.clearTimeout(stallTimer);
+                checkOwner();
+                if(response.status!==206){
+                    parts.splice(0,parts.length,response.data);
+                    break;
+                }
+                const range=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(String(response.headers['content-range']||''));
+                const tag=String(response.headers.etag||'');
+                if(offset && etag && tag!==etag){
+                    if(restarted)throw new Error('فایل تغییر کرد.');
+                    restarted=true;
+                    offset=parts.length=0;
+                    etag='';
+                    await clearParts();
+                    continue;
+                }
+                if(!range || !response.data.size || +range[1]!==offset || +range[2]+1!==offset+response.data.size || +range[2]>=+range[3])
+                    throw new Error('بخش دریافتی فایل معتبر نیست.');
+                total=Number(range[3]);
+                if(!offset && /^".+"$/.test(tag))etag=tag;
+                if(key && etag && total===file.file_size && offset+response.data.size<total){
+                    await transaction(PARTS,'readwrite',s=>s.put({offset,key,etag,data:response.data} satisfies Part))
+                        .catch(clearParts);
+                }
+                parts.push(response.data);
+                offset+=response.data.size;
+                retries=0;
+            } catch(error){
+                if(offset && !restarted && (error as {response?:{status:number}})?.response?.status===416){
+                    restarted=true;
+                    offset=parts.length=0;
+                    etag='';
+                    await clearParts();
+                    continue;
+                }
+                if(controller.signal.aborted || !ranged || retries++>=1)throw error;
+            } finally {window.clearTimeout(stallTimer)}
+        } while(offset<total);
+        if(key)await clearParts();
+        checkOwner();
+        const blob=parts.length===1?parts[0]:new Blob(parts,{type:parts[0]?.type||file.mime_type||''});
         if (!blob.size) throw new Error('فایل خالی دریافت شد.');
-        await transaction<IDBValidKey>(MEDIA_STORE, 'readwrite', store => store.put({ id: file.id, file, blob, savedAt: new Date().toISOString(), ownerUserId: activeUserId() } satisfies OfflineMedia));
+        await transaction<IDBValidKey>(MEDIA_STORE, 'readwrite', store => store.put({ id: file.id, file, blob, savedAt: new Date().toISOString(), ownerUserId: owner } satisfies OfflineMedia));
         window.dispatchEvent(new Event(OFFLINE_CHANGED_EVENT));
         if (!options?.skipManifest) scheduleOfflineManifestSync();
         if (!options?.silentProgress) emitProgress({ id: jobId, kind: 'file', title: file.file_name, state: 'done', done: 1, total: 1, failed: 0, currentName: file.file_name, loaded: blob.size, size: blob.size });
     } catch (error) {
-        const cancelled = controller.signal.aborted;
+        const cancelled = controller.signal.aborted && !stalled;
+        if(key && cancelled)await clearParts();
         if (!options?.silentProgress) emitProgress({ id: jobId, kind: 'file', title: file.file_name, state: cancelled ? 'cancelled' : 'error', done: 0, total: 1, failed: cancelled ? 0 : 1, currentName: file.file_name, loaded: 0, size: file.file_size });
         throw error;
-    } finally { activeControllers.delete(file.id); }
+    } finally { window.clearTimeout(stallTimer); activeControllers.delete(file.id); }
 }
 
 export function cancelOfflineJob(jobId: string): void {
@@ -241,7 +322,7 @@ function pumpOfflineQueue() {
     while (activeOfflineJobs < 1 && offlineQueue.length) {
         const job = offlineQueue.shift()!;
         activeOfflineJobs += 1;
-        void performFileOffline(job.file, job.onProgress, job.options).then(job.resolve, job.reject).finally(() => {
+        void performFileOffline(job.owner,job.file, job.onProgress, job.options).then(job.resolve, job.reject).finally(() => {
             activeOfflineJobs -= 1;
             offlinePromises.delete(job.file.id);
             pumpOfflineQueue();
@@ -254,7 +335,7 @@ export function saveFileOffline(file: TelegramFile, onProgress?: (loaded: number
     const existing = offlinePromises.get(file.id);
     if (existing) return existing;
     const promise = new Promise<void>((resolve, reject) => {
-        offlineQueue.push({ file, onProgress, options, resolve, reject });
+        offlineQueue.push({ owner:activeUserId(), file, onProgress, options, resolve, reject });
         if (!options?.silentProgress) emitProgress({ id: `file-${file.id}`, kind: 'file', title: file.file_name, state: 'queued', done: 0, total: 1, failed: 0, currentName: 'در صف ذخیره‌سازی', loaded: 0, size: file.file_size });
         pumpOfflineQueue();
     });
@@ -441,7 +522,7 @@ export async function removeOfflineSelection(selection: { playlistIds?: number[]
 }
 
 export async function offlinePlaybackFile(record: OfflineMedia): Promise<TelegramFile> {
-    return { ...record.file, stream_url: URL.createObjectURL(record.blob) };
+    return { ...record.file, offlineBlob: record.blob };
 }
 
 export async function cacheTextFile(file: TelegramFile, content?: string): Promise<void> {
@@ -450,10 +531,17 @@ export async function cacheTextFile(file: TelegramFile, content?: string): Promi
     scheduleOfflineManifestSync();
 }
 
+async function offlineIds() {
+    const owner=activeUserId();
+    if(!owner)return [];
+    const keys=await Promise.all([MEDIA_STORE,TEXT_STORE].flatMap(name=>
+        ['owner','fileOwner'].map(index=>transaction<IDBValidKey[]>(name,'readonly',store=>store.index(index).getAllKeys(owner)))));
+    return [...new Set(keys.flat().filter((key):key is number=>typeof key==='number' && key>0))];
+}
+
 export async function pushOfflineManifest(): Promise<number> {
     if (!isEffectivelyOnline()) return 0;
-    const [media,texts]=await Promise.all([listOfflineMedia(),listOfflineTexts()]);
-    const fileIds=[...new Set([...media.map(item=>item.id),...texts.map(item=>item.id)].filter(id=>id>0))];
+    const fileIds=await offlineIds();
     await api.put('/files/offline-manifest',{file_ids:fileIds});
     return fileIds.length;
 }
@@ -461,8 +549,7 @@ export async function pushOfflineManifest(): Promise<number> {
 export async function pullOfflineManifest(onProgress?: (done:number,total:number)=>void): Promise<{downloaded:number;failed:number}> {
     if (!isEffectivelyOnline()) throw new Error('برای همگام‌سازی باید آنلاین باشی.');
     const {data}=await api.get<{files:TelegramFile[]}>('/files/offline-manifest');
-    const [media,texts]=await Promise.all([listOfflineMedia(),listOfflineTexts()]);
-    const existing=new Set([...media.map(item=>item.id),...texts.map(item=>item.id)]);
+    const existing=new Set(await offlineIds());
     const missing=(data.files||[]).filter(file=>!existing.has(file.id));
     let downloaded=0,failed=0;
     for(const file of missing){
@@ -529,8 +616,11 @@ export async function cacheAllTextNotes(): Promise<void> {
     if (!isEffectivelyOnline()) return;
     const cached = new Map((await listOfflineTexts()).map(item => [item.id, item.file.updated_at]));
     let page = 1;
+    let afterId:number|undefined;
     while (page <= 20) {
-        const { data } = await api.get<{ files: TelegramFile[]; total: number; per_page: number }>('/files', { params: { file_type: 'text', page, per_page: 100 } });
+        const { data } = await api.get<{ files: TelegramFile[]; total: number; per_page: number }>('/files', { params: { file_type: 'text', page, per_page: 100, after_id:afterId } });
+        if (!data.files.length) break;
+        afterId=data.files[data.files.length-1].id;
         const changed = data.files.filter(file => cached.get(file.id) !== file.updated_at);
         let cursor = 0;
         await Promise.all(Array.from({ length: Math.min(3, changed.length) }, async () => {

@@ -2,7 +2,8 @@
  * API client and hooks for the Komod backend.
  */
 import axios from 'axios';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cachedCurrentUser, clearCurrentAccountSession, syncCurrentAccount, updateCurrentAccountTokens } from './accounts';
 import { queueOfflineMutation, shouldQueueOffline } from './offlineMutations';
 import { isEffectivelyOnline, markServerReachable, markServerUnreachable } from './connectivity';
@@ -102,6 +103,8 @@ export interface Folder {
 }
 
 export interface TelegramFile {
+    /** Local-only handle. Object URLs are owned by the active viewer. */
+    offlineBlob?: Blob;
     id: number;
     user_id: number;
     folder_id: number | null;
@@ -584,8 +587,10 @@ export const useVerifyLoginCode = () => {
 export const useFiles = (folderId?: number | null, fileType?: string, search?: string, page = 1, sort = '', favoriteOnly = false, includePlaylistCovers = false, includeHidden = false, hiddenOnly = false, allLevels = false, enabled = true) => {
     const cacheKey = libraryFileCacheKey(folderId,fileType,search,page,sort,favoriteOnly,includePlaylistCovers,includeHidden,hiddenOnly,allLevels);
     const cacheable = page === 1 && !search;
+    const client = useQueryClient();
+    const keyFor = (n:number) => ['files', folderId, fileType, search, n, sort, favoriteOnly, includePlaylistCovers, includeHidden, hiddenOnly, allLevels];
     return useQuery({
-        queryKey: ['files', folderId, fileType, search, page, sort, favoriteOnly, includePlaylistCovers, includeHidden, hiddenOnly, allLevels],
+        queryKey: keyFor(page),
         queryFn: async ({signal}) => {
             const params: Record<string, any> = {};
             if (folderId !== undefined) params.folder_id = folderId;
@@ -593,6 +598,13 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
             if (search) params.search = search;
             params.page = page;
             params.per_page = 50;
+            if(page>1){
+                const previous=client.getQueryState<FileListResponse>(keyFor(page-1));
+                const data=previous?.data;
+                if(!previous?.isInvalidated && data?.page===page-1 && data.files.length===data.per_page){
+                    params.after_id=data.files[data.files.length-1]?.id;
+                }
+            }
             if (sort) params.sort = sort;
             if (favoriteOnly) params.favorite_only = true;
             if (includePlaylistCovers) params.include_playlist_covers = true;
@@ -607,18 +619,19 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
         initialData: () => cacheable?readJsonCache<FileListResponse>(cacheKey):undefined,
         initialDataUpdatedAt: 0,
         staleTime: 30000,
+        gcTime: search || page > 1 ? 60_000 : 5 * 60_000,
         enabled,
     });
 };
 
-export const useFile = (fileId: number) => {
+export const useFile = (fileId: number, enabled = true) => {
     return useQuery({
         queryKey: ['file', fileId],
         queryFn: async ({signal}) => {
             const { data } = await api.get<TelegramFile>(`/files/${fileId}`, {signal});
             return data;
         },
-        enabled: !!fileId,
+        enabled: enabled && !!fileId,
     });
 };
 
@@ -684,38 +697,27 @@ const removeFilesFromCachedPack = (pack: Pack | undefined, ids: Set<number>) => 
     };
 };
 
-/** Load every page for pickers that must represent the whole cabinet. */
-export const useAllFiles = (fileType?: string, search?: string, sort = 'created:desc', enabled = true) => useQuery({
-    queryKey: ['all-files-picker', fileType, search, sort],
-    queryFn: async ({signal}) => {
-        const params={file_type:fileType || undefined, search:search || undefined, sort, per_page:100, all_levels:true};
-        const {data:first} = await api.get<FileListResponse>('/files', {params:{
-            ...params,page:1,
-        },signal});
-        const files=[...first.files];
-        const total=first.total;
-        const pageCount=Math.ceil(total/100);
-        // Large cabinets used to load one page after another. Fetch the
-        // remaining pages with a small worker pool so pickers become usable
-        // quickly without flooding the API on very large libraries.
-        let nextPage=2;
-        const pages=new Map<number,TelegramFile[]>();
-        await Promise.all(Array.from({length:Math.min(4,Math.max(0,pageCount-1))},async()=>{
-            while(nextPage<=pageCount){
-                const page=nextPage++;
-                const {data}=await api.get<FileListResponse>('/files', {params:{
-                    ...params,
-                    page,
-                },signal});
-                pages.set(page,data.files);
-            }
-        }));
-        [...pages.entries()].sort(([left],[right])=>left-right).forEach(([,items])=>files.push(...items));
-        return {files,total,page:1,per_page:files.length,search_mode:'exact' as const,suggestions:[]};
-    },
-    enabled,
-    staleTime: 30000,
-});
+/** Return page one immediately. Callers explicitly request subsequent pages. */
+export const useAllFiles = (fileType?: string, search?: string, sort = 'created:desc', enabled = true, folderId?:number|null) => {
+    const query = useInfiniteQuery({
+        queryKey: ['all-files-picker', fileType, search, sort, folderId ?? (folderId===null?'root':'all'), packCacheScope()],
+        initialPageParam: {page:1, after:undefined as number|undefined},
+        queryFn: async ({signal, pageParam}) => (await api.get<FileListResponse>('/files', {
+            params: {file_type:fileType || undefined, search:search || undefined, sort,
+                     per_page:100, all_levels:folderId===undefined, folder_id:folderId??undefined, root_only:folderId===null||undefined, page:pageParam.page, after_id:pageParam.after},
+            signal,
+        })).data,
+        getNextPageParam: last => last.files.length && last.page * last.per_page < last.total
+            ? {page:last.page+1, after:last.files[last.files.length-1].id} : undefined,
+        enabled,
+        staleTime: 30_000,
+        gcTime: 60_000,
+    });
+    const data = useMemo(() => query.data && ({
+        ...query.data.pages[0], files: query.data.pages.flatMap(page => page.files),
+    }), [query.data]);
+    return {data, isFetching:query.isFetching, hasNextPage:query.hasNextPage, fetchNextPage:query.fetchNextPage};
+};
 
 type ProfilePhotoState = { has_profile_photo:boolean; profile_photo_updated_at:string|null };
 const updateCachedProfilePhoto=(client:ReturnType<typeof useQueryClient>,state:ProfilePhotoState)=>{
@@ -925,10 +927,11 @@ export const useMoveFolders = () => {
     });
 };
 
-export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = false, includeHidden = false) => {
+export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = false, includeHidden = false, enabled = true) => {
     const cacheKey=libraryFolderCacheKey(parentId,sort,favoriteOnly,includeHidden);
     return useQuery({
         queryKey: ['folders', parentId, sort, favoriteOnly, includeHidden],
+        enabled,
         queryFn: async ({signal}) => {
             const params: Record<string, any> = {};
             if (parentId !== undefined) params.parent_id = parentId;
@@ -946,13 +949,13 @@ export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = f
     });
 };
 
-export const useFolderTree = (includeHidden = false, enabled = true) => {
-    const cacheKey=libraryFolderTreeCacheKey(includeHidden);
+export const useFolderTree = (includeHidden = false, enabled = true, mediaOnly = false) => {
+    const cacheKey=libraryFolderTreeCacheKey(includeHidden)+(mediaOnly?':media':'');
     return useQuery({
-        queryKey: ['folderTree', includeHidden],
+        queryKey: mediaOnly ? ['folderTree',includeHidden,'media'] : ['folderTree',includeHidden],
         queryFn: async ({signal}) => {
             if(offlineRequested()) return readJsonCache<Folder[]>(cacheKey)||[];
-            const { data } = await api.get<Folder[]>('/folders/tree', { params: includeHidden ? { include_hidden: true } : undefined, signal });
+            const { data } = await api.get<Folder[]>('/folders/tree', { params: { include_hidden:includeHidden||undefined, media_only:mediaOnly||undefined }, signal });
             writeJsonCache(cacheKey,data);
             return data;
         },
@@ -1116,10 +1119,11 @@ export const useClearMediaStudioHistory=()=>{const client=useQueryClient();retur
 const packCacheScope = () => localStorage.getItem('komod-active-workspace') || cachedCurrentUser()?.id || 'guest';
 const packCacheKey = (parentFolderId:number|null,allFolders:boolean) => `komod-packs:${packCacheScope()}:${allFolders?'all':parentFolderId??'root'}`;
 const readPackCache = (key:string):PackSummary[]|undefined => { try { const raw=localStorage.getItem(key); return raw?JSON.parse(raw) as PackSummary[]:undefined } catch { return undefined } };
-export const usePacks = (parentFolderId: number | null, allFolders = false) => {
+export const usePacks = (parentFolderId: number | null, allFolders = false, enabled = true) => {
     const cacheKey=packCacheKey(parentFolderId,allFolders);
     return useQuery<PackSummary[]>({
         queryKey: ['packs', allFolders ? 'all' : parentFolderId],
+        enabled,
         initialData:()=>readPackCache(cacheKey),
         staleTime:30_000,
         queryFn: async () => {
@@ -1225,13 +1229,32 @@ const readJsonCache = <T>(key: string): T | undefined => {
     } catch { return undefined; }
 };
 const writeJsonCache = (key: string, value: unknown) => {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be full or disabled. */ }
+    try {
+        const json=JSON.stringify(value);
+        // Only evict reproducible library snapshots. Explicit offline saves,
+        // edits awaiting sync, account data and player state are independent.
+        const prefix=key.split(':').slice(0,2).join(':')+':';
+        const bounded=key.startsWith('komod-files:')||key.startsWith('komod-folders:');
+        const keys=bounded?Object.keys(localStorage).filter(k=>k!==key&&k.startsWith(prefix)):[];
+        while(keys.length>=30)localStorage.removeItem(keys.shift()!);
+        try { localStorage.setItem(key,json); }
+        catch {
+            while(keys.length){
+                localStorage.removeItem(keys.shift()!);
+                try {localStorage.setItem(key,json);break} catch { /* try next snapshot */ }
+            }
+        }
+    } catch { /* Storage may be full or disabled. */ }
 };
 const cachePlaylistCatalog = (playlists: PlaylistSummary[]) => writeJsonCache(playlistCatalogCacheKey(), playlists);
+function playlistSummary(playlist: Playlist): PlaylistSummary {
+    const {items: _items, ...summary} = playlist;
+    return summary;
+}
 const cachePlaylist = (playlist: Playlist) => {
     writeJsonCache(playlistDetailCacheKey(playlist.id), playlist);
     const catalog = readJsonCache<PlaylistSummary[]>(playlistCatalogCacheKey()) || [];
-    const summary: PlaylistSummary = playlist;
+    const summary = playlistSummary(playlist);
     cachePlaylistCatalog(catalog.some(item => item.id === playlist.id)
         ? catalog.map(item => item.id === playlist.id ? summary : item)
         : [summary, ...catalog]);
@@ -1336,7 +1359,7 @@ export const useImportLink = () => useMutation({
         (await api.post<{ message: string; queue_position: number; job_id: string; title?:string }>('/files/import-link', payload)).data,
 });
 
-export const usePlaylist = (id: number | null) => useQuery<Playlist>({
+export const playlistQuery = (id: number | null) => ({
     queryKey: ['playlists', id],
     queryFn: async () => {
         if (id === null) throw new Error('پلی‌لیست انتخاب نشده است.');
@@ -1354,6 +1377,10 @@ export const usePlaylist = (id: number | null) => useQuery<Playlist>({
             throw error;
         }
     },
+});
+
+export const usePlaylist = (id: number | null) => useQuery<Playlist>({
+    ...playlistQuery(id),
     enabled: id !== null,
     initialData: () => id === null ? undefined : readJsonCache<Playlist>(playlistDetailCacheKey(id)),
     initialDataUpdatedAt: 0,
@@ -1369,10 +1396,9 @@ const usePlaylistMutation = <TVariables>(request: (variables: TVariables) => Pro
         onSuccess: (playlist: Playlist) => {
             cachePlaylist(playlist);
             queryClient.setQueryData(['playlists', playlist.id], playlist);
-            queryClient.setQueryData<PlaylistSummary[]>(['playlists'],current=>current?.some(item=>item.id===playlist.id)?current.map(item=>item.id===playlist.id?playlist:item):[playlist,...(current||[])]);
-            queryClient.invalidateQueries({ queryKey: ['playlists'] });
-            queryClient.invalidateQueries({ queryKey: ['files'] });
-            queryClient.invalidateQueries({ queryKey: ['activity'] });
+            queryClient.setQueryData<PlaylistSummary[]>(['playlists'],current=>current?.some(item=>item.id===playlist.id)?current.map(item=>item.id===playlist.id?playlistSummary(playlist):item):[playlistSummary(playlist),...(current||[])]);
+            // The mutation returned the complete detail. Only the catalog order can change.
+            queryClient.invalidateQueries({ queryKey: ['playlists'], exact: true });
         },
     });
 };
@@ -1545,12 +1571,14 @@ const cacheTagSettings = (settings: TagSettings) => {
     return settings;
 };
 
-export const useTagSettings = () => useQuery<TagSettings>({
+export const useTagSettings = (enabled=true) => useQuery<TagSettings>({
+    enabled,
     queryKey: ['tag-settings'],
     queryFn: async () => cacheTagSettings((await api.get<TagSettings>('/accounts/tags')).data),
 });
 
-export const useSavedFilters = () => useQuery<SavedFilter[]>({
+export const useSavedFilters = (enabled=true) => useQuery<SavedFilter[]>({
+    enabled,
     queryKey: ['saved-filters'],
     queryFn: async () => (await api.get<SavedFilter[]>('/accounts/saved-filters')).data,
 });

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pyrogram import filters, enums
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, InlineQueryResultArticle, InputTextMessageContent
-from sqlalchemy import delete, func, select, or_
+from sqlalchemy import delete, func, select, or_, literal, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -1116,12 +1116,67 @@ def list_action_rows(telegram_id: int, target: str) -> list[list[InlineKeyboardB
 
 
 async def folder_path(db, folder: Folder | None) -> str:
-    names = []
-    current = folder
-    while current:
-        names.append(current.name)
-        current = await db.get(Folder, current.parent_id) if current.parent_id else None
-    return " / ".join(reversed(names)) or "کشوهای کمد"
+    if not folder:
+        return "کشوهای کمد"
+    names = [folder.name]
+    if folder.parent_id:
+        columns = (Folder.id, Folder.parent_id, Folder.name)
+        path = select(*columns).where(Folder.id == folder.parent_id, Folder.user_id == folder.user_id).cte("path", recursive=True)
+        path = path.union(select(*columns).join(path, Folder.id == path.c.parent_id).where(Folder.user_id == folder.user_id))
+        parents = {row.id: row for row in await db.execute(select(path))}
+        key = folder.parent_id
+        while key in parents:
+            parent = parents.pop(key)
+            names.append(parent.name)
+            key = parent.parent_id
+    return " / ".join(reversed(names))
+
+
+async def _library_page(db, telegram_id, page, files=None, folders=None):
+    """Select button data only. Keep Python casefold for multilingual name sorts."""
+    sources = []
+    if folders is not None:
+        sources.append(folders.order_by(None).with_only_columns(
+            literal("folder").label("kind"), Folder.id, Folder.name, Folder.name.label("file_name"),
+            literal("folder").label("file_type"), literal(None).label("file_size"),
+            literal(None).label("duration"), Folder.created_at, Folder.updated_at,
+        ))
+    if files is not None:
+        sources.append(files.order_by(None).with_only_columns(
+            literal("file").label("kind"), File.id, File.file_name.label("name"), File.file_name,
+            File.file_type, File.file_size, File.duration, File.created_at, File.updated_at,
+        ))
+    if not sources:
+        return [], 0, 0, 0
+    source = union_all(*sources).subquery() if len(sources)>1 else sources[0].subquery()
+    counts = dict((await db.execute(select(source.c.kind, func.count()).group_by(source.c.kind))).all())
+    total = sum(counts.values())
+    page = min(max(page, 0), max(0, (total - 1) // PAGE_SIZE))
+    start = page * PAGE_SIZE
+    criteria = sort_preferences.get(telegram_id, [("created", "desc")])
+    columns = {"type":source.c.file_type, "size":source.c.file_size, "duration":source.c.duration,
+               "created":source.c.created_at, "updated":source.c.updated_at}
+    if any(field == "name" for field, _ in criteria) and db.get_bind().dialect.driver == "aiosqlite":
+        # SQLite lower() is ASCII-only. Run Python casefold in the connection's
+        # worker and let LIMIT bound the number of rows returned to the bot.
+        connection = await db.connection()
+        if not connection.info.get("library_casefold"):
+            raw = await connection.get_raw_connection()
+            await raw.driver_connection.create_function("library_casefold", 1, str.casefold)
+            connection.info["library_casefold"] = True
+        columns["name"] = func.library_casefold(source.c.name)
+    if any(field not in columns for field, _ in criteria):
+        rows = await db.execute(select(source).order_by(source.c.kind.desc(), source.c.id))
+        items = [(r.kind, r) for r in rows]
+        ordered = await asyncio.to_thread(sort_library_items, items, telegram_id)
+        shown = ordered[start:start+PAGE_SIZE]
+    else:
+        order = [(columns[field].desc() if direction == "desc" else columns[field].asc()).nulls_last()
+                 for field, direction in criteria]
+        rows = await db.execute(select(source).order_by(*order, source.c.kind.desc(), source.c.id)
+                                .offset(start).limit(PAGE_SIZE))
+        shown = [(r.kind, r) for r in rows]
+    return shown, total, page, counts.get("folder", 0)
 
 
 async def render_folder_page(message: Message, telegram_id: int, parent_id: int | None = None, page: int = 0) -> None:
@@ -1140,28 +1195,25 @@ async def render_folder_page(message: Message, telegram_id: int, parent_id: int 
         if parent_id and not parent:
             await message.edit("این کشو دیگه وجود نداره.", reply_markup=main_menu_keyboard(telegram_id))
             return
-        folders = (await db.execute(select(Folder).where(
-            Folder.user_id == user.id,
-            Folder.parent_id == parent_id,
-            Folder.is_hidden.is_(False),
-        ).order_by(Folder.name))).scalars().all()
+        folder_query = select(Folder).where(
+            Folder.user_id == user.id, Folder.parent_id == parent_id, Folder.is_hidden.is_(False))
         file_query = select(File).where(File.user_id == user.id, File.folder_id == parent_id, File.is_hidden.is_(False))
         if selected_types:
             file_query = file_query.where(File.file_type.in_(selected_types))
-        files = (await db.execute(file_query)).scalars().all()
-        root_file_count = len(files) if parent_id is None else 0
         path = await folder_path(db, parent)
-
+        if parent_id is None:
+            root_file_count = await db.scalar(file_query.with_only_columns(func.count(File.id)))
+            folders = (await db.scalars(folder_query.order_by(Folder.name))).all()
+            folder_count = len(folders)
+            items = ([("root", root_file_count)] if root_file_count else []) + sort_library_items(
+                [("folder", item) for item in folders], telegram_id)
+            total = len(items)
+            page = min(max(page, 0), max(0, (total-1)//PAGE_SIZE))
+            current_items = items[page*PAGE_SIZE:(page+1)*PAGE_SIZE]
+        else:
+            current_items, total, page, folder_count = await _library_page(db, telegram_id, page, file_query, folder_query)
     await set_current_drawer(telegram_id, parent_id)
 
-    if parent_id is None:
-        items = ([("root", root_file_count)] if root_file_count else []) + sort_library_items([("folder", item) for item in folders], telegram_id)
-    else:
-        items = sort_library_items([("folder", item) for item in folders] + [("file", item) for item in files], telegram_id)
-    total = len(items)
-    max_page = max(0, (total - 1) // PAGE_SIZE)
-    page = min(max(page, 0), max_page)
-    current_items = items[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
     buttons = []
     root_items = [item for kind, item in current_items if kind == "root"]
     folder_items = [item for kind, item in current_items if kind == "folder"]
@@ -1194,9 +1246,9 @@ async def render_folder_page(message: Message, telegram_id: int, parent_id: int 
             [InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")],
         ])
     if parent:
-        text = f"🗃️ **{escape_markdown(path)}**\n{to_persian_digits(str(len(folders)))} کشو · {to_persian_digits(str(len(files)))} فایل"
+        text = f"🗃️ **{escape_markdown(path)}**\n{to_persian_digits(str(folder_count))} کشو · {to_persian_digits(str(total - folder_count))} فایل"
     else:
-        text = f"🗄️ **کشوهای کمد**\n{to_persian_digits(str(len(folders)))} کشو · {to_persian_digits(str(root_file_count))} فایل بیرون از کشو"
+        text = f"🗄️ **کشوهای کمد**\n{to_persian_digits(str(folder_count))} کشو · {to_persian_digits(str(root_file_count))} فایل بیرون از کشو"
     if selected_types:
         text += "\n☑️ نوع‌ها: " + "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
     if parent and parent.description:
@@ -1218,23 +1270,21 @@ async def render_root_files(message: Message, telegram_id: int, page: int = 0) -
         query = select(File).where(File.user_id == user.id, File.folder_id.is_(None), File.is_hidden.is_(False))
         if selected_types:
             query = query.where(File.file_type.in_(selected_types))
-        files = (await db.execute(query)).scalars().all()
-    files = [item for _, item in sort_library_items([("file", file) for file in files], telegram_id)]
-    page = min(max(page, 0), max(0, (len(files) - 1) // PAGE_SIZE))
-    shown = files[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+        entries, total, page, _ = await _library_page(db, telegram_id, page, query)
+    shown = [item for _, item in entries]
     buttons = [[file_list_button(file, telegram_id)] for file in shown]
-    if len(files) > PAGE_SIZE:
-        buttons.append(pagination_row("rootfiles", page, len(files)))
+    if total > PAGE_SIZE:
+        buttons.append(pagination_row("rootfiles", page, total))
     buttons.extend(list_action_rows(telegram_id, f"rootfiles:{page}"))
     if telegram_id not in batch_return_targets:
         buttons.extend([
             [InlineKeyboardButton("☑️ فیلتر نوع", callback_data="library_filter:rootfiles")],
             [InlineKeyboardButton("↩️ کشوهای کمد", callback_data="folders:0:0"), InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")],
         ])
-    text = f"📦 **فایل‌های بیرون از کشو**\n{to_persian_digits(str(len(files)))} مورد"
+    text = f"📦 **فایل‌های بیرون از کشو**\n{to_persian_digits(str(total))} مورد"
     if selected_types:
         text += "\n☑️ نوع‌ها: " + "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
-    if not files:
+    if not total:
         text += "\n\nفایلی با این فیلتر پیدا نشد."
     await safe_edit(message, text, reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -1251,20 +1301,18 @@ async def render_recent_files(message: Message, telegram_id: int, page: int = 0)
         query = select(File).where(File.user_id == user.id, File.is_hidden.is_(False))
         if selected_types:
             query = query.where(File.file_type.in_(selected_types))
-        files = (await db.execute(query)).scalars().all()
-    files = [item for _, item in sort_library_items([("file", file) for file in files], telegram_id)]
-    page = min(max(page, 0), max(0, (len(files) - 1) // PAGE_SIZE))
-    shown = files[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+        entries, total, page, _ = await _library_page(db, telegram_id, page, query)
+    shown = [item for _, item in entries]
     buttons = [[file_list_button(file, telegram_id)] for file in shown]
-    if len(files) > PAGE_SIZE:
-        buttons.append(pagination_row("files", page, len(files)))
+    if total > PAGE_SIZE:
+        buttons.append(pagination_row("files", page, total))
     buttons.extend(list_action_rows(telegram_id, f"files:{page}"))
     if telegram_id not in batch_return_targets:
         buttons.extend([[InlineKeyboardButton("🔍 جست‌وجو", callback_data="search_choose"), InlineKeyboardButton("☑️ فیلتر نوع", callback_data="library_filter:files")], [InlineKeyboardButton("🗄️ کشوهای من", callback_data="folders:0:0"), InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")]])
     text = "📦 **همه‌ی فایل‌های کمد**"
     if selected_types:
         text += "\n☑️ نوع‌ها: " + "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
-    if not files:
+    if not total:
         text += "\n\nهنوز چیزی ذخیره نکردی؛ یه فایل، عکس یا متن برام بفرست."
     await message.edit(text, reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -1306,24 +1354,21 @@ async def render_search_results(message: Message, telegram_id: int, page: int = 
         file_conditions = [File.user_id == user.id, File.is_hidden.is_(False), or_(File.file_name.ilike(pattern, escape="\\"), File.description.ilike(pattern, escape="\\"))] if user else []
         if file_types:
             file_conditions.append(File.file_type.in_(file_types))
-        files = (await db.execute(select(File).where(*file_conditions).order_by(File.created_at.desc()))).scalars().all() if user and include_files else []
-        folders = (await db.execute(select(Folder).where(
-            Folder.user_id == user.id,
-            Folder.is_hidden.is_(False),
+        file_stmt = select(File).where(*file_conditions) if user and include_files else None
+        folder_stmt = select(Folder).where(
+            Folder.user_id == user.id, Folder.is_hidden.is_(False),
             or_(Folder.name.ilike(pattern, escape="\\"), Folder.description.ilike(pattern, escape="\\")),
-        ).order_by(Folder.name))).scalars().all() if user and include_folders else []
-    items = sort_library_items([("folder", folder) for folder in folders] + [("file", file) for file in files], telegram_id)
-    page = min(max(page, 0), max(0, (len(items) - 1) // PAGE_SIZE))
+        ) if user and include_folders else None
+        shown, total, page, _ = await _library_page(db, telegram_id, page, file_stmt, folder_stmt)
     detail_back_targets[telegram_id] = f"search:{page}"
-    shown = items[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
     buttons = []
     for kind, item in shown:
         if kind == "folder":
             buttons.append([InlineKeyboardButton(f"🗃️ {item.name[:40]}", callback_data=f"folder:{item.id}:0")])
         else:
             buttons.append([file_list_button(item, telegram_id)])
-    if len(items) > PAGE_SIZE:
-        buttons.append(pagination_row("search", page, len(items)))
+    if total > PAGE_SIZE:
+        buttons.append(pagination_row("search", page, total))
     buttons.extend(list_action_rows(telegram_id, f"search:{page}"))
     if telegram_id not in batch_return_targets:
         buttons.extend([
@@ -1331,8 +1376,8 @@ async def render_search_results(message: Message, telegram_id: int, page: int = 
             [InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")],
         ])
     selected_label = "همهٔ موارد" if not selected_types else "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
-    text = f"🔍 **نتایج «{escape_markdown(query)}»**\nنوع‌ها: {selected_label} · {to_persian_digits(str(len(items)))} مورد"
-    if not items:
+    text = f"🔍 **نتایج «{escape_markdown(query)}»**\nنوع‌ها: {selected_label} · {to_persian_digits(str(total))} مورد"
+    if not total:
         text += "\n\nکمد رو گشتم ولی چیزی پیدا نکردم! عبارتت یا دسته‌بندی رو تغییر بده 🌱"
     await message.edit(text, reply_markup=InlineKeyboardMarkup(buttons))
 
@@ -7065,10 +7110,12 @@ async def handle_callback(client, callback: CallbackQuery):
             folder_name = folder.name
             
             from fastapi import HTTPException
-            from .routers.folders import delete_folder_contents
+            from .routers.folders import delete_folder_contents, cleanup_folder_messages
             try:
-                await delete_folder_contents(db, folder, mode == "delete")
+                cleanup = []
+                await delete_folder_contents(db, folder, mode == "delete", cleanup=cleanup)
                 await db.commit()
+                await cleanup_folder_messages(cleanup)
             except HTTPException:
                 await db.rollback()
                 await callback.answer("محتوا از فضای ذخیره‌سازی پاک نشد؛ دوباره تلاش کن.", show_alert=True)

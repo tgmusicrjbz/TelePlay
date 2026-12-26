@@ -1,7 +1,6 @@
 import { Children, createElement, Fragment, isValidElement, memo, useEffect, useMemo, useState } from 'react';
 import { Copy, FileText } from 'lucide-react';
-import katex from 'katex';
-import 'katex/dist/katex.min.css';
+import {lazy, Suspense} from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
@@ -96,9 +95,9 @@ async function openInternalFile(id:number) {
     }
 }
 
-function MathFormula({source,displayMode=false}:{source:string;displayMode?:boolean}) {
-    const html = useMemo(() => katex.renderToString(source, { displayMode, throwOnError: false, strict: 'warn', trust: false }), [displayMode, source]);
-    return <span dir="ltr" className={displayMode?'my-5 block max-w-full overflow-x-auto rounded-xl bg-white/[.025] p-4 text-center':'inline-block max-w-full overflow-x-auto align-middle'} dangerouslySetInnerHTML={{__html:html}}/>;
+const Formula = lazy(() => import('./MathFormula'));
+function MathFormula(props:{source:string;displayMode?:boolean}) {
+    return <Suspense fallback={<span dir="ltr">{props.source}</span>}><Formula {...props}/></Suspense>;
 }
 
 const languageAliases:Record<string,string>={

@@ -2,8 +2,8 @@
  * MediaPlayer - full screen video/audio player
  */
 import { useRef, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
-import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, Save, History, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
-import { TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
+import { Heart, X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, Gauge, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, Save, History, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
+import { PlaylistSummary, TelegramFile, useUpdateFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -58,7 +58,8 @@ function mapSpeed(value: number, from: 'position' | 'speed', to: 'position' | 's
     return start[to] + (value - start[from]) / (end[from] - start[from]) * (end[to] - start[to]);
 }
 
-const playbackSpeedLabel = (speed: number) => `${speed.toFixed(2).replace(/0$/, '')}x`;
+const speedNumber = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
+const playbackSpeedLabel = (speed: number) => `${speedNumber.format(speed)}×`;
 
 export default function MediaPlayer() {
     const { previewFile, playQueue, queueIndex, setPreviewFile, isPlayerMinimized, playerRestoredFromStorage, setPlayerMinimized, clearQueue, contentPreviewFile, isContentPreviewMinimized, setContentPreviewMinimized, setContentPreviewFile } = useAppStore(useShallow(state=>({previewFile:state.previewFile,playQueue:state.playQueue,queueIndex:state.queueIndex,setPreviewFile:state.setPreviewFile,isPlayerMinimized:state.isPlayerMinimized,playerRestoredFromStorage:state.playerRestoredFromStorage,setPlayerMinimized:state.setPlayerMinimized,clearQueue:state.clearQueue,contentPreviewFile:state.contentPreviewFile,isContentPreviewMinimized:state.isContentPreviewMinimized,setContentPreviewMinimized:state.setContentPreviewMinimized,setContentPreviewFile:state.setContentPreviewFile})));
@@ -114,7 +115,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const videoRef = useRef<HTMLVideoElement>(null);
     const playlistEntry = file as TelegramFile & { _playlistId?: number; _playlistItemId?: number };
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
-    const playbackSourceKey = `${file.id}:${file.stream_url}`;
+    const playbackSourceKey = file.offlineBlob ? `local:${playbackEntryKey}` : `${file.id}:${file.stream_url}`;
     const playbackCheckpointKey = `komod-playback-position:${localStorage.getItem('komod-current-account') || 'guest'}:${file.id}`;
     const endedEntryRef = useRef<string | null>(null);
     const sourceResumePosition = useRef(0);
@@ -266,6 +267,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     useEffect(()=>{audioVariantFailed.current=false;audioSwitch.current=null;setAudioOnly(false);setVideoHidden(false);setAudioVariantUrl(file.audio_stream_url||null);setCompatibleVideoUrl(file.compatible_video_stream_url||null);setCompatibilityMessage(null);setCompatibilityProgress(0);compatibilityAttempted.current=false;},[file.id,file.audio_stream_url,file.compatible_video_stream_url]);
     useEffect(()=>{
         let disposed=false; let settled=false; let objectUrl:string|null=null;
+        if(file.offlineBlob){
+            const url=URL.createObjectURL(file.offlineBlob);
+            setPlaybackSource({key:playbackSourceKey,offlineUrl:url,ready:true});
+            return ()=>URL.revokeObjectURL(url);
+        }
         if(file.stream_url.startsWith('blob:')){setPlaybackSource({key:playbackSourceKey,offlineUrl:null,ready:true});return}
         setPlaybackSource({key:playbackSourceKey,offlineUrl:null,ready:false});
         const complete=(record?:Awaited<ReturnType<typeof getOfflineMedia>>)=>{
@@ -277,10 +283,23 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const timeout=window.setTimeout(()=>complete(),navigator.onLine?80:700);
         void getOfflineMedia(file.id).then(record=>complete(record)).catch(()=>complete());
         return()=>{disposed=true;window.clearTimeout(timeout);if(objectUrl)URL.revokeObjectURL(objectUrl)};
-    },[file.id,file.stream_url,playbackSourceKey]);
+    },[file.id,file.stream_url,file.offlineBlob,playbackSourceKey]);
 
     // Fetch fresh file details to get latest progress
-    const { data: extendedFile } = useFile(file.id);
+    const { data: extendedFile } = useFile(file.id, !file.offlineBlob && !file.stream_url.startsWith('blob:') && navigator.onLine);
+    const updateFavorite = useUpdateFile();
+    const favorite = Boolean(extendedFile?.is_favorite ?? file.is_favorite);
+    const readOnlyWorkspace = localStorage.getItem('komod-active-workspace') && localStorage.getItem('komod-active-workspace-permission') === 'read';
+    const favoriteButton = !inline && !readOnlyWorkspace && file.id > 0 && (
+        <button type="button" className={`icon-btn audio-favorite ${favorite ? 'active' : ''}`}
+            aria-label="نشان کردن" title={favorite ? 'برداشتن نشان' : 'نشان کردن'} aria-pressed={favorite}
+            disabled={updateFavorite.isPending}
+            onClick={() => updateFavorite.mutate({ id: file.id, is_favorite: !favorite }, {
+                onError: () => addToast('تغییر نشان انجام نشد. دوباره تلاش کن.', 'error'),
+            })}>
+            <Heart fill={favorite ? 'currentColor' : 'none'} />
+        </button>
+    );
     const { mutate: updateProgress } = useUpdateProgress();
 
     const isVideo = file.file_type === 'video';
@@ -536,7 +555,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         setSpeed(snap?.speed ?? Math.round(mapSpeed(position, 'position', 'speed') * 20) / 20);
                     }} />
                 <div className="komod-speed-marks" aria-hidden="true">
-                    {[.25, 1, 2, 4].map(speed => <span key={speed} style={{left: `${mapSpeed(speed, 'speed', 'position')}%`}}>{speed}×</span>)}
+                    {[.25, 1, 2, 4].map(speed => <span key={speed} style={{left: `${mapSpeed(speed, 'speed', 'position')}%`}}>{playbackSpeedLabel(speed)}</span>)}
                 </div>
             </div>
             <button type="button" className="icon-btn" disabled={playbackSpeed >= 4} aria-label="افزایش سرعت"
@@ -544,7 +563,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         </div>
         <div className="komod-speed-presets">
             {[.5, 1, 1.5, 2, 3, 4].map(speed => (
-                <button type="button" key={speed} aria-pressed={speed === playbackSpeed} onClick={() => selectSpeed(speed)}>{speed}×</button>
+                <button type="button" key={speed} aria-pressed={speed === playbackSpeed} onClick={() => selectSpeed(speed)}>{playbackSpeedLabel(speed)}</button>
             ))}
         </div>
     </div>;
@@ -1098,6 +1117,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
     const cleanFileName = withoutFileExtension(normalizedFileName);
+    const playlistName = playlistEntry._playlistId && queueSource === 'playlist'
+        ? queryClient.getQueryData<PlaylistSummary>(['playlists', playlistEntry._playlistId])?.name
+        : undefined;
     const queuePosition = hasQueue && queueIndex >= 0 ? queueIndex + 1 : 1;
     const queueLength = hasQueue ? playQueue.length : 1;
     const token = localStorage.getItem('access_token');
@@ -1454,7 +1476,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onClickCapture={compactMiniPlayer ? event=>{if(suppressBadgeClick.current){event.preventDefault();event.stopPropagation();suppressBadgeClick.current=false}} : undefined}
             onDoubleClick={!isMinimized && !controlsLocked ? handlePlayerDoubleClick : undefined}
         >
-            {!isMinimized && !isVideo && authorizedThumbnailUrl && <div data-player-backdrop aria-hidden="true" style={{backgroundImage: `url(${JSON.stringify(authorizedThumbnailUrl)})`}}/>}
+            {!isMinimized && !isVideo && authorizedThumbnailUrl && !thumbnailFailed && <div data-player-backdrop aria-hidden="true" style={{backgroundImage: `url(${JSON.stringify(authorizedThumbnailUrl)})`}}/>}
             {/* Media Element - Always present */}
             <div className={`komod-media-plane w-full h-full ${isMinimized ? 'hidden' : 'flex items-center justify-center'}`}>
                 {error ? (
@@ -1511,7 +1533,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
                     <div dir="rtl" className="relative flex h-full w-[8.75rem] shrink-0 items-center justify-center gap-1.5 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
-                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
+                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
                         </button>
                         <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
                             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -1539,9 +1561,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <div dir="rtl" className="mini-bar-content relative z-10 mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-2.5 sm:gap-4 sm:px-4">
                     <button onClick={restoreFromMinimized} className="mini-bar-media flex min-w-0 flex-1 items-center gap-2 text-right sm:max-w-sm" title="بازکردن پخش‌کننده">
                         <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-dark-800">
-                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? '🎬' : '🎵'}</span>}
+                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
                         </span>
-                        <span className="min-w-0"><strong dir="auto" className="block truncate text-start text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="font-player block text-start text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
+                        <span className="min-w-0"><strong dir="auto" className="block truncate text-right text-xs text-white sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="font-player block text-right text-[10px] text-dark-400 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
                     </button>
                     <div dir="ltr" className="mini-bar-transport flex shrink-0 items-center gap-0.5 sm:gap-1">
                         <button onClick={playPrevious} className="btn-icon flex h-8 w-8" title="قبلی" aria-label="قبلی"><SkipBack className="h-4 w-4" /></button>
@@ -1617,7 +1639,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         </div>
                     </div> : <div className="audio-layout">
                         <header className="audio-header komod-hide-when-locked">
-                            <div className="audio-header-right">{!inline && closeButton}</div>
+                            <div className="audio-header-right">{!inline && closeButton}<span className="audio-desktop-favorite">{favoriteButton}</span></div>
                             <div className="audio-header-center">{counter}</div>
                             <div className="audio-header-left"><span className="audio-counter-by-minimize">{counter}</span>{!inline && minimizeButton}</div>
                         </header>
@@ -1627,13 +1649,18 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                     <div data-player-cover-art className="komod-cover-art">
                                         {authorizedThumbnailUrl && !thumbnailFailed
                                             ? <img src={authorizedThumbnailUrl} alt="" onError={() => setThumbnailFailed(true)} />
-                                            : <Music2 aria-hidden="true" />}
+                                            : <span className="audio-vinyl" aria-hidden="true"/>}
                                     </div>
                                 </div>
                             </div>
                             <div className="audio-controls-col">
                                 <div data-player-track-info>
-                                    <div className="audio-meta">{eq}<h2 className="audio-title" dir="auto" title={cleanFileName}>{cleanFileName}</h2></div>
+                                    <div className="audio-meta">{eq}<h2 className="audio-title" dir="auto" title={cleanFileName}>{cleanFileName}</h2>
+                                        {playlistName && <span className="audio-source" dir="auto">{playlistName}</span>}
+                                    </div>
+                                </div>
+                                <div className="audio-mobile-util-row komod-hide-when-locked" data-player-audio-actions>
+                                    {queueButton}<span className="audio-nonportrait-action">{playlistButton}</span><span className="komod-portrait-action">{sleepButton}</span>{speedButton(true)}{favoriteButton}{lockButton}{moreButton(true)}
                                 </div>
                                 <div className="audio-progress-box">{progress}</div>
                                 <div className="audio-dock-wrap">
@@ -1643,9 +1670,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                         <div className="audio-dock-left dock-left-relative komod-hide-when-locked">{playlistButton}{queueButton}{volumeButton}{volumeBar}</div>
                                     </div>
                                     {popover}
-                                </div>
-                                <div className="audio-mobile-util-row komod-hide-when-locked" data-player-audio-actions>
-                                    {queueButton}<span className="audio-nonportrait-action">{playlistButton}</span><span className="komod-portrait-action">{sleepButton}</span>{speedButton(true)}{lockButton}{moreButton(true)}
                                 </div>
                             </div>
                         </div>

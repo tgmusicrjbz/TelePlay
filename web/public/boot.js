@@ -2,23 +2,49 @@
 // later script fails, the next launch is still controlled by the worker.
 (() => {
   if (!('serviceWorker' in navigator) || location.protocol !== 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)) return;
-  navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
-    .then(() => navigator.storage?.persist?.())
+  window.komodWorker = navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
     .catch(() => undefined);
+})();
+// Start the signed-in shell while the entry module is still loading.
+// Login and public shares should never pay for a library they may not open.
+(() => {
+  if (/^\/(login|auth|s|play|p)(\/|$)/.test(location.pathname)) return;
+  try {
+    if (!localStorage.getItem('access_token')) return;
+    const asset = document.querySelector('meta[name="komod-library-module"]')?.content;
+    if (!asset?.startsWith('/assets/FileBrowser-')) return;
+    const link = document.createElement('link');
+    link.rel = 'modulepreload';
+    link.crossOrigin = 'anonymous';
+    link.href = asset;
+    document.head.appendChild(link);
+  } catch { /* React will still load the module if storage is unavailable. */ }
 })();
 // Loading Telegram synchronously can block the whole PWA while offline.
 // Load it independently and notify React if it becomes available later.
 (() => {
-  let fontsRequested = false;
+  const fonts = new Map([
+    ['yekan', 'Noto+Sans+Arabic:wght@300;400;500;600;700'],
+    ['iransans', 'IBM+Plex+Sans+Arabic:wght@300;400;500;600;700'],
+    ['zar', 'Markazi+Text:wght@400;500;600;700'],
+    ['bnazanin', 'Noto+Naskh+Arabic:wght@400;500;600;700'],
+    ['serif', 'Noto+Naskh+Arabic:wght@400;500;600;700'],
+    ['inter', 'Inter:wght@300;400;500;600;700'],
+    ['merriweather', 'Merriweather:wght@400;700'],
+  ]);
+  const requested = new Set();
   const loadFonts = () => {
-    if (fontsRequested || !navigator.onLine) return;
-    fontsRequested = true;
+    let family;
+    try { family = fonts.get(localStorage.getItem('komod-reader-font')); } catch { return; }
+    if (!family || requested.has(family) || !navigator.onLine) return;
+    requested.add(family);
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Markazi+Text:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Vazirmatn:wght@300;400;500;600;700&display=swap';
-    link.onerror = () => { fontsRequested = false; };
+    link.href = 'https://fonts.googleapis.com/css2?family=' + family + '&display=swap';
+    link.onerror = () => { requested.delete(family); link.remove(); };
     document.head.appendChild(link);
   };
+  window.addEventListener('komod-reader-font-changed', loadFonts);
   const scheduleFonts = () => {
     if ('requestIdleCallback' in window) window.requestIdleCallback(loadFonts, { timeout: 5000 });
     else setTimeout(loadFonts, 1800);

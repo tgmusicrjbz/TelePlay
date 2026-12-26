@@ -1,0 +1,316 @@
+"""Performance invariants for the library, previews and Telegram transport."""
+import asyncio
+from types import SimpleNamespace as NS
+from io import BytesIO
+from unittest.mock import AsyncMock
+
+from fastapi import Request
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app import streaming
+from app.database import Base
+from app.models import User, File, Folder, Playlist, PlaylistItem
+from app.routers import files, playlists, tv, streaming as routes
+from app.tts import PreviewStore
+
+
+def test_note_decoding():
+    for encoding in ("utf-8-sig", "utf-16"):
+        assert files.decode_searchable_text("متن سلام".encode(encoding)) == "متن سلام"
+    assert files.decode_searchable_text(b"\xff") is None
+    assert files.decode_searchable_text(b"a" * (1024 * 1024 + 1)) is None
+
+
+def test_large_stream_is_bounded_and_ordered(monkeypatch):
+    class Client:
+        is_connected = True
+        def __init__(self):
+            self.offsets = []
+
+        async def stream_media(self, message, limit, offset):
+            self.offsets.append(offset)
+            yield bytes([offset % 256])
+
+    async def run():
+        client = Client()
+        monkeypatch.setattr(streaming, "clients", [client])
+        for kind in ("video_note", "animation", "audio"):
+            msg = NS(id=3, chat=NS(id=1), **{kind: True})
+            client.offsets.clear()
+            gen = streaming.parallel_stream_generator(msg, 0, 50000, client, chunk_size=1)
+            assert await anext(gen) == b"\x00"
+            await asyncio.sleep(0.02)
+            assert len(client.offsets) <= 8
+            assert await anext(gen) == b"\x01"
+            await gen.aclose()
+    asyncio.run(run())
+
+
+def test_bounded_preview_store(tmp_path):
+    async def run():
+        store = PreviewStore(ttl=0.2, capacity=4)
+        for name in ("one", "two"):
+            path = tmp_path / name
+            path.write_bytes(b"data")
+            store.put(name, path)
+        assert await store.read("one") is None
+        assert await store.read("two") == b"data"
+        await asyncio.sleep(.3)
+        assert store.total == 0
+        assert await store.read("two") is None
+    asyncio.run(run())
+
+
+def test_paged_library_and_media(monkeypatch):
+    async def run():
+        from app import telegram
+        telegram.build_clients()
+        from app.bot import _library_page
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+            await c.execute(insert(User), dict(id=1, telegram_id=9876))
+            await c.execute(insert(Folder), [dict(id=i, user_id=1, name=str(i), parent_id=i-1 or None)
+                                             for i in (1, 2, 3)])
+            await c.execute(insert(File), [dict(
+                id=i, user_id=1, folder_id=3, file_type="audio", file_name=f"Name {i%8}",
+                channel_message_id=i, file_id=str(i), file_unique_id=str(i), thumbnail_file_id=str(i),
+                file_size=2000, duration=10, is_hidden=i == 3, is_pinned=i == 21,
+            ) for i in range(1, 42)])
+            await c.execute(insert(Playlist), dict(id=1, user_id=1, name="Demo", cover_media_ids=[7, 1]))
+            await c.execute(insert(PlaylistItem), [dict(playlist_id=1, file_id=i, position=k)
+                                                   for k, i in enumerate([2, 2, 3, 4, 5, 6, 7])])
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            user = await db.get(User, 1)
+            selected = await files.list_files(None, "audio,video", None, 1, 100, db, user,
+                                              all_levels=True, selected_ids="1,3,41")
+            assert {file.id for file in selected.files} == {1, 41}
+            root = await files.list_files(None, "audio,video", None, 1, 100, db, user, root_only=True)
+            assert root.total == 0
+            from app.routers.folders import get_all_folder_counts
+            assert (await get_all_folder_counts(db, 1, media_only=True))[1] == 40
+            for order in ("name:asc", "created:desc", "name:desc,duration:asc"):
+                async def fetch(page, limit):
+                    data = await files.list_files(None, "audio,video", None, page, limit, db, user, order, all_levels=True)
+                    return [item.id for item in data.files]
+                assert await fetch(1, 100) == await fetch(1, 20) + await fetch(2, 20)
+            buttons, total, _, folder_count = await _library_page(
+                db, 9876, 0, select(File).where(File.is_hidden.is_(False)), select(Folder))
+            assert total == 43 and folder_count == 3 and buttons
+            result = await tv.tv_folder_detail(3, db, user, page=2, per_page=10)
+            assert [item["id"] for item in result["parent_path"]] == [1, 2]
+            assert len(result["files"]) == 10 and result["has_more"]
+            summary = (await playlists.list_playlists(db, user))[0]
+            detail = await playlists.get_playlist(1, db, user)
+            assert summary.model_dump() == detail.model_dump(exclude={"items"})
+            assert summary.item_count == 6 and summary.cover_media_ids == [7, 2, 4, 5]
+
+            async def lookup(*args):
+                assert not db.in_transaction()
+                return NS(audio=NS(thumbs=[NS(file_id="small")]), video=None, document=None, photo=None)
+            download = AsyncMock(return_value=BytesIO(b"tiny"))
+            monkeypatch.setattr(routes, "get_message_from_channel", lookup)
+            monkeypatch.setattr(routes.telegram, "tg_client", NS(download_media=download))
+            monkeypatch.setattr(routes, "_playlist_cover_cache", routes.OrderedDict())
+            request = Request({"type":"http","query_string":b"", "headers":[]})
+            for _ in range(2):
+                response = await routes.get_thumbnail(1, request, db, user)
+                assert response.body == b"tiny"
+            download.assert_awaited_once_with("small", in_memory=True)
+        await engine.dispose()
+    asyncio.run(run())
+
+def test_seek_order_filters_and_missing_anchor():
+    from datetime import datetime
+    from sqlalchemy import event, delete
+    from app.models import Pack, PackItem
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        statements = []
+        @event.listens_for(engine.sync_engine, "before_cursor_execute")
+        def track(conn, cur, sql, params, context, many):
+            statements.append((sql, params))
+
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+            await c.execute(insert(User), [dict(id=i, telegram_id=9870+i) for i in [1, 2]])
+            await c.execute(insert(File), [dict(
+                id=i, user_id=2 if i==50 else 1, file_type="audio" if i%3 else "video",
+                file_name=("Track" if i%2 else "track")+str(i%5), is_pinned=i<10,
+                channel_message_id=i, file_id=str(i), file_unique_id=str(i),
+                file_size=i%7, duration=i if i%4 else None, created_at=datetime(2025, 2, 1+i%3),
+                is_hidden=i==13, is_embedded=i==14,
+            ) for i in range(1, 51)])
+            await c.execute(insert(Pack), dict(id=1, user_id=1, name="Exclusive", hide_member_files=True))
+            await c.execute(insert(PackItem), dict(pack_id=1, file_id=15, position=0))
+
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            user = await db.get(User, 1)
+            async def fetch(order, page=1, size=7, anchor=None, kind=None):
+                statements.clear()
+                data = await files.list_files(None, kind, None, page, size, db, user, order,
+                                              all_levels=True, after_id=anchor)
+                assert len(statements)==3
+                return [item.id for item in data.files], data.total
+
+            for order in (None, "name:asc", "name:desc", "type:asc,size:desc,name:asc",
+                          "duration:desc", "duration:asc", "duration:desc,name:asc",
+                          "size:desc,duration:asc", "created:desc", "updated:asc", "unknown"):
+                expected, total = await fetch(order, size=100)
+                assert total==46 and set(expected).isdisjoint({13,14,15,50})
+                ids = []
+                for page in range(1,8):
+                    batch, count = await fetch(order, page, anchor=ids[-1] if ids else None)
+                    assert total==count
+                    ids.extend(batch)
+                assert ids==expected
+            # Neither a different owner, a filtered record nor a deleted anchor
+            # may supply sort keys. A direct page jump is still supported.
+            for anchor in (13,14,15,50,999,2**70):
+                assert await fetch("name:asc",2,anchor=anchor)==await fetch("name:asc",2)
+            assert await fetch(None,2,anchor=12,kind="audio")==await fetch(None,2,kind="audio")
+            await db.execute(delete(File).where(File.id==12))
+            await db.commit()
+            assert await fetch(None,2,anchor=12)==await fetch(None,2)
+        await engine.dispose()
+    asyncio.run(run())
+
+
+def test_batched_backfill_and_job_snapshots(monkeypatch):
+    import json
+    from datetime import timedelta
+    from sqlalchemy import event
+    from app import database, main, processing_jobs as jobs
+    from app.models import ProcessingJob
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(database, "async_session", session)
+        monkeypatch.setattr(jobs, "async_session", session)
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+            await c.execute(insert(User), dict(id=1, telegram_id=123, tag_exclusions_json='["skip"]'))
+            await c.execute(insert(File), [dict(
+                id=i, user_id=1, file_type="audio", file_name=str(i), channel_message_id=i,
+                file_id=str(i), file_unique_id=str(i), file_size=42, description="#good #skip",
+                tags_json='["saved"]' if i == 1 else "[]",
+            ) for i in range(1, 262)])
+
+        statements = []
+        @event.listens_for(engine.sync_engine, "before_cursor_execute")
+        def track(conn, cursor, stmt, params, context, many):
+            statements.append(stmt)
+            if stmt.startswith("UPDATE files") and not any("concurrent" in s for s in statements):
+                cursor.execute("UPDATE files SET description='concurrent' WHERE id=2")
+                cursor.execute("""UPDATE files SET tags_json='["concurrent"]' WHERE id=3""")
+                statements.append("concurrent")
+
+        await main.backfill_caption_tags()
+        batches = [s for s in statements if s.startswith("SELECT files")]
+        assert len(batches) == 4 and all("LIMIT" in s and "file_name" not in s for s in batches)
+        statements.clear()
+        await main.backfill_caption_tags()
+        assert len(statements) == 1
+        async with session() as db:
+            tags = (await db.scalars(select(File.tags_json).order_by(File.id))).all()
+            assert tags[:3] == ['["saved"]', '[]', '["concurrent"]']
+            assert len(tags) == 261 and all(json.loads(t) == ["good"] for t in tags[3:])
+
+        await jobs.create_job(job_id="sample", user_id=1, kind="stt", title="test",
+                              payload={"input": "text"}, status={"state":"working", "message":"wait"})
+        statements.clear()
+        await jobs.update_job("sample", {"progress": 45})
+        assert len(statements) == 1 and statements[0].startswith("UPDATE processing_jobs")
+        statements.clear()
+        status = await jobs.job_status("sample", 1, "stt")
+        assert (status["progress"], status["state"], status["message"]) == (45, "working", "wait")
+        assert await jobs.list_job_statuses("stt", 1) == [status]
+        assert all("payload_json" not in s for s in statements)
+        for window in (None, timedelta(days=1)):
+            assert await jobs.load_jobs("stt", window) == [({"input": "text"}, {"progress": 45})]
+        await jobs.update_job("unknown", {"progress": 1})
+        async with session() as db:
+            assert await db.get(ProcessingJob, "unknown") is None
+        await engine.dispose()
+    asyncio.run(run())
+
+
+def test_bot_unicode_sort_pages(monkeypatch):
+    from app import bot
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        names = ["ß", "SS", "خ", "ب", "Z", "é", "É", "A", "s", "z", "a"]
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+            await c.execute(insert(User), dict(id=1, telegram_id=4321))
+            await c.execute(insert(Folder), [dict(id=i, user_id=1, name=n) for i,n in enumerate(names, 1)])
+        monkeypatch.setattr(bot, "PAGE_SIZE", 4)
+        async with async_sessionmaker(engine)() as db:
+            for direction in ("asc", "desc"):
+                monkeypatch.setitem(bot.sort_preferences, 4321, [("name", direction)])
+                ids = []
+                for i in range(3):
+                    page, total, pos, count = await bot._library_page(db, 4321, i, folders=select(Folder))
+                    assert total == count == len(names) and pos == i
+                    ids.extend(row.id for _, row in page)
+                assert ids == sorted(range(1, 12), key=lambda i: names[i-1].casefold(), reverse=direction=="desc")
+        await engine.dispose()
+    asyncio.run(run())
+
+
+def test_stream_range_validator_tracks_actual_media(monkeypatch):
+    async def run():
+        file = NS(id=8, user_id=2, file_type="audio", is_hidden=False, file_name="song.mp3",
+                  file_size=400, mime_type="audio/mpeg")
+        media = NS(file_unique_id="first", file_size=400)
+        monkeypatch.setattr(routes, "accessible_media_file", AsyncMock(return_value=file))
+        monkeypatch.setattr(routes, "storage_message", AsyncMock(return_value=NS(photo=None)))
+        monkeypatch.setattr(routes, "playable_message_media", lambda _: media)
+        monkeypatch.setattr(routes.telegram, "clients", [NS(is_connected=True)])
+        monkeypatch.setattr(routes, "release_read", AsyncMock())
+
+        async def get(offset):
+            request = Request({"type": "http", "headers": [(b"range", f"bytes={offset}-{offset+99}".encode())]})
+            response = await routes.stream_file(8, request, None, NS(id=2), 0, 0)
+            assert response.status_code == 206
+            return response.headers.get("etag")
+
+        first = await get(0)
+        assert first and first == await get(100)
+        media.file_unique_id = "replacement"
+        assert await get(100) != first
+        media.file_unique_id = None
+        assert await get(100) is None
+    asyncio.run(run())
+
+
+def test_preview_range_stream_survives_eviction(tmp_path, monkeypatch):
+    from app.routers import tts as router
+
+    async def run():
+        store = PreviewStore()
+        source = tmp_path / "audio.wav"
+        source.write_bytes(bytes(range(256)) * 1024)
+        store.put("sample", source)
+        path = store.path_for("sample")
+        monkeypatch.setattr(router, "tts_queue", NS(audio_outputs=store, status=lambda *_: {}))
+        response = await router.get_tts_job_audio("sample", NS(id=1))
+        messages = []
+
+        async def send(message):
+            messages.append(message)
+            if message["type"] == "http.response.start":
+                store.discard("sample")
+                assert store.path_for("sample") is None and path.exists()
+
+        scope = {"type": "http", "method": "GET", "headers": [(b"range", b"bytes=1-150000")]}
+        await response(scope, AsyncMock(), send)
+        assert messages[0]["status"] == 206
+        bodies = [m["body"] for m in messages[1:]]
+        assert max(map(len, bodies)) <= response.chunk_size
+        assert b"".join(bodies) == (bytes(range(256)) * 1024)[1:150001]
+        assert not path.exists() and not store.readers and not store.retired
+    asyncio.run(run())
