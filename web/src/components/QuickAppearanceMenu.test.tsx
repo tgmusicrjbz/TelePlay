@@ -1,11 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { useAppearance } from '../lib/appearance';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import QuickAppearanceMenu from './QuickAppearanceMenu';
 
 vi.mock('../lib/api',()=>({useFolderTree:()=>({data:[]})}));
 vi.mock('../lib/store',()=>({useAppStore:(selector:(state:Record<string,()=>void>)=>unknown)=>selector({setActiveSection:vi.fn(),setCurrentFolderId:vi.fn(),setBreadcrumbs:vi.fn()})}));
 
 describe('QuickAppearanceMenu',()=>{
+ beforeEach(()=>useAppearance.setState(({prefs})=>({prefs:{...prefs,design:'classic'}})));
  it('opens and closes with the same trigger',()=>{
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
   const trigger=screen.getByRole('button',{name:'دسترسی سریع'});

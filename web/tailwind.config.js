@@ -28,6 +28,12 @@ export default {
                     shade, `rgb(var(--accent-ink, var(--primary-${shade})) / <alpha-value>)`,
                 ])),
             },
+            borderRadius: {
+                lg: 'var(--ny-control, .5rem)',
+                xl: 'var(--ny-control, .75rem)',
+                '2xl': 'var(--ny-control, 1rem)',
+                '3xl': 'var(--ny-panel, 1.5rem)',
+            },
             fontFamily: {
                 sans: ['Vazirmatn', 'system-ui', 'sans-serif'],
             },

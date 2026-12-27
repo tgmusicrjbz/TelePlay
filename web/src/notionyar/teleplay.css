@@ -1,0 +1,208 @@
+/* The document root also owns the portals mounted under body and fullscreen. */
+:root.ny {
+  --surface-soft: var(--ny-input-bg);
+  --surface-raised: var(--ny-card-bg);
+  --surface-strong: var(--ny-card-bg);
+  --surface-border: var(--ny-card-border);
+  --surface-border-hover: color-mix(in srgb, var(--ny-accent) 55%, var(--ny-input-border));
+  --surface-shadow: 0 12px 36px #03060e21;
+  --ny-ink: rgb(var(--accent-ink));
+  accent-color: var(--ny-accent);
+}
+:root.ny body, .ny .app-main, .ny .app-shell, .ny .public-share {
+  color: var(--ny-text-color);
+  background: var(--ny-bg-color);
+}
+.ny .app-main::before, .ny .komod-side-item.is-active::after { content: none; }
+.ny .app-header, .ny .komod-side-rail, .ny .komod-bottom-dock {
+  background: var(--ny-card-bg);
+  border-color: var(--ny-card-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.ny .app-header { flex-shrink: 0; gap: var(--ny-gap); min-height: 60px; }
+.ny .komod-side-rail nav { gap: var(--ny-gap); border-color: var(--ny-card-border); }
+.ny .komod-side-brand-mark { border-radius: var(--ny-control); background: var(--ny-soft); }
+.ny .komod-bottom-dock { gap: 4px; border-radius: var(--ny-panel); padding: 6px; box-shadow: var(--surface-shadow); }
+.ny :is(.komod-side-item,.komod-dock-item,.settings-tabs button) {
+  border-radius: var(--ny-control);
+  border: 1px solid transparent;
+  color: var(--ny-hint-color);
+  min-height: var(--ny-target);
+  font-weight: 600;
+}
+.ny .komod-side-item { padding-block: 10px; }
+.ny .komod-dock-item[data-section="files"] .komod-dock-icon {
+  background: none;
+  outline: none;
+  color: inherit;
+  width: auto;
+  height: 1.65rem;
+  box-shadow: none;
+}
+.ny .komod-dock-item[data-section="files"] .komod-dock-label { display: block; }
+.ny .komod-dock-label { font-size: clamp(9px, 2.85vw, 12px); }
+.ny .komod-dock-item[data-section] svg { width: 21px; height: 21px; }
+.ny .settings-tabs {
+  background: var(--ny-card-bg);
+  border: 1px solid var(--ny-card-border);
+  border-radius: var(--ny-panel);
+  padding: 6px;
+  gap: var(--ny-gap);
+}
+.ny :is(.komod-side-item,.komod-dock-item,.settings-tabs button):hover,
+.ny .context-menu-item:not(.text-red-300):hover, .ny .btn-secondary:hover { background: var(--ny-soft); }
+.ny :is(.komod-side-item,.komod-dock-item,.settings-tabs button)[aria-current="page"],
+.ny .app-control-selected, .ny .login-mode-button[aria-pressed=true], .ny .ny-button[aria-pressed=true] {
+  background: var(--ny-soft);
+  color: var(--ny-ink);
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--ny-accent) 35%, var(--ny-card-border));
+}
+
+.ny :is(.library-card, .glass-card, .glass-panel, .state-panel, .settings-card, .settings-entry,
+        [data-playlist-card], .public-share > section, .app-section article:not([data-playlist-card]), .cabinet-command-bar, [role=tablist], [data-mobile-speech-action]) {
+  background: var(--ny-card-bg);
+  border: 1px solid var(--ny-card-border);
+  border-radius: var(--ny-panel);
+  box-shadow: none;
+}
+.ny .settings-card { min-width: 0; padding: clamp(14px, 3vw, 22px); }
+.ny .settings-card > div:first-child > span:first-child,
+.ny .settings-entry > span:first-child, .ny .state-panel > span:first-child {
+  display: grid;
+  place-items: center;
+  background: var(--ny-soft);
+  color: var(--ny-ink);
+  border: 0;
+  border-radius: var(--ny-control);
+  box-shadow: none;
+  min-width: 40px;
+  min-height: 40px;
+}
+.ny :is(.page-heading,.login-panel,.playlist-feature,.playlist-detail,.app-section > header:not(.settings-header)) {
+  border-radius: var(--ny-panel);
+  border: 1px solid var(--ny-card-border);
+  background: var(--ny-wash), var(--ny-card-bg);
+  box-shadow: none;
+}
+.ny .page-heading, .ny .app-section > header:not(.settings-header) {
+  padding: clamp(12px, 2vw, 20px);
+  flex-wrap: wrap;
+  gap: var(--ny-gap);
+}
+.ny :is(.page-heading,.app-section > header) h1 {
+  font-size: 1.35rem;
+  line-height: 1.55;
+  letter-spacing: normal;
+  font-weight: 800;
+}
+.ny .cabinet-heading .page-heading { flex: 1 1 auto; }
+.ny .cabinet-heading .page-heading > span { box-shadow: none; background: var(--ny-soft); }
+.ny .cabinet-command-bar > div:first-child { background: none; padding: 0; }
+.ny .cabinet-command-bar > div:first-child > button { min-height: var(--ny-target); min-width: var(--ny-target); }
+.ny .file-metadata { gap: 4px; flex-wrap: wrap; white-space: nowrap; }
+.ny .page-heading h1 { white-space: normal; overflow-wrap: anywhere; }
+.ny .login-panel .text-gradient { color: var(--ny-text-color); background: none; -webkit-text-fill-color: currentColor; }
+.ny .library-card[data-selected=true], .ny .library-card.selected {
+  background: var(--ny-soft);
+  border-color: var(--surface-border-hover);
+  box-shadow: inset 0 0 0 1px var(--surface-border-hover);
+}
+@media (hover: hover) {
+  .ny :is(.settings-entry,.library-card,[data-playlist-card]):hover {
+    border-color: var(--surface-border-hover);
+    box-shadow: 0 6px 18px #03060e10;
+  }
+}
+
+/* Preserve compact layouts, artwork masks and circular playback controls. */
+.ny :is(.btn-primary,.btn-secondary,.btn-icon,.btn-ghost,.context-menu-item,.playlist-filter-pills button,.login-mode-button) {
+  border-radius: var(--ny-control);
+}
+.ny :is(.btn-primary,.btn-secondary,.btn-ghost,.accessible-accent-button,.login-mode-button,
+        .context-menu-item,.select-popover [role=option],.playlist-filter-pills button,.app-header > div > button) {
+  min-height: var(--ny-target);
+}
+.ny :is(.btn-primary,.accessible-accent-button),
+.ny :is(.bg-primary-400,.bg-primary-500,.bg-primary-600,.bg-primary-700).text-white {
+  background: var(--ny-accent);
+  color: var(--ny-on-accent);
+  box-shadow: none;
+  border-color: transparent;
+}
+.ny :is(.btn-primary,.accessible-accent-button):enabled:hover { background: var(--ny-accent); filter: brightness(.95); }
+.ny .btn-secondary { color: var(--ny-text-color); background: var(--ny-input-bg); box-shadow: none; }
+.ny :is(.input,.input-search,.select-trigger,input[type=search],input[type=password],textarea.input) {
+  background: var(--ny-input-bg);
+  border: 1px solid var(--ny-input-border);
+  border-radius: var(--ny-control);
+  color: var(--ny-text-color);
+  box-shadow: none;
+  min-height: var(--ny-target);
+}
+.ny :is(.input,.input-search,input[type=search])::placeholder { color: var(--ny-hint-color); }
+.ny :is(.input,.input-search,.select-trigger):focus { border-color: var(--ny-link-color); }
+:root.ny :is(button, input, summary, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--ny-link-color);
+  outline-offset: 2px;
+}
+.ny .text-dark-600, .ny .text-dark-700 { color: var(--ny-hint-color); }
+.ny .text-red-300, .ny .text-red-400 { color: var(--ny-danger-color); }
+
+
+/* Sheets, popovers, global actions and the audio player's local menus. */
+.ny .modal-backdrop { background: #03060eb0; backdrop-filter: none; }
+.ny :is(.modal-surface,.modal-footer,.select-popover,.quick-appearance,.glass,.black-glass-menu,
+        .context-menu,.cabinet-context-menu,.playlist-menu,.app-toast,.komod-startup-status,
+        .komod-player .audio-layout .komod-popover),
+.ny [aria-modal=true] {
+  background: var(--ny-card-bg);
+  border-color: var(--ny-card-border);
+  box-shadow: var(--surface-shadow);
+  backdrop-filter: none;
+}
+.ny .black-glass-menu {
+  --app-white: inherit;
+  --status-tone: inherit;
+  --accent-ink: inherit;
+  --dark-50: inherit;
+  --dark-100: inherit;
+  --dark-200: inherit;
+  --dark-300: inherit;
+  --dark-400: inherit;
+  --dark-500: inherit;
+  --dark-600: inherit;
+  --dark-700: inherit;
+  --dark-800: inherit;
+  --dark-850: inherit;
+  --dark-900: inherit;
+  --dark-950: inherit;
+  color: var(--ny-text-color);
+}
+.ny :is(.select-popover,.context-menu,.black-glass-menu,.cabinet-context-menu,.playlist-menu,.app-toast,
+        .komod-player .komod-popover,.quick-appearance) {
+  border-radius: var(--ny-control);
+  border-color: var(--ny-input-border);
+}
+.ny .modal-footer { box-shadow: none; }
+.ny .modal-surface:not(.max-w-none) { border-radius: var(--ny-panel); }
+.ny .komod-player[data-media-kind=audio] { background: var(--ny-wash), var(--ny-bg-color); }
+.ny .komod-player[data-media-kind=video] .komod-popover { border-radius: var(--ny-control); }
+@media (max-width: 639px) {
+  .ny .modal-backdrop:has(.modal-surface:not(.max-w-none)) { padding: 0 8px max(8px, env(safe-area-inset-bottom)); }
+  .ny .login-panel { padding: 18px; }
+  .ny [data-main-scroll] { padding-inline: 12px; }
+  .ny .app-header { padding-inline: 12px; }
+  .ny .komod-bottom-dock { height: max(68px, 4rem); inset-inline: 8px; }
+  .ny .komod-dock-icon { max-height: 26px; }
+  .ny .app-section > header:not(.settings-header) > div:first-child { min-width: 7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ny *, .ny *::before, .ny *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

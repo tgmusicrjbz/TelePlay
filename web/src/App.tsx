@@ -1,6 +1,6 @@
 import PasswordInput from './components/PasswordInput';
-import { Routes, Route, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Routes, Route, Navigate, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, AuthResponse, getKomodDeviceId, isTwoFactorChallenge, resolveServerUrl, useCurrentUser, useLoginWithCode, usePasswordLogin, useRegisterAccount, useBotInfo, useGenerateLoginCode } from './lib/api';
 import PwaManager from './components/PwaManager';
@@ -10,6 +10,7 @@ import { restoreSavedSession, saveAuthenticatedAccount } from './lib/accounts';
 import { syncOfflineTextOutbox } from './lib/offline';
 import { syncOfflineMutations } from './lib/offlineMutations';
 import PlayerCloudSync from './components/PlayerCloudSync';
+import { appearanceTab, loadAccountAppearance, renderAppearance, useAppearance, watchAppearance } from './lib/appearance';
 import { useAppStore } from './lib/store';
 import { isEffectivelyOnline, useConnectivity } from './lib/connectivity';
 
@@ -433,7 +434,7 @@ function LoginPage() {
                 <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary-700/5 rounded-full blur-3xl"></div>
             </div>
 
-            <div className="glass-panel p-8 max-w-md w-full text-center animate-scale-in relative z-10">
+            <div className="login-panel glass-panel p-8 max-w-md w-full text-center animate-scale-in relative z-10">
                 {/* Logo */}
                 <img src="/komod.svg" alt="کمد" className="w-24 h-24 mx-auto mb-6 drop-shadow-2xl" />
 
@@ -629,9 +630,22 @@ function WorkspaceEntry() {
     return <Suspense fallback={<LazyFallback/>}><FileBrowser /></Suspense>;
 }
 
+function AppearanceSync() {
+    const location = useLocation();
+    const section = useAppStore(state => state.activeSection);
+    const { prefs, settingsView, systemDark } = useAppearance();
+    const standalone = /^\/(login|auth|s|p|play)(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).has('group_cabinet');
+    const tab = standalone ? null : appearanceTab(section, settingsView);
+    useLayoutEffect(loadAccountAppearance, [location]);
+    useLayoutEffect(watchAppearance, []);
+    useLayoutEffect(() => renderAppearance(prefs, tab, systemDark), [prefs, tab, systemDark]);
+    return null;
+}
+
 function App() {
     return (
         <>
+            <AppearanceSync />
             <PwaManager />
             <Routes>
                 <Route path="/login" element={<LoginPage />} />

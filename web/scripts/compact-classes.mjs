@@ -78,6 +78,16 @@ export function compactClasses(sourceFiles) {
             const file = ts.createSourceFile(chunk.fileName,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS)
             const literals = new Map()
             const edits = []
+            // Intern static JSX tag names and prop values along with class lists.
+            // These are string values only, never object keys or import specifiers.
+            function remember(node, value) {
+                const edit = {start: node.getStart(file)+1, end: node.end-1, value}
+                const quote = code[edit.start-1]
+                const quoted = quote+value+quote
+                if(!literals.has(quoted))literals.set(quoted,[])
+                literals.get(quoted).push(edit)
+                edits.push(edit)
+            }
             function literal(node) {
                 const start=node.getStart(file)+1
                 const end=node.end-(ts.isTemplateHead(node)||ts.isTemplateMiddle(node)?2:1)
@@ -88,15 +98,8 @@ export function compactClasses(sourceFiles) {
                     if(i+word.length===value.length && (ts.isTemplateHead(node)||ts.isTemplateMiddle(node))) return word
                     return aliases.get(word) || word
                 })
-                const edit={start,end,value:compact}
-                if(ts.isStringLiteralLike(node) && compact.length>=8 && !compact.includes('\\')){
-                    // Only whole standalone JS strings may become references.
-                    // Preserve the original quoting, including template escapes.
-                    const quoted=code[start-1]+compact+code[end]
-                    if(!literals.has(quoted))literals.set(quoted,[])
-                    literals.get(quoted).push(edit)
-                }
-                if(value!==compact || compact.length>=8)edits.push(edit)
+                if(ts.isStringLiteralLike(node) && compact.length>=3)remember(node,compact)
+                else if(value!==compact)edits.push({start,end,value:compact})
             }
             function expression(node){
                 if(ts.isStringLiteralLike(node)) literal(node)
@@ -114,18 +117,28 @@ export function compactClasses(sourceFiles) {
                 }
             }
             function visit(node){
-                if(ts.isPropertyAssignment(node) && node.name.text==='className') expression(node.initializer)
-                else ts.forEachChild(node,visit)
+                if(ts.isPropertyAssignment(node) && node.name.text==='className') return expression(node.initializer)
+                if(ts.isStringLiteral(node) && node.text.length>=3){
+                    const parent=node.parent
+                    const property = ts.isPropertyAssignment(parent) && parent.initializer===node
+                    // Include repeated string arguments (JSX tags, event names,
+                    // storage keys). Leave import() and require() intact.
+                    const argument = ts.isCallExpression(parent) && parent.arguments.includes(node)
+                        && parent.expression.kind!==ts.SyntaxKind.ImportKeyword
+                        && parent.expression.getText(file)!=='require'
+                    if(property || argument)remember(node,code.slice(node.getStart(file)+1,node.end-1))
+                }
+                ts.forEachChild(node,visit)
             }
             visit(file)
             if(!edits.length)return
-            // Reuse long, repeated static class lists within each chunk. The
+            // Reuse repeated static strings within each chunk. The
             // minifier shortens these local bindings without a runtime lookup.
             let prefix='__komodClass'
             while(code.includes(prefix))prefix+='_'
             const declarations=[]
             for(const [quoted,uses] of literals){
-                if((quoted.length-3)*(uses.length-1)<=10)continue
+                if(uses.length<2 || (Buffer.byteLength(quoted)-2)*(uses.length-1)<=8)continue
                 const name=prefix+declarations.length
                 declarations.push(name+'='+quoted)
                 for(const edit of uses){

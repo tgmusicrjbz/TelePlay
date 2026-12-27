@@ -79,7 +79,7 @@ export default function Sidebar() {
             <nav className="mt-5 flex w-full flex-1 flex-col gap-1.5 px-2.5" aria-label="بخش‌های اصلی">
                 {visibleItems.map(({ section, label, icon: Icon }) => {
                     const selected = isSelected(section);
-                    return <button type="button" key={section} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} className={`komod-side-item group ${selected ? 'is-active' : ''}`}>
+                    return <button type="button" key={section} data-section={section} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} className={`komod-side-item group ${selected ? 'is-active' : ''}`}>
                         <span className="komod-side-icon"><Icon className="h-5 w-5" strokeWidth={selected ? 2.35 : 1.9} /></span>
                         <span>{label}</span>
                     </button>;

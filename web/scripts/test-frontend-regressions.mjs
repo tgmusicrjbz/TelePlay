@@ -40,6 +40,15 @@ async function verifyCompactClasses() {
         {title: 'items-center', className: 'untouched'},
     ]);
     assert.equal(render(false)[1].className, 'unchanged');
+
+    const fixture = `export const props = {className: "items-center", title: "رنگ تب", label: "رنگ تب"};
+        export const call = fn => fn("رنگ تب", "رنگ تب");
+        export const lazy = () => import("رنگ تب");`;
+    const result = plugin.renderChunk(fixture, {fileName:'props.js'});
+    assert.ok(result.code.includes('import("رنگ تب")'));
+    const module = await import('data:text/javascript,' + encodeURIComponent(result.code));
+    assert.equal(module.props.title, 'رنگ تب');
+    assert.deepEqual(module.call((...values)=>values), ['رنگ تب','رنگ تب']);
 }
 
 await verifyCompactClasses();

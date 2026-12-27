@@ -1,6 +1,8 @@
+import { setAccent, useAppearance } from '../lib/appearance';
+import { AppearancePicker, AccentSettings, DesignSwitch } from './AppearanceSettings';
 import HeaderBreadcrumb from './HeaderBreadcrumb';
 import { avatarInitial, toPersianDigits } from '../lib/uiText';
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Check, CheckCircle2, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, X, XCircle } from 'lucide-react';
 import { AdminUser, Folder, PublicShareItem, StorageStats, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useUpdateProfilePhoto, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
@@ -53,7 +55,7 @@ const settingsSearchIndex: Array<{view:SettingsView;title:string;text:string;adm
     {view:'tags',title:'مدیریت تگ‌ها',text:'ساخت، دسته‌بندی، رنگ و تشخیص خودکار'},
     {view:'transfers',title:'مرکز انتقال‌ها',text:'دانلود، آپلود، لینک‌ها و ذخیره آفلاین'},
     {view:'links',title:'لینک‌ها و پایش',text:'توضیحات لینک و بررسی خودکار منابع'},
-    {view:'appearance',title:'ظاهر برنامه',text:'پوسته، رنگ و چیدمان نمایش'},
+    {view:'appearance',title:'ظاهر برنامه',text:'نوشن‌یار، کلاسیک، پوسته، رنگ تب‌ها و چیدمان نمایش'},
     {view:'markdown',title:'مطالعه و Markdown',text:'فونت، اندازه، تم متن و ابزار مطالعه'},
     {view:'shortcuts',title:'میان‌برهای صفحه‌کلید',text:'تعریف و تغییر میان‌برهای کمد و متن'},
     {view:'tts',title:'متن و صدا',text:'تبدیل متن به صدا و استخراج متن از صوت'},
@@ -196,7 +198,11 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         window.dispatchEvent(new Event('komod-incoming-folder-changed'));
     };
 
-    useEffect(() => applyTheme(theme), [theme]);
+    const notionYar = useAppearance(state => state.prefs.design === 'notionyar');
+    useLayoutEffect(() => {
+        useAppearance.setState({ settingsView: view });
+        return () => useAppearance.setState({ settingsView: 'home' });
+    }, [view]);
     useEffect(() => { if (user) syncCurrentAccount(user); }, [user]);
     useEffect(() => { if (credentials?.username) setCredentialUsername(credentials.username); }, [credentials?.username]);
     useEffect(() => { if (confirmation === 'others') void logoutOtherDevices(); }, [confirmation]);
@@ -426,7 +432,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <SettingsButton layout={homeLayout} icon={<Globe2/>} title="لینک‌ها و پایش" text="توضیحات لینک و بررسی خودکار منابع" onClick={() => setView('links')} />
             </> },
         { title: "ظاهر و مطالعه", text: "شخصی‌سازی شکل برنامه و متن‌ها", icon: <Palette/>, content: <>
-                <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="رنگ کمد و حالت روشن یا تاریک" onClick={() => setView('appearance')} />
+                <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="نوشن‌یار، ظاهر کلاسیک و رنگ تب‌ها" onClick={() => setView('appearance')} />
                 <SettingsButton layout={homeLayout} icon={<FileText/>} title="مطالعه و Markdown" text="فونت، اندازه، ابزار مطالعه و تم متن" onClick={() => setView('markdown')} />
                 {desktopShortcuts&&<SettingsButton layout={homeLayout} icon={<Keyboard/>} title="میان‌برهای صفحه‌کلید" text="تعریف و تغییر کلیدهای کمد و ویرایش متن" onClick={() => setView('shortcuts')} />}
             </> },
@@ -452,7 +458,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     return <SettingsSectionContext.Provider value={selectedSubsection}>
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
         <div className={`app-section mx-auto w-full max-w-5xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
-        <header className="mb-4 flex min-w-0 items-start gap-3">
+        <header className="settings-header mb-4 flex min-w-0 items-start gap-3">
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className={`min-w-0 flex-1 ${view === 'tts' ? 'lg:hidden' : ''}`}><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
             {view === 'home' && <div className="flex min-h-14 w-full items-center gap-1 rounded-2xl border border-white/[.08] bg-dark-900/70 p-1.5">
@@ -480,7 +486,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <div className="grid gap-1 sm:grid-cols-2">{settingsSearchResults.length?settingsSearchResults.map(item=><button type="button" key={item.view} onClick={()=>{setSearchOpen(false);setSettingsQuery('');setActiveSubsection(null);setView(item.view)}} className="flex min-h-14 items-center gap-3 rounded-xl px-3 text-right transition hover:bg-white/[.055] focus-visible:bg-white/[.055]"><Search className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{item.title}</strong><small className="block truncate text-dark-400">{item.text}</small></span><ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/></button>):<p className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}</div>
             </section>}
             {!settingsQuery.trim() && <>
-            <section className="overflow-hidden rounded-2xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85">
+            <section className="page-heading overflow-hidden rounded-2xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85">
                 <div className="grid min-w-0 grid-cols-2 divide-x divide-white/[.07]">
                     <ProfileSummaryCard user={user} title={displayName}/>
                     <StorageSummary storage={storage}/>
@@ -499,7 +505,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
             </section>}
 
             <div className="grid min-w-0 items-start gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-                <nav aria-label="دسته‌های تنظیمات" className="sticky top-0 z-10 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-dark-900 p-1.5 md:top-3 md:flex-col">
+                <nav aria-label="دسته‌های تنظیمات" className="settings-tabs sticky top-0 z-10 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-dark-900 p-1.5 md:top-3 md:flex-col">
                     {groups.map(({title,icon},index)=><button type="button" key={title}
                         aria-current={index===category?'page':undefined}
                         ref={category===index?revealSettingsTab:undefined}
@@ -603,6 +609,16 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         {view === 'shortcuts' && desktopShortcuts && <SettingsLazy><KeyboardShortcutsPanel/></SettingsLazy>}
 
         {view === 'appearance' && <div className="space-y-4">
+            <Card id="appearance-surface-design" icon={<Palette/>} title="رابط کاربری">
+                <DesignSwitch/>
+            </Card>
+            {notionYar ? <>
+                <Card id="appearance-surface" icon={<Sun/>} title="پوستهٔ نوشن‌یار"><AppearancePicker/></Card>
+                <Card id="appearance-color" icon={<Palette/>} title="رنگ کمد و تب‌ها">
+                    <AccentSettings/>
+                    <ThemeColorControl/>
+                </Card>
+            </> : <>
             <Card id="appearance-surface" icon={appearanceTab==='light'?<Sun/>:<Moon/>} title="پوسته برنامه" subtitle="زمینه و سطح کارت‌ها را انتخاب کن. رنگ اصلی جداگانه تنظیم می‌شود." action={
                 <div className="grid w-full grid-cols-2 gap-1 rounded-2xl border border-white/[.07] bg-dark-950/45 p-1 md:w-auto" role="group" aria-label="روشنی پوسته">
                     {(['dark','light'] as const).map(mode=><button key={mode} type="button" aria-pressed={appearanceTab===mode} onClick={()=>setAppearanceTab(mode)} className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold ${appearanceTab===mode?'bg-white/10 text-dark-100':'text-dark-300 hover:bg-white/[.04]'}`}>{mode==='dark'?<Moon className="h-4 w-4"/>:<Sun className="h-4 w-4"/>}{mode==='dark'?'تیره':'روشن'}</button>)}
@@ -611,6 +627,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">{(Object.entries(appearanceThemes) as [AppearanceMode, typeof appearanceThemes[AppearanceMode]][]).filter(([key])=>isLightAppearance(key)===(appearanceTab==='light')).map(([key,item]) => <button key={key} onClick={()=>chooseAppearanceMode(key)} className={`group flex min-h-20 items-center gap-3 rounded-2xl border p-3 text-right transition ${appearanceMode===key?'border-primary-300/45 bg-primary-500/10 shadow-lg shadow-primary-950/15':'border-white/[.07] bg-dark-800/45 hover:border-white/15'}`}><span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-xl border border-white/10 shadow-inner" style={{background:`linear-gradient(145deg, ${item.colors[0]}, ${item.colors[1]})`}}><span className="absolute bottom-2 right-2 h-3 w-8 rounded-full" style={{backgroundColor:item.colors[2]}}/><span className="absolute left-2 top-2 h-4 w-4 rounded-md bg-white/20"/></span><span className="min-w-0 flex-1"><strong className="block text-sm">{item.label}</strong><small className="mt-1 block text-[10px] leading-5 text-dark-500">{item.description}</small></span>{appearanceMode===key&&<Check className="h-4 w-4 shrink-0 text-primary-200"/>}</button>)}</div>
             </Card>
             <Card id="appearance-color" icon={<Palette/>} title="رنگ کمد" subtitle="یکی از رنگ‌های آماده را انتخاب کن یا رنگ خودت را با نام دلخواه بساز."><div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{(Object.entries(colorThemes) as [ColorTheme, typeof colorThemes[ColorTheme]][]).map(([key,item]) => <button key={key} onClick={() => chooseTheme(key)} className={`flex min-h-12 items-center justify-between gap-2 rounded-2xl border px-3 transition ${theme===key?'border-primary-300/50 bg-primary-500/15 text-white shadow-lg shadow-primary-950/20':'border-white/[.07] bg-dark-800/60 text-dark-200 hover:border-white/15'}`}><span className="flex items-center gap-2"><span className="h-6 w-6 rounded-xl ring-2 ring-white/10" style={{backgroundColor:item.dot}}/>{item.label}</span>{theme===key&&<Check className="h-4 w-4 text-primary-200"/>}</button>)}</div><ThemeColorControl/></Card>
+            </>}
         </div>}
         {view === 'appearance' && <Card id="appearance-quick" icon={<Zap/>} title="دسترسی سریع">
             <QuickAccessSettings/>
@@ -721,7 +738,7 @@ function SettingsLayoutPicker({value,onChange}:{value:SettingsHomeLayout;onChang
 }
 function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.ReactElement;title:string;text?:string;onClick:()=>void;layout?:SettingsHomeLayout}) {
     const compact=layout==='compact';
-    return <button onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
+    return <button onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`settings-entry group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
 }
 function ProfileAvatar({user,className='h-11 w-11'}:{user?:User;className?:string}) {
     const [photo,setPhoto]=useState<string|null>(null);
@@ -757,7 +774,7 @@ function StorageSummary({storage}:{storage?:StorageStats}) {
 function Card({id,group,className='',icon,title,subtitle,action,children}:{id?:string;group?:string;className?:string;icon:React.ReactElement;title:string;subtitle?:string;action?:React.ReactNode;children:React.ReactNode}) {
     const active=useContext(SettingsSectionContext);
     if(id&&active&&id!==active&&group!==active&&!id.startsWith(`${active}-`))return null;
-    return <section id={id} className={`rounded-2xl border border-white/[.07] bg-dark-900/70 p-5 ${className}`}>
+    return <section id={id} className={`settings-card rounded-2xl border border-white/[.07] bg-dark-900/70 p-5 ${className}`}>
         <div className="flex flex-wrap items-center gap-3">
             <span className="shrink-0 text-primary-300 [&>svg]:h-5 [&>svg]:w-5">{icon}</span>
             <div className="min-w-0 flex-1"><h2 className="font-bold">{title}</h2>{subtitle&&<p className="mt-1 text-xs text-dark-400">{subtitle}</p>}</div>
@@ -858,7 +875,7 @@ function SectionJumpNav({items,active,onChange,neutral=false}:{items:Array<{id:s
         const tab=nav.current?.querySelector<HTMLElement>('[aria-current]');
         if(tab) revealSettingsTab(tab);
     },[active]);
-    return <nav ref={nav} className="sticky top-0 z-10 mb-5 flex gap-1 overflow-x-auto border-b border-white/10 bg-dark-950" aria-label="بخش‌های همین صفحه">
+    return <nav ref={nav} className="settings-tabs sticky top-0 z-10 mb-5 flex gap-1 overflow-x-auto border-b border-white/10 bg-dark-950" aria-label="بخش‌های همین صفحه">
         {items.map(item=><button key={item.id} type="button" aria-current={active===item.id?'page':undefined}
             onClick={()=>onChange(item.id)}
             className={`min-h-12 shrink-0 border-b-2 px-4 text-sm font-semibold transition-colors ${active===item.id?(neutral?'border-dark-100 text-dark-100':'border-primary-400 text-primary-200'):'border-transparent text-dark-300 hover:bg-white/[.05]'}`}>
@@ -867,6 +884,7 @@ function SectionJumpNav({items,active,onChange,neutral=false}:{items:Array<{id:s
     </nav>;
 }
 function ThemeColorControl(){
+    const notionYar = useAppearance(state => state.prefs.design === 'notionyar');
     const [value,setValue]=useState(()=>localStorage.getItem('komod-custom-color')||'#A855F7');
     const [name,setName]=useState('');
     const [open,setOpen]=useState(false);
@@ -875,7 +893,7 @@ function ThemeColorControl(){
     const [saved,setSaved]=useState<SavedColor[]>(()=>{try{return (JSON.parse(localStorage.getItem('komod-saved-colors')||'[]') as Array<string|SavedColor>).map((item,index)=>typeof item==='string'?{color:item,name:`رنگ ${index+1}`}:item)}catch{return[]}});
     const [hsl,setHsl]=useState(()=>hexToHsl(localStorage.getItem('komod-custom-color')||'#A855F7'));
     const normalized=()=>{const color=value.trim().startsWith('#')?value.trim():`#${value.trim()}`;return /^#[0-9a-f]{6}$/i.test(color)?color.toUpperCase():null};
-    const applyColor=(color:string)=>{setValue(color);setHsl(hexToHsl(color));localStorage.setItem('komod-custom-color',color);localStorage.setItem('komod-color-theme','custom');applyCustomTheme(color)};
+    const applyColor=(color:string)=>{setValue(color);setHsl(hexToHsl(color));if(notionYar){setAccent('global',color);return}localStorage.setItem('komod-custom-color',color);localStorage.setItem('komod-color-theme','custom');applyCustomTheme(color)};
     const apply=()=>{const color=normalized();if(!color)return;applyColor(color)};
     const changeHsl=(part:0|1|2,next:number)=>{const updated:[number,number,number]=[...hsl] as [number,number,number];updated[part]=next;setHsl(updated);applyColor(hslToHex(...updated))};
     const save=()=>{const color=normalized();if(!color)return;apply();const next=[{color,name:name.trim()||`رنگ ${saved.length+1}`},...saved.filter(item=>item.color.toLowerCase()!==color.toLowerCase()&&item.color.toLowerCase()!==editingColor?.toLowerCase())].slice(0,12);setSaved(next);localStorage.setItem('komod-saved-colors',JSON.stringify(next));window.dispatchEvent(new Event(quickAccessChanged));setName('');setEditingColor(null)};

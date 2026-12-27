@@ -111,7 +111,7 @@ export default function GroupCabinetPage({ chatId }: { chatId: number }) {
     };
 
     return <main dir="rtl" className="min-h-screen bg-dark-950 px-3 pb-10 pt-4 text-white sm:px-6">
-        <header className="mx-auto flex max-w-4xl items-center gap-3 rounded-3xl border border-primary-400/15 bg-gradient-to-l from-primary-500/15 to-dark-900/90 p-3.5 shadow-xl sm:p-4">
+        <header className="page-heading mx-auto flex max-w-4xl items-center gap-3 rounded-3xl border border-primary-400/15 bg-gradient-to-l from-primary-500/15 to-dark-900/90 p-3.5 shadow-xl sm:p-4">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary-500/20 text-primary-200"><Users className="h-5 w-5" /></span>
             <div className="min-w-0 flex-1"><h1 className="truncate text-base font-black sm:text-lg">{data?.title || 'کمد گروه'}</h1><p className="mt-0.5 text-[11px] text-dark-400">{(data?.playlists.length || 0).toLocaleString('fa-IR')} پلی‌لیست · {files.length.toLocaleString('fa-IR')} فایل</p></div>
             {data?.can_edit && <button className="btn-icon" onClick={() => void openManagement()} aria-label="مدیریت کمد"><Settings className="h-5 w-5" /></button>}

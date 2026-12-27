@@ -342,7 +342,7 @@ const CardBody = memo(function CardBody({
                     {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     {!tight&&cardDisplay.fileDescription&&file.description && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={file.description}>{file.description}</p>}
                     {!tight&&cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
-                    {!tight&&<div className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
+                    {!tight&&<div className="file-metadata mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
                         {cardDisplay.fileType&&<span className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md border ${
                             selected
                             ? 'bg-primary-500/20 border-primary-500/20 text-primary-300'

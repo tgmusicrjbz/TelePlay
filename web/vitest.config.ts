@@ -5,6 +5,7 @@ export default defineConfig({
     plugins: [react()],
     test: {
         environment: 'jsdom',
+        css: { include: [/notionyar\/themes\.css/] },
         setupFiles: ['./src/test/setup.ts'],
         restoreMocks: true,
     },
