@@ -1683,6 +1683,7 @@ async def list_files(
     root_only: bool = False,
     selected_ids: Optional[str] = None,
     after_id: Optional[int] = None,
+    exact_tag: Optional[str] = None,
 ):
     """List user's files with optional filtering."""
     query = select(File).where(File.user_id == current_user.id, File.is_embedded.is_(False)).options(defer(File.search_text), selectinload(File.watch_progress))
@@ -1739,6 +1740,10 @@ async def list_files(
             query = query.where(File.file_type.in_(file_types))
     if favorite_only:
         query = query.where(File.is_favorite.is_(True))
+    if exact_tag:
+        # Match a complete JSON string so pagination counts only this tag.
+        value = json.dumps(exact_tag, ensure_ascii=False)
+        query = query.where(File.tags_json.ilike(f"%{escape_like(value)}%", escape="\\"))
     base_query = query
     if search:
         # Older notes predate the local content index. Populate them on the

@@ -1,0 +1,62 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { type TelegramFile } from '../lib/api';
+import { defaultCardDisplay, getCardDisplayPreferences, saveCardDisplayPreferences } from '../lib/cardDisplay';
+import CardDisplaySettings from './CardDisplaySettings';
+import FileCard from './FileCard';
+import { tagTree } from './TagSettingsPanel';
+import { visibleCaption } from './TagChips';
+
+afterEach(()=>{
+    saveCardDisplayPreferences(defaultCardDisplay);
+    localStorage.clear();
+});
+
+it('keeps the ancestor path during tag search and respects collapsed branches otherwise',()=>{
+    const tags=[
+        {name:'برنامه‌ها',color:'#234567'},
+        {name:'آموزش',parent:'برنامه‌ها',color:'#234567'},
+        {name:'زبان',parent:'آموزش',color:'#234567'},
+        {name:'خبر',parent:'برنامه‌ها',color:'#234567'},
+    ];
+    const collapsed=new Set(['برنامه‌ها']);
+    expect(tagTree(tags,'',collapsed,false)).toHaveLength(1);
+    expect(tagTree(tags,'#زبان',collapsed,false).map(row=>[row.tag.name,row.depth]))
+        .toEqual([['برنامه‌ها',0],['آموزش',1],['زبان',2]]);
+});
+
+it('hides exact caption tokens without hiding similar words or URL fragments',()=>{
+    const raw='https://example.org/#Ad #AD، #advert\nتگ‌ها: ad، خبر';
+    expect(visibleCaption(raw,new Set(['ad']))).toBe('https://example.org/#Ad ، #advert\nتگ‌ها: خبر');
+    expect(visibleCaption(raw,new Set())).toBe(raw);
+});
+
+it('keeps the desktop fields independent from card settings and saves drawer layout',()=>{
+    const client=new QueryClient({defaultOptions:{queries:{staleTime:Infinity}}});
+    client.setQueryData(['tag-settings'],{tags:[],show_file_tags:false,display_limit:2});
+    const view=render(<QueryClientProvider client={client}><CardDisplaySettings/></QueryClientProvider>);
+    fireEvent.click(view.getByText('فیلدهای نمای فهرست در دسکتاپ'));
+    fireEvent.click(view.getByLabelText('حجم فایل'));
+    fireEvent.click(view.getByLabelText('تگ‌ها'));
+    fireEvent.click(view.getByText('کنار هم'));
+    const prefs=getCardDisplayPreferences();
+    expect(prefs).toMatchObject({fileSize:true,splitDrawerContents:false,desktopList:{fileSize:false,fileTags:true}});
+    expect(JSON.parse(localStorage.getItem('komod-card-display')!)).toEqual(prefs);
+    fireEvent.click(view.getByText('هماهنگ با کارت‌ها'));
+    expect(getCardDisplayPreferences().desktopList).toBeUndefined();
+    view.unmount();
+});
+
+it.each(['grid','list'] as const)('shows a loading skeleton without raw zeroes in %s',mode=>{
+    const file={id:51,file_name:'sample',file_type:'audio',file_size:0,duration:0,last_pos:0,
+        thumbnail_url:'/thumb',stream_url:'/audio',tags:[]} as unknown as TelegramFile;
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <FileCard file={file} viewMode={mode} selected={false} onSelect={vi.fn()} onPlay={vi.fn()}/>
+    </QueryClientProvider>);
+    expect(view.container.querySelector('.playlist-cover-shimmer')).toBeTruthy();
+    expect(view.container.textContent).not.toContain('0');
+    fireEvent.load(view.getByAltText('sample'));
+    expect(view.container.querySelector('.playlist-cover-shimmer')).toBeNull();
+    view.unmount();
+});

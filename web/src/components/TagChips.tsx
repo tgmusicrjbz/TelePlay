@@ -64,11 +64,11 @@ export function saveTagColor(tag: string, color: string) {
     window.dispatchEvent(new Event('komod-tag-colors-changed'));
 }
 
-export default function TagChips({ tags, editable = false, compact = false }: { tags?: string[]; editable?: boolean; compact?: boolean }) {
+export default function TagChips({ tags, editable = false, compact = false, show }: { show?: boolean; tags?: string[]; editable?: boolean; compact?: boolean }) {
     const prefs=useTagSettings();
     tags=tags?.filter(name=>!hidden.has(name.toLocaleLowerCase('fa')));
     if (!tags?.length) return null;
-    if(compact&&!prefs.show_file_tags)return null;
+    if(compact&&!(show??prefs.show_file_tags))return null;
     const visible=compact?tags.slice(0,Math.max(1,prefs.display_limit||2)):tags;
     return <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">{visible.map(tag => {
         const color = tagColor(tag);

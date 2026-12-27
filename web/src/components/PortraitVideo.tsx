@@ -178,35 +178,25 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
     </>;
 }
 
-export function VideoCaption({ title, text }: { title: string; text?: string | null }) {
-    const paragraph = useRef<HTMLParagraphElement>(null);
-    const [expanded, setExpanded] = useState(false);
-    const [overflow, setOverflow] = useState(false);
-    useLayoutEffect(() => {
-        const element = paragraph.current;
-        if (!element || expanded) return;
-        const measure = () => setOverflow(element.scrollHeight > element.clientHeight + 1);
-        const observer = new ResizeObserver(measure);
-        observer.observe(element);
-        element.scrollTop = 0;
-        measure();
-        return () => observer.disconnect();
-    }, [expanded, text]);
+export function VideoCaption({ title, text, onOpen }: { title: string; text?: string | null; onOpen: () => void }) {
+    const [first, ...rest] = text?.split(/\r?\n/) ?? [];
+    return <div className="portrait-caption">
+        {text ? <button type="button" data-player-panel-trigger="caption" aria-haspopup="dialog"
+            aria-label="نمایش توضیحات ویدیو" onClick={onOpen}>
+            <span dir="auto">{first}{rest.length > 0 && '…'}</span>
+        </button> : <h2 dir="auto" title={title}>{title}</h2>}
+    </div>;
+}
 
-    return <div className="portrait-caption" data-expanded={expanded}>
-        <h2 dir="auto" title={title}>{title}</h2>
-        {text && !expanded && <>
-            <p ref={paragraph} dir="auto">{text}</p>
-            {overflow && <button type="button" aria-expanded={false} onClick={() => setExpanded(true)}>
-                بیشتر
-            </button>}
-        </>}
-        {expanded&&<div className="portrait-details">
-            <button type="button" className="portrait-dismiss" aria-label="بستن توضیحات" onClick={()=>setExpanded(false)}/>
-            <section className="portrait-sheet" role="dialog" aria-label="توضیحات ویدیو" onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setExpanded(false)}}}>
-                <header><h2 dir="auto">{title}</h2><button type="button" autoFocus aria-label="بستن" onClick={()=>setExpanded(false)}><X size={20}/></button></header>
-                <p dir="auto">{text}</p>
-            </section>
-        </div>}
+export function VideoCaptionSheet({ title, text, onClose }: { title: string; text: string; onClose: () => void }) {
+    return <div className="portrait-details" dir="rtl">
+        <button type="button" className="portrait-dismiss" aria-label="بستن توضیحات" onClick={onClose} />
+        <section className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label="توضیحات ویدیو">
+            <header>
+                <h2 dir="auto">{title}</h2>
+                <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>
+            </header>
+            <p dir="auto">{text}</p>
+        </section>
     </div>;
 }

@@ -587,11 +587,11 @@ export const useVerifyLoginCode = () => {
 
 // ============== Files Hooks ==============
 
-export const useFiles = (folderId?: number | null, fileType?: string, search?: string, page = 1, sort = '', favoriteOnly = false, includePlaylistCovers = false, includeHidden = false, hiddenOnly = false, allLevels = false, enabled = true) => {
+export const useFiles = (folderId?: number | null, fileType?: string, search?: string, page = 1, sort = '', favoriteOnly = false, includePlaylistCovers = false, includeHidden = false, hiddenOnly = false, allLevels = false, enabled = true, exactTag?:string) => {
     const cacheKey = libraryFileCacheKey(folderId,fileType,search,page,sort,favoriteOnly,includePlaylistCovers,includeHidden,hiddenOnly,allLevels);
-    const cacheable = page === 1 && !search;
+    const cacheable = page === 1 && !search && !exactTag;
     const client = useQueryClient();
-    const keyFor = (n:number) => ['files', folderId, fileType, search, n, sort, favoriteOnly, includePlaylistCovers, includeHidden, hiddenOnly, allLevels];
+    const keyFor = (n:number) => ['files', folderId, fileType, search, n, sort, favoriteOnly, includePlaylistCovers, includeHidden, hiddenOnly, allLevels, ...(exactTag?[exactTag]:[])];
     return useQuery({
         queryKey: keyFor(page),
         queryFn: async ({signal}) => {
@@ -614,6 +614,7 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
             if (includeHidden) params.include_hidden = true;
             if (hiddenOnly) params.hidden_only = true;
             if (allLevels) params.all_levels = true;
+            if (exactTag) params.exact_tag = exactTag;
             if(offlineRequested()) return (cacheable?readJsonCache<FileListResponse>(cacheKey):undefined) || {files:[],total:0,page,per_page:50,search_mode:'exact' as const,suggestions:[]};
             const { data } = await api.get<FileListResponse>('/files', { params, signal });
             if(cacheable)writeJsonCache(cacheKey,data);

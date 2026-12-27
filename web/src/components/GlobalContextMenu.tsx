@@ -290,11 +290,10 @@ export default function GlobalContextMenu() {
     return <>
         <div className={`fixed inset-0 z-[99998] ${isMobile ? 'bg-black/60 backdrop-blur-sm' : ''}`} onClick={event => { event.stopPropagation(); setActiveContextMenu(null); }}/>
         <div ref={menuRef} dir="rtl" role="dialog" aria-modal="true" tabIndex={-1} aria-label={file ? 'گزینه‌های فایل' : 'گزینه‌های کشو'}
-            className={`cabinet-context-menu fixed z-[99999] flex max-h-[76dvh] flex-col overflow-hidden text-right outline-none ${isMobile ? 'inset-x-0 bottom-0 animate-slide-up rounded-t-[2rem] pb-[env(safe-area-inset-bottom)]' : 'w-[min(340px,calc(100vw-1.25rem))] animate-scale-in rounded-2xl'} motion-reduce:animate-none`}
+            className={`cabinet-context-menu fixed z-[99999] flex max-h-[76dvh] flex-col overflow-hidden text-right outline-none ${isMobile ? 'action-sheet inset-x-0 bottom-0 animate-slide-up rounded-t-[2rem] pb-[env(safe-area-inset-bottom)]' : 'w-[min(340px,calc(100vw-1.25rem))] animate-scale-in rounded-2xl'} motion-reduce:animate-none`}
             style={isMobile ? undefined : { ...position, transformOrigin: 'top left' }}
             onClick={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}>
             <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3">
-                {isMobile && <span className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-dark-400/30"/>}
                 <div className="min-w-0 flex-1 pt-1"><p className="text-[10px] text-dark-500">{file?'گزینه‌های فایل':'گزینه‌های کشو'}</p><strong dir="auto" className="block truncate text-right text-sm">{file?.file_name||folder?.name}</strong></div>
                 <button className="btn-icon h-9 w-9" aria-label="بستن منو" onClick={()=>setActiveContextMenu(null)}><X className="h-4 w-4"/></button>
             </header>

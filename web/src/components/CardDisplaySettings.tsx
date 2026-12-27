@@ -17,10 +17,10 @@ export default function CardDisplaySettings({ children }: { children?: ReactNode
         saveCardDisplayPreferences(next);
     };
 
-    const list = prefs.desktopList ?? prefs;
+    const list = prefs.desktopList ?? {...prefs,fileTags:tags?.show_file_tags??false};
     const changeList = (key: keyof DisplayFields) => {
         const { desktopList, splitDrawerContents: _split, ...fields } = prefs;
-        const next = { ...prefs, desktopList:{ ...(desktopList ?? fields), [key]:!list[key] } };
+        const next = { ...prefs, desktopList:{ ...(desktopList ?? {...fields,fileTags:tags?.show_file_tags??false}), [key]:!list[key] } };
         setPrefs(next);
         saveCardDisplayPreferences(next);
     };

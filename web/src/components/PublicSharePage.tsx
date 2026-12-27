@@ -184,7 +184,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
             </div>
             {speedOpen && (
                 <div data-speed-menu role="menu" aria-label="سرعت پخش" dir="ltr" onPointerUp={event=>event.stopPropagation()}
-                    className="absolute inset-x-0 bottom-0 z-[80] grid grid-cols-3 gap-1 rounded-t-xl border border-white/10 bg-dark-950 p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] font-player sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-28 sm:w-56 sm:-translate-x-1/2 sm:rounded-xl">
+                    className="public-speed-sheet absolute inset-x-0 bottom-0 z-[80] grid grid-cols-3 gap-1 rounded-t-xl border border-white/10 bg-dark-950 p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] font-player sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-28 sm:w-56 sm:-translate-x-1/2 sm:rounded-xl">
                     <input type="range" min={0.5} max={2} step={0.05} value={speed} aria-label="تنظیم سرعت پخش"
                         onChange={event => setPlaybackSpeed(Number(event.target.value), false)}
                         className="col-span-3 mx-auto w-[calc(100%-1rem)] accent-primary-500" />
@@ -192,7 +192,8 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
                         <button key={value} type="button" role="menuitemradio" aria-checked={speed === value}
                             onClick={() => setPlaybackSpeed(value)}
                             className={`h-9 min-w-0 rounded-lg text-xs ${speed === value ? 'bg-primary-500/25 font-bold text-primary-200' : 'bg-white/5 text-white/80 hover:bg-white/10'}`}>
-                            {value}×
+                            <Gauge aria-hidden="true" className="h-5 w-5 sm:hidden" />
+                            <bdi dir="ltr">{value}×</bdi>
                         </button>
                     ))}
                 </div>

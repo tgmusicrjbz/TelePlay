@@ -507,8 +507,8 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
             </section>}
             {!settingsQuery.trim() && <>
             <div className="grid min-w-0 items-start gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-                <nav aria-label="دسته‌های تنظیمات" className="settings-tabs sticky top-0 z-10 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-dark-900 p-1.5 md:top-3 md:flex-col">
-                    {groups.map(({title,icon},index)=><button type="button" key={title}
+                <nav aria-label="دسته‌های تنظیمات" className="settings-categories settings-tabs sticky top-0 z-10 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-dark-900 p-1.5 md:top-3 md:flex-col">
+                    {groups.map(({title,icon},index)=><button type="button" key={title} aria-label={title} title={title}
                         aria-current={index===category?'page':undefined}
                         ref={category===index?revealSettingsTab:undefined}
                         onClick={event=>{
@@ -521,11 +521,14 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                             }
                         }}
                         className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px] ${index===category?'app-control-selected':'text-dark-300 hover:bg-white/[.05]'}`}>
-                        {icon}{title}
+                        {icon}<span className="hidden md:inline">{title}</span>
                     </button>)}
                 </nav>
                 <section className="min-w-0">
-                    <h2 className="mb-4 px-1 text-sm text-dark-300">{selectedGroup.text}</h2>
+                    <h2 className="mb-4 px-1 text-sm text-dark-300">
+                        <strong className="mb-1 block text-base text-dark-100 md:hidden">{selectedGroup.title}</strong>
+                        {selectedGroup.text}
+                    </h2>
                     <div className={category===0?'space-y-4':homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                         {selectedGroup.content}
                     </div>

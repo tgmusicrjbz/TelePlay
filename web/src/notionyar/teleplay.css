@@ -32,17 +32,18 @@
   font-weight: 600;
 }
 .ny .komod-side-item { padding-block: 10px; }
+.ny .komod-bottom-dock .komod-dock-item[data-section="files"] {
+  background: transparent;
+  border-color: transparent;
+}
 .ny .komod-dock-item[data-section="files"] .komod-dock-icon {
-  background: none;
-  outline: none;
-  color: inherit;
-  width: auto;
-  height: 1.65rem;
+  background: var(--ny-accent);
+  color: var(--ny-on-accent);
+  max-height: none;
   box-shadow: none;
 }
-.ny .komod-dock-item[data-section="files"] .komod-dock-label { display: block; }
 .ny .komod-dock-label { font-size: clamp(9px, 2.85vw, 12px); }
-.ny .komod-dock-item[data-section] svg { width: 21px; height: 21px; }
+.ny .komod-dock-item:not([data-section="files"]) svg { width: 21px; height: 21px; }
 .ny .settings-tabs {
   background: var(--ny-card-bg);
   border: 1px solid var(--ny-card-border);

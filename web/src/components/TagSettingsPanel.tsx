@@ -139,7 +139,11 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
             if(isCaptions){
                 const result=await removeCaptions.mutateAsync(deleting);
                 toast(`توضیحات ${count(result.updated)} فایل به‌روز شد.`,'success');
-            }else await removeTags.mutateAsync(deleting);
+            }else{
+                const result=await removeTags.mutateAsync(deleting);
+                if(!result.tags.some(tag=>tag.hidden)) setOnlyHidden(false);
+                setCategoryFilter('');
+            }
             setDeleting([]);setSelected(new Set());setError('');
         }catch(e){report(e)}
     };
@@ -176,7 +180,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
             {!isCaptions&&<button className="btn-secondary text-xs" aria-pressed={byCount} onClick={()=>setByCount(!byCount)}>{byCount?'پراستفاده‌ترین':'دسته و نام'}</button>}
         </div>
         {!isCaptions && (categories.length>0||tags.some(t=>t.hidden))&&<div className="mb-2 flex min-w-0 gap-1 overflow-x-auto pb-1">
-            {tags.some(t=>t.hidden)&&<button type="button" aria-pressed={onlyHidden} onClick={()=>{setOnlyHidden(!onlyHidden);setSelected(new Set());setCategoryFilter('')}}
+            {(onlyHidden||tags.some(t=>t.hidden))&&<button type="button" aria-pressed={onlyHidden} onClick={()=>{setOnlyHidden(!onlyHidden);setSelected(new Set());setCategoryFilter('')}}
                 className={`flex min-h-10 shrink-0 items-center gap-1 rounded-xl px-3 text-xs ${onlyHidden?'app-control-selected':'text-dark-300'}`}>
                 <EyeOff className="h-4 w-4"/>{onlyHidden?'بازگشت به تگ‌ها':'مخفی‌ها'}</button>}
             {['',...categories].map(value=><button key={value} aria-pressed={categoryFilter===value} onClick={()=>{setCategoryFilter(value);setSelected(new Set())}}
@@ -193,7 +197,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
             </div>
             {!isCaptions&&<div className="mt-1 flex gap-2"><input list="tag-categories" maxLength={40} className="input min-w-0 flex-1 text-xs" placeholder="نام دسته یا خالی برای حذف دسته" value={batchCategory} onChange={e=>setBatchCategory(e.target.value)}/>
                 <button disabled={pending} className="btn-secondary flex items-center gap-1 text-xs" onClick={async()=>{
-                    if(await save(tags.map(tag=>selected.has(tag.name)?{...tag,category:batchCategory.trim()}:tag))){setSelected(new Set());setBatchCategory('')}
+                    if(await save(tags.map(tag=>selected.has(tag.name)?{...tag,category:batchCategory.trim()}:tag))){setSelected(new Set());setBatchCategory('');setCategoryFilter('')}
                 }}><FolderInput className="h-4 w-4"/>انتقال</button></div>}
         </div>}
         <div className="divide-y divide-white/[.07]">
@@ -259,10 +263,11 @@ function TagFiles({tag,onClose}:{tag:TagDefinition;onClose:()=>void}){
     const [selected,setSelected]=useState(new Set<number>());
     const batch=useBatchUpdateFiles();
     const toast=useAppStore(state=>state.addToast);
-    const search=adding?query.trim():`#${tag.name}${query.trim()?','+query.trim():''}`;
-    const {data,isLoading,isFetching,isError,refetch}=useFiles(undefined,type||undefined,search,page,sort,false,false,false,false,true);
+    const {data,isLoading,isFetching,isError,refetch}=useFiles(
+        undefined,type||undefined,query.trim(),page,sort,false,false,false,false,true,true,adding?undefined:tag.name
+    );
     const matches=(values?:string[])=>!!values?.some(value=>keyOf(value)===keyOf(tag.name));
-    const files=(data?.files||[]).filter(file=>adding||matches(file.tags));
+    const files=data?.files||[];
     const ids=files.filter(file=>matches(file.tags)!==adding && (!adding||(file.tags?.length||0)<20)).map(file=>file.id);
     useEffect(()=>{setPage(1);setSelected(new Set())},[adding,type,query,sort]);
     useEffect(()=>{setSelected(new Set())},[page]);

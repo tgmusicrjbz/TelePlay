@@ -86,7 +86,17 @@ export default function Sidebar() {
             {dockItems.map(({ section, shortLabel, label, icon: Icon }) => {
                 const selected = isSelected(section);
                 return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} data-section={section} className={`komod-dock-item ${isSharedWorkspace && section==='speech'?'col-span-2':''} ${selected ? 'is-active' : ''}`}>
-                    <span className="komod-dock-icon"><Icon className="h-[1.35rem] w-[1.35rem]" strokeWidth={selected ? 2.45 : 1.9} />{tabColor(section) && <i aria-hidden style={{backgroundColor:tabColor(section)}}/>}</span>
+                    <span className="komod-dock-icon">
+                        {section === 'files' ? (
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+                                <rect x="3.5" y="2.5" width="17" height="18" rx="2.5"/>
+                                <path d="M12 2.5v18M9 10v3m6-3v3M6 20.5V22m12-1.5V22"/>
+                            </svg>
+                        ) : <>
+                            <Icon className="h-[1.35rem] w-[1.35rem]" strokeWidth={selected ? 2.45 : 1.9} />
+                            {tabColor(section) && <i aria-hidden style={{backgroundColor:tabColor(section)}}/>}
+                        </>}
+                    </span>
                     <span className="komod-dock-label">{shortLabel}</span>
                 </button>;
             })}

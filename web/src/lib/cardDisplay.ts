@@ -24,5 +24,5 @@ function subscribeWidth(listener:()=>void) {
 export function useCardDisplayPreferences(list=false){
     const prefs = useSyncExternalStore(subscribe,()=>snapshot,()=>snapshot);
     const wide = useSyncExternalStore(subscribeWidth,()=>desktop?.matches);
-    return list && wide && prefs.desktopList ? {...prefs,...prefs.desktopList} : prefs;
+    return list && wide && prefs.desktopList ? {...prefs,...prefs.desktopList} : {...prefs,desktopList:undefined};
 }
