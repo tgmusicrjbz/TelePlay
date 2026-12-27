@@ -39,6 +39,7 @@ describe('QuickAppearanceMenu',()=>{
  });
  it('pins a flat palette and switches to it from the classic design',()=>{
   localStorage.removeItem('komod-quick-palettes');
+  localStorage.setItem('komod-quick-modes',JSON.stringify(['black','ocean']));
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
   fireEvent.click(screen.getByRole('button',{name:'دسترسی سریع'}));
   fireEvent.click(screen.getByRole('button',{name:'انتخاب گزینه‌های منوی سریع'}));
@@ -48,7 +49,27 @@ describe('QuickAppearanceMenu',()=>{
   fireEvent.click(screen.getByRole('button',{name:'سیگنال'}));
   expect(useAppearance.getState().prefs).toMatchObject({design:'notionyar',palette:'signal'});
   expect(screen.queryByRole('button',{name:'مرکبات'})).toBeNull();
+  expect(screen.getByRole('button',{name:'مشکی'})).toHaveAttribute('aria-pressed','false');
+  fireEvent.click(screen.getByRole('button',{name:'اقیانوسی'}));
+  expect(useAppearance.getState().prefs.design).toBe('classic');
+  expect(localStorage.getItem('komod-appearance-mode')).toBe('ocean');
+  expect(screen.getByRole('button',{name:'اقیانوسی'})).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByRole('button',{name:'سیگنال'})).toHaveAttribute('aria-pressed','false');
   localStorage.removeItem('komod-quick-palettes');
+  localStorage.removeItem('komod-quick-modes');
+  localStorage.removeItem('komod-appearance-mode');
+ });
+ it('allows editing classic shortcuts while Signal is active',()=>{
+  useAppearance.setState(({prefs})=>({prefs:{...prefs,design:'notionyar',palette:'signal'}}));
+  localStorage.setItem('komod-quick-modes','[]');
+  render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'دسترسی سریع'}));
+  fireEvent.click(screen.getByRole('button',{name:'انتخاب گزینه‌های منوی سریع'}));
+  fireEvent.click(screen.getByRole('button',{name:'ذغالی'}));
+  fireEvent.click(screen.getByRole('button',{name:'پایان ویرایش'}));
+  expect(screen.getByRole('button',{name:'ذغالی'})).toBeVisible();
+  expect(useAppearance.getState().prefs.design).toBe('notionyar');
+  localStorage.removeItem('komod-quick-modes');
  });
  it('offers saved custom colors in the quick menu',()=>{
   localStorage.setItem('komod-saved-colors',JSON.stringify([{color:'#123ABC',name:'آبی شخصی'}]));

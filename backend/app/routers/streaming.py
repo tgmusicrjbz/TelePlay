@@ -31,7 +31,7 @@ from ..telegram import get_message_from_channel
 from ..streaming import playable_message_media, stream_file as stream_file_generator
 from ..services import select_best_thumbnail, telegram_text_with_links
 from ..storage_sync import purge_deleted_storage_messages
-from ..media_metadata import read_stream_cover
+from ..media_metadata import AudioMetadata, read_stream_metadata
 from ..config import get_settings
 
 # Logger for internal debugging (not exposed to users)
@@ -549,6 +549,56 @@ _PLAYLIST_COVER_MAX_ENTRIES = 128
 _PLAYLIST_COVER_MAX_BYTES = 256 * 1024
 _artwork_slots = asyncio.Semaphore(2)
 _playlist_cover_cache: OrderedDict[tuple, tuple[float, bytes, str, str]] = OrderedDict()
+_audio_metadata_cache: OrderedDict[tuple, tuple[float, AudioMetadata]] = OrderedDict()
+
+
+async def _audio_metadata(file, message) -> AudioMetadata:
+    """Share a tag read between the player image and the details request."""
+    key = (file.id, file.storage_channel_id, file.channel_message_id, file.file_unique_id)
+    lock = _lookup_locks.setdefault(("audio-info", *key), asyncio.Lock())
+    async with lock:
+        if not file.is_hidden and (cached := _audio_metadata_cache.get(key)):
+            if cached[0] > monotonic():
+                _audio_metadata_cache.move_to_end(key)
+                return cached[1]
+            del _audio_metadata_cache[key]
+
+        async def read_range(start, end):
+            return b"".join([chunk async for chunk in stream_file_generator(
+                telegram.tg_client, message, start, end
+            )])
+
+        size = file.file_size or getattr(playable_message_media(message), "file_size", 0)
+        if not size:
+            return AudioMetadata()
+        async with _artwork_slots:
+            result = await read_stream_metadata(size, read_range)
+        if not file.is_hidden and (result.cover or result.artist or result.lyrics):
+            _audio_metadata_cache[key] = (monotonic() + 300, result)
+            while (len(_audio_metadata_cache) > 64 or
+                   sum(len(item.cover or b"") for _, item in _audio_metadata_cache.values()) > 24 * 1024 * 1024):
+                _audio_metadata_cache.popitem(last=False)
+        return result
+
+
+@router.get("/{file_id:int}/audio-info")
+async def get_audio_info(
+    file_id: int, request: Request, response: Response,
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+):
+    file = await accessible_media_file(db, file_id, current_user)
+    if not file or file.file_type != "audio":
+        raise HTTPException(status_code=404, detail="Audio not found")
+    if file.is_hidden:
+        require_vault_access(request, current_user)
+    await release_read(db)
+    message = await storage_message(file)
+    if not message:
+        raise HTTPException(status_code=404, detail="Message not found")
+    metadata = await _audio_metadata(file, message)
+    performer = getattr(message.audio, "performer", None)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"artist": metadata.artist or (performer or "").strip() or None, "lyrics": metadata.lyrics}
 
 
 @router.get("/{file_id:int}/thumbnail")
@@ -621,21 +671,13 @@ async def get_thumbnail(
             # Extract thumbnail object
             thumbnail = None
             if artwork or (message.audio and not getattr(message.audio, "thumbs", None)):
-                async def read_range(start, end):
-                    return b"".join([chunk async for chunk in stream_file_generator(
-                        telegram.tg_client, message, start, end
-                    )])
-
                 try:
-                    size = file.file_size or getattr(playable_message_media(message), "file_size", 0)
-                    if size:
-                        async with _artwork_slots:
-                            cover = await read_stream_cover(size, read_range)
-                        if cover:
-                            mime = "image/png" if cover.startswith(b"\x89PNG") else (
-                                "image/webp" if cover.startswith(b"RIFF") else "image/jpeg"
-                            )
-                            return thumbnail_response(cover, mime, embedded=True)
+                    cover = (await _audio_metadata(file, message)).cover
+                    if cover:
+                        mime = "image/png" if cover.startswith(b"\x89PNG") else (
+                            "image/webp" if cover.startswith(b"RIFF") else "image/jpeg"
+                        )
+                        return thumbnail_response(cover, mime, embedded=True)
                 except Exception:
                     logger.debug("Could not read embedded cover for %s", file.id, exc_info=True)
             if message.video and message.video.thumbs:

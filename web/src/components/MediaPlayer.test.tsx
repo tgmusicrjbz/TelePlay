@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { TelegramFile } from '../lib/api';
+import { api, type TelegramFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import MediaPlayer from './MediaPlayer';
 
@@ -45,7 +45,29 @@ function renderPortraitPlayer(description: string | null = null, type='video', f
     return { ...view, resizePlayer };
 }
 
+it('keeps one audio element while switching between the bar, badge and full player', () => {
+    localStorage.setItem('komod-mini-player-default','bar');
+    const view = renderPortraitPlayer(null, 'audio');
+    const media = view.container.querySelector('audio')!;
+    act(() => useAppStore.getState().setPlayerMinimized(true));
+    expect(view.container.querySelector('audio')).toBe(media);
+    expect(view.getByRole('group',{name:'نوار پخش'})).toHaveTextContent('test-1');
+    fireEvent.click(view.getByRole('button',{name:'بعدی'}));
+    expect(view.getByRole('group',{name:'نوار پخش'})).toHaveTextContent('test-2');
+    fireEvent.click(view.getByRole('button',{name:'قبلی'}));
+    expect(view.getByRole('group',{name:'نوار پخش'})).toHaveTextContent('test-1');
+    const currentTrack = view.container.querySelector('audio');
+    fireEvent.click(view.getByRole('button',{name:'جمع‌کردن به نشان کوچک'}));
+    expect(view.queryByRole('group',{name:'نوار پخش'})).toBeNull();
+    fireEvent.click(view.getByRole('button',{name:'نمایش نوار پخش پایین'}));
+    fireEvent.click(view.getByTitle('بازکردن پخش‌کننده'));
+    expect(useAppStore.getState().isPlayerMinimized).toBe(false);
+    expect(view.container.querySelector('audio')).toBe(currentTrack);
+    view.unmount();
+});
+
 it('loads full artwork from the configured server for downloaded audio and keeps the sharper cover', () => {
+    vi.spyOn(api, 'get').mockResolvedValue({data:{artist:null, lyrics:null}});
     vi.stubGlobal('Capacitor', { isNativePlatform: () => true });
     localStorage.setItem('komod-server-origin', 'https://media.example.test');
     localStorage.setItem('access_token', 'access+token');
@@ -79,6 +101,56 @@ it('loads full artwork from the configured server for downloaded audio and keeps
     const next = view.container.querySelector<HTMLImageElement>('[data-player-cover-art] img')!;
     expect(next.src).toContain('/api/stream/2/thumbnail?artwork=1');
     expect(next.style.opacity).toBe('0');
+    view.unmount();
+});
+
+it('shows the artist below the name and separates lyrics from the caption for the active audio file', async () => {
+    localStorage.setItem('access_token','test');
+    const get = vi.spyOn(api, 'get').mockResolvedValueOnce({data:{artist:'هنرمند آزمایشی',lyrics:'سطر اول\nسطر دوم'}})
+        .mockResolvedValue({data:{artist:null,lyrics:null}});
+    const view = renderPortraitPlayer('کپشن مستقل', 'audio');
+    const artist = await view.findByText('هنرمند آزمایشی');
+    expect(get).toHaveBeenCalledWith('/stream/1/audio-info', expect.anything());
+    expect(artist.previousElementSibling?.textContent).toBe('test-1');
+    fireEvent.click(view.getByRole('button',{name:'نمایش متن آهنگ و کپشن'}));
+    const content = () => view.getByRole('dialog').querySelector('p')?.textContent;
+    expect(content()).toBe('سطر اول\nسطر دوم');
+    fireEvent.click(view.getByRole('button',{name:'کپشن'}));
+    expect(content()).toBe('کپشن مستقل');
+    fireEvent.click(view.getByRole('button',{name:'متن آهنگ'}));
+    expect(content()).toBe('سطر اول\nسطر دوم');
+    act(()=>useAppStore.getState().playNext());
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(view.queryByText('هنرمند آزمایشی')).toBeNull();
+    expect(view.container.querySelector('[data-player-panel-trigger="caption"]')).toBeNull();
+    view.unmount();
+});
+
+it('opens lyrics without a caption and omits the artist when absent', async () => {
+    localStorage.setItem('access_token','test');
+    vi.spyOn(api,'get').mockResolvedValue({data:{artist:null, lyrics:'متن آزمایشی'}});
+    const view = renderPortraitPlayer(null, 'audio');
+    fireEvent.click(await view.findByRole('button',{name:'نمایش متن آهنگ'}));
+    expect(view.getByRole('dialog')).toHaveTextContent('متن آزمایشی');
+    expect(view.queryByRole('button',{name:'کپشن'})).toBeNull();
+    expect(view.container.querySelector('.audio-artist')).toBeNull();
+    view.unmount();
+});
+
+it('uses the queue drawer for choosing a playlist and creating one', async () => {
+    vi.spyOn(api,'get').mockResolvedValue({data:[{id:34,name:'مسیر خانه',item_count:12,cover_urls:[]}]});
+    const view = renderPortraitPlayer(null, 'audio');
+    fireEvent.click(view.getAllByRole('button',{name:'افزودن به پلی‌لیست'})[0]);
+    const picker = view.getByRole('dialog',{name:'افزودن به پلی‌لیست'});
+    expect(picker).toHaveClass('komod-queue-panel','playback-queue');
+    expect((await view.findByText('مسیر خانه')).closest('.queue-item')).toHaveTextContent('۱۲ مورد');
+    fireEvent.click(view.getByText('ساخت پلی‌لیست تازه'));
+    expect(view.getByText('ساخت و افزودن')).toBeDisabled();
+    fireEvent.change(view.getByLabelText('نام پلی‌لیست تازه'),{target:{value:'صبح'}});
+    expect(view.getByText('ساخت و افزودن')).toBeEnabled();
+    fireEvent.click(view.getByLabelText('لغو ساخت پلی‌لیست'));
+    fireEvent.keyDown(window,{key:'Escape'});
+    expect(view.queryByRole('dialog')).toBeNull();
     view.unmount();
 });
 

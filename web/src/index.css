@@ -238,17 +238,23 @@ body {
 .komod-side-icon { transition: transform 180ms cubic-bezier(.2,.8,.2,1); }
 .komod-side-item.is-active .komod-side-icon { transform: scale(1.1); }
 
-/* Mobile bottom dock */
+/* The dock and the single-row player share the same safe area and edges. */
+:root {
+  --dock-edge: .65rem;
+  --dock-bottom: max(.55rem, env(safe-area-inset-bottom));
+  --dock-height: 4.45rem;
+  --dock-radius: 1.55rem;
+}
 .komod-bottom-dock {
   position: fixed;
   z-index: 110;
-  inset-inline: .65rem;
-  bottom: max(.55rem, env(safe-area-inset-bottom));
+  inset-inline: var(--dock-edge);
+  bottom: var(--dock-bottom);
   display: grid;
-  height: 4.45rem;
+  height: var(--dock-height);
   padding: .25rem;
   border: 1px solid rgb(var(--app-white) / .11);
-  border-radius: 1.55rem;
+  border-radius: var(--dock-radius);
   background: rgb(var(--dark-900) / .98);
   box-shadow: 0 8px 24px rgb(0 0 0 / .2);
 }
@@ -320,11 +326,6 @@ body {
   .app-main { margin-right: 4.25rem !important; }
   .komod-bottom-dock {
     display: none !important;
-  }
-  .mini-player[data-mini-player-mode="bar"] {
-    left: max(1rem, env(safe-area-inset-left)) !important;
-    right: calc(5.35rem + env(safe-area-inset-right)) !important;
-    bottom: max(.5rem, env(safe-area-inset-bottom)) !important;
   }
   .mini-player[data-mini-player-mode="badge"]:not([style*="top:"]) {
     bottom: max(.5rem, env(safe-area-inset-bottom)) !important;
@@ -782,31 +783,6 @@ a,
 .video-player,
 .mini-player {
   direction: ltr !important;
-}
-
-/* Balance the desktop transport between the media details and secondary actions. */
-@media (min-width: 1024px) {
-  .mini-player[data-mini-player-mode="bar"] .mini-bar-content {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: clamp(.75rem, 2vw, 2rem);
-    max-width: none;
-    padding-inline: clamp(1rem, 2vw, 1.75rem);
-  }
-
-  .mini-player[data-mini-player-mode="bar"] .mini-bar-media {
-    width: 100%;
-    max-width: 22rem;
-    justify-self: start;
-  }
-
-  .mini-player[data-mini-player-mode="bar"] .mini-bar-transport {
-    justify-self: center;
-  }
-
-  .mini-player[data-mini-player-mode="bar"] .mini-bar-actions {
-    justify-self: end;
-  }
 }
 
 @media (min-width: 1024px) and (min-height: 621px) {

@@ -3,6 +3,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import './playback-queue.css';
 import { ArrowUpDown, Film, GripVertical, Headphones, ListPlus, MinusCircle, Pause, Play, Plus, X } from 'lucide-react';
 import { api, type TelegramFile, useAddPlaylistItems, useCreatePlaylist } from '../lib/api';
 import { useAppStore } from '../lib/store';

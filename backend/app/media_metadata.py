@@ -1,7 +1,8 @@
-"""Helpers for extracting embedded artwork before Telegram thumbnail fallback."""
+"""Read artwork and text tags in one bounded pass over the audio file."""
 import asyncio
 from base64 import b64decode
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from io import BytesIO, RawIOBase
 from pathlib import Path
 
@@ -57,7 +58,14 @@ class _ArtworkStream(RawIOBase):
         return b"".join(parts)
 
 
-async def read_stream_cover(size: int, read_range: Callable[[int, int], Awaitable[bytes]]) -> bytes | None:
+@dataclass(frozen=True)
+class AudioMetadata:
+    cover: bytes | None = None
+    artist: str | None = None
+    lyrics: str | None = None
+
+
+async def read_stream_metadata(size: int, read_range: Callable[[int, int], Awaitable[bytes]]) -> AudioMetadata:
     # Mutagen seeks synchronously. Keep parsing off the event loop and let the
     # Telegram client handle each cache miss on its own loop.
     loop = asyncio.get_running_loop()
@@ -69,12 +77,39 @@ async def read_stream_cover(size: int, read_range: Callable[[int, int], Awaitabl
         finally:
             pending.cancel()
 
-    return await asyncio.to_thread(extract_embedded_cover, _ArtworkStream(size, fetch))
+    return await asyncio.to_thread(extract_audio_metadata, _ArtworkStream(size, fetch))
 
 
-def extract_embedded_cover(source: str | Path | BytesIO | _ArtworkStream) -> bytes | None:
+def _text_tags(tags):
+    if not tags:
+        return None, None
+    if isinstance(tags, ID3):
+        artists = getattr(tags.get("TPE1") or tags.get("TPE2"), "text", [])
+        lyrics = [frame.text for frame in tags.getall("USLT")]
+        if not lyrics:
+            lyrics = ["".join(word for word, _ in frame.text)
+                      for frame in tags.getall("SYLT") if frame.type == 1]
+    else:
+        artists = tags.get("©ART") or tags.get("artist") or tags.get("aART") or tags.get("albumartist")
+        lyrics = tags.get("©lyr") or tags.get("lyrics") or tags.get("unsyncedlyrics")
+
+    def clean(values):
+        for value in values if isinstance(values, (list, tuple)) else [values]:
+            if isinstance(value, str) and (text := value.replace("\x00", "").strip()):
+                yield text
+
+    artist = "، ".join(dict.fromkeys(clean(artists)))[:512]
+    text = next(clean(lyrics), "").replace("\r\n", "\n").replace("\r", "\n")[:50000]
+    return artist or None, text or None
+
+
+def extract_embedded_cover(source: str | Path | BytesIO) -> bytes | None:
+    return extract_audio_metadata(source).cover
+
+
+def extract_audio_metadata(source: str | Path | BytesIO | _ArtworkStream) -> AudioMetadata:
     if MutagenFile is None:
-        return None
+        return AudioMetadata()
     try:
         # Avoid format probes and ID3v1 lookups at EOF for common formats.
         header = b""
@@ -82,7 +117,8 @@ def extract_embedded_cover(source: str | Path | BytesIO | _ArtworkStream) -> byt
             header = source.read(12)
             source.seek(0)
         if header.startswith(b"ID3"):
-            pictures = ID3(source, load_v1=False).getall("APIC")
+            tags = ID3(source, load_v1=False)
+            pictures = tags.getall("APIC")
         else:
             if header.startswith(b"fLaC"):
                 audio = FLAC(source)
@@ -100,6 +136,7 @@ def extract_embedded_cover(source: str | Path | BytesIO | _ArtworkStream) -> byt
                         pictures.append(Picture(b64decode(encoded)))
                     except Exception:
                         continue
+        artist, lyrics = _text_tags(tags)
         candidates = []
         for picture in pictures:
             data = bytes(getattr(picture, "data", picture))
@@ -111,8 +148,6 @@ def extract_embedded_cover(source: str | Path | BytesIO | _ArtworkStream) -> byt
             except (OSError, ValueError, Image.DecompressionBombError):
                 continue
             candidates.append((getattr(picture, "type", None) == 3, resolution, len(data), data))
-        if candidates:
-            return max(candidates)[-1]
+        return AudioMetadata(max(candidates)[-1] if candidates else None, artist, lyrics)
     except Exception:
-        return None
-    return None
+        return AudioMetadata()

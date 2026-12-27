@@ -628,6 +628,23 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
     });
 };
 
+export interface AudioInfo {
+    artist: string | null;
+    lyrics: string | null;
+}
+
+export function useAudioInfo(file?: TelegramFile | null) {
+    const id = file?.file_type === 'audio' ? file.id : 0;
+    return useQuery({
+        queryKey: ['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id],
+        enabled: id > 0 && Boolean(localStorage.getItem('access_token')),
+        queryFn: async ({signal}) => (await api.get<AudioInfo>(`/stream/${id}/audio-info`, {signal, timeout: 30000})).data,
+        staleTime: file?.is_hidden ? 0 : 300000,
+        gcTime: file?.is_hidden ? 0 : 300000,
+        retry: false,
+    });
+}
+
 export const useFile = (fileId: number, enabled = true) => {
     return useQuery({
         queryKey: ['file', fileId],

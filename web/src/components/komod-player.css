@@ -195,7 +195,8 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
+  /* The 14px thumb extends past each endpoint and scales to 1.2 on hover. */
+  gap: 11px;
   position: relative;
   height: 22px;
   flex-shrink: 0;
@@ -401,6 +402,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+}
+.komod-player .audio-track-name { min-width: 0; max-width: 100%; }
+.komod-player .audio-artist {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 3px;
+  font-size: .875rem;
+  line-height: 1.4;
+  color: rgb(var(--dark-300));
 }
 
 .komod-player .audio-progress-box {
@@ -1346,7 +1358,7 @@
   .komod-player :is(.komod-media-plane, .komod-player-surface) { transition: none; }
 }
 
-.komod-player .komod-playlist-options { max-height: none; }
+
 @container komod-player (max-width: 479px) and (max-height: 480px) {
   .komod-player .video-rotate-corner { display: inline-flex; }
 }
@@ -1531,7 +1543,7 @@
   .komod-player .audio-layout .progress-wrap {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0;
+    gap: 2px 0;
     height: auto;
   }
   .komod-player .audio-layout .progress-track-area { grid-area: 1 / 1 / 2 / 3; height: 32px; }
@@ -1692,7 +1704,8 @@
   white-space: nowrap;
 }
 .portrait-caption h2 { line-height: 44px; }
-.komod-player[data-caption-open] .komod-player-surface { visibility: hidden; opacity: 0; }
+.komod-player[data-media-kind="video"][data-caption-open] .komod-player-surface { visibility: hidden; opacity: 0; }
+.komod-player[data-media-kind="audio"][data-caption-open] .komod-player-surface { opacity: .4; }
 .komod-player[data-portrait] .komod-player-surface { transition: opacity 180ms ease-out, visibility 180ms; }
 .komod-player[data-portrait][data-caption-open] .komod-media-plane video {
   transform: translate3d(0,-30cqh,0) scale(var(--caption-scale, .38));
@@ -1742,6 +1755,12 @@
 
 }
 .portrait-sheet { height: 60%; }
+.komod-player[data-media-kind="audio"] .portrait-sheet { height: 76%; display: flex; flex-direction: column; }
+.komod-player[data-media-kind="audio"] .portrait-dismiss { height: 100%; }
+.komod-player[data-media-kind="audio"] .portrait-sheet > header { flex-shrink: 0; }
+.komod-player[data-media-kind="audio"] .portrait-sheet h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.komod-player[data-media-kind="audio"] .portrait-sheet > p { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.portrait-sheet .audio-text-tabs { flex: none; margin-block: 4px 12px; }
 .komod-sheet, .portrait-sheet { scrollbar-width: thin; scrollbar-color: rgb(var(--dark-400) / .55) transparent; }
 .portrait-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .portrait-sheet header button { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; }
@@ -1855,75 +1874,3 @@
 .quick-speed { flex-wrap: wrap; }
 .komod-player .komod-player-surface:has(.komod-sheet):not(:has([data-sheet-exiting])) > :is(.audio-layout,.portrait-video) { opacity: .54; }
 .komod-player .komod-player-surface > :is(.audio-layout,.portrait-video) { transition: opacity 220ms ease-out; }
-
-.komod-player .playback-queue {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: rgb(var(--dark-900));
-  color: rgb(var(--dark-100));
-  --queue-accent: rgb(var(--accent-ink, var(--primary-200)));
-}
-.playback-queue header { padding: 12px 12px 6px; }
-.queue-heading, .queue-item, .queue-play { display: flex; align-items: center; }
-.queue-heading { min-height: 48px; gap: 6px; }
-.queue-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 5px; padding-inline-start: 10px; }
-.queue-actions small { margin-inline-end: auto; }
-.queue-actions button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding-inline: 9px; font-size: 13px; border-radius: 12px; }
-.playback-queue .queue-actions svg { width: 17px; height: 17px; color: var(--queue-accent); }
-.queue-heading h2 { font-size: 16px; font-weight: 750; }
-.playback-queue small { font-size: 12px; color: rgb(var(--dark-400)); }
-.queue-heading > button, .queue-tool, .queue-cover {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 44px;
-  flex-shrink: 0;
-  color: rgb(var(--dark-300));
-  border-radius: 12px;
-}
-.playback-queue svg { width: 19px; height: 19px; }
-.playback-queue nav {
-  display: flex;
-  flex: 1;
-  padding: 3px;
-  border-radius: 14px;
-  background: rgb(var(--app-white) / .05);
-}
-.playback-queue nav button {
-  flex: 1;
-  min-height: 44px;
-  font-size: 13px;
-  color: rgb(var(--dark-300));
-  border-radius: 10px;
-}
-.playback-queue nav button[aria-pressed=true] {
-  background: rgb(var(--primary-500) / .16);
-  color: var(--queue-accent);
-  font-weight: 700;
-}
-.queue-list { position: relative; padding: 0 10px 12px; overflow-y: auto; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain; }
-.queue-list p { padding: 28px 10px; color: rgb(var(--dark-300)); text-align: center; font-size: 13px; }
-.queue-item { border-radius: 14px; padding: 5px 0; min-height: 64px; }
-.queue-item + .queue-item { margin-top: 3px; }
-.queue-item[aria-current=true], .queue-actions button[aria-expanded=true] { background: rgb(var(--primary-500) / .13); color: var(--queue-accent); }
-.queue-item[aria-current=true] small { color: inherit; }
-.queue-now { display: grid; place-items: center; width: 40px; flex-shrink: 0; }
-.queue-now svg { fill: currentColor; }
-.queue-drag { padding-inline: 12px; gap: 10px; background: rgb(var(--dark-800)); box-shadow: 0 6px 22px #0004; }
-.queue-play { text-align: right; flex: 1; min-width: 0; gap: 10px; min-height: 52px; }
-.queue-play:first-child { padding-inline-start: 10px; }
-.queue-item strong { font-weight: 600; font-size: 14px; }
-.queue-cover { position: relative; overflow: hidden; background: rgb(var(--primary-500) / .12); color: var(--queue-accent); width: 44px; }
-.queue-tool[aria-label="جابه‌جایی در صف"] { cursor: grab; width: 40px; }
-@media (hover: hover) {
-  .playback-queue :is(.queue-heading button, .queue-tool, .queue-play, nav button):hover { color: var(--queue-accent); }
-  .playback-queue :is(.queue-item:not([aria-current=true]), .queue-heading > button, .queue-actions button):hover { background: rgb(var(--app-white) / .05); }
-}
-@container komod-player (max-width: 759px) and (aspect-ratio < 1 / 1) {
-  .playback-queue header { padding-top: 0; }
-}
-@container komod-player (max-height: 480px) {
-  .playback-queue header { padding-block: 6px; }
-  .playback-queue nav { margin-top: 5px; }
-}

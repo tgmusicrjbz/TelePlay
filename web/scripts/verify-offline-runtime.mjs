@@ -105,7 +105,25 @@ await runExtendableEvent('activate');
 const shellNames = (await cacheStorage.keys()).filter(name => name.startsWith('komod-shell-'));
 if (shellNames.length !== 1 || shellNames[0].includes('__KOMOD')) throw new Error('A versioned shell cache was not installed.');
 
+async function requestArtwork(token) {
+    let result;
+    listeners.get('fetch')({
+        request: { method: 'GET', destination: 'image', url: `${origin}/api/stream/1/thumbnail?artwork=1&v=2&workspace=4&token=${token}` },
+        respondWith(value) { result = value; },
+    });
+    return (await result)?.text();
+}
+context.fetch = async () => new Response('preview', { headers: {
+    'Cache-Control': 'private, no-store', 'Content-Length': '7', 'Date': new Date().toUTCString(),
+} });
+if (await requestArtwork('first') !== 'preview') throw new Error('Artwork fallback was not displayed.');
+context.fetch = async () => new Response('original', { headers: {
+    'Cache-Control': 'private, max-age=604800', 'Content-Length': '8', 'Date': new Date().toUTCString(),
+} });
+if (await requestArtwork('first') !== 'original') throw new Error('Fallback thumbnail was cached as original artwork.');
+context.fetch = mockFetch;
 networkOnline = false;
+if (await requestArtwork('rotated') !== 'original') throw new Error('Full artwork is unavailable offline.');
 let navigationResponse;
 listeners.get('fetch')?.({
     request: { method: 'GET', mode: 'navigate', destination: 'document', url: `${origin}/downloads` },

@@ -1,5 +1,6 @@
 /* The document root also owns the portals mounted under body and fullscreen. */
 :root.ny {
+  --dock-radius: var(--ny-panel);
   --surface-soft: var(--ny-input-bg);
   --surface-raised: var(--ny-card-bg);
   --surface-strong: var(--ny-card-bg);
@@ -23,7 +24,7 @@
 .ny .app-header { flex-shrink: 0; gap: var(--ny-gap); min-height: 60px; }
 .ny .komod-side-rail nav { gap: var(--ny-gap); border-color: var(--ny-card-border); }
 .ny .komod-side-brand-mark { border-radius: var(--ny-control); background: var(--ny-soft); }
-.ny .komod-bottom-dock { gap: 4px; border-radius: var(--ny-panel); padding: 6px; box-shadow: var(--surface-shadow); }
+.ny .komod-bottom-dock { gap: 4px; padding: 6px; box-shadow: var(--surface-shadow); }
 .ny :is(.komod-side-item,.komod-dock-item,.settings-tabs button) {
   border-radius: var(--ny-control);
   border: 1px solid transparent;
@@ -218,7 +219,7 @@
   .ny .login-panel { padding: 18px; }
   .ny [data-main-scroll] { padding-inline: 12px; }
   .ny .app-header { padding-inline: 12px; }
-  .ny .komod-bottom-dock { height: max(68px, 4rem); inset-inline: 8px; }
+  :root.ny { --dock-height: max(68px, 4rem); --dock-edge: 8px; }
   .ny .komod-dock-icon { max-height: 26px; }
   .ny .app-section > header:not(.settings-header) > div:first-child { min-width: 7rem; }
 }

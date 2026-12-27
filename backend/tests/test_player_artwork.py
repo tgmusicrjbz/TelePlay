@@ -3,11 +3,12 @@ from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from fastapi import Request
-from mutagen.id3 import ID3, APIC
+import pytest
+from fastapi import HTTPException, Request, Response
+from mutagen.id3 import ID3, APIC, TPE1, USLT
 from PIL import Image
 
-from app.media_metadata import read_stream_cover
+from app.media_metadata import AudioMetadata, read_stream_metadata
 from app.routers import streaming
 
 
@@ -20,6 +21,8 @@ def picture(size, **options):
 def test_player_prefers_embedded_front_cover_to_cached_thumbnail(monkeypatch):
     tags = ID3()
     front = picture(1200)
+    tags.add(TPE1(encoding=3, text=["هنرمند اول", "هنرمند دوم"]))
+    tags.add(USLT(encoding=3, lang="fas", text="خط اول\r\nخط دوم"))
     tags.add(APIC(mime="image/png", type=4, desc="back", data=picture(1400)))
     tags.add(APIC(mime="image/png", type=3, desc="preview", data=picture(160, compress_level=0)))
     tags.add(APIC(mime="image/png", type=3, desc="front", data=front))
@@ -48,13 +51,20 @@ def test_player_prefers_embedded_front_cover_to_cached_thumbnail(monkeypatch):
     async def scenario():
         assert (await get(b"")).body == b"small"
         assert ranges == []
-        response = await get(b"artwork=1")
+        request = Request({"type":"http", "headers":[]})
+        response, info = await asyncio.gather(get(b"artwork=1"),
+            streaming.get_audio_info(file.id, request, Response(), None, None))
+        assert info == {"artist": "هنرمند اول، هنرمند دوم", "lyrics": "خط اول\nخط دوم"}
         assert response.body == front
         assert response.media_type == "image/png"
         assert (await get(b"artwork=1")).body == front
         assert ranges == [(0, 1024 * 1024 - 1)]
         file.thumbnail_file_id = None
         assert (await get(b"artwork=1")).body == front
+        streaming.accessible_media_file.return_value = None
+        with pytest.raises(HTTPException) as denied:
+            await streaming.get_audio_info(file.id, request, Response(), None, None)
+        assert denied.value.status_code == 404
 
     asyncio.run(scenario())
 
@@ -68,7 +78,7 @@ def test_large_id3_cover_reads_only_tag_chunks():
     source = data.getvalue()
     assert len(source) > 3 * 1024 * 1024
     read = AsyncMock(side_effect=lambda start, end: source[start:end + 1])
-    assert asyncio.run(read_stream_cover(10**9, read)) == front
+    assert asyncio.run(read_stream_metadata(10**9, read)).cover == front
     assert read.await_count == 4
 
 
@@ -78,7 +88,9 @@ def test_m4a_can_seek_to_cover_after_audio_without_downloading_middle():
 
     front = picture(1024)
     cover = atom(b"covr", atom(b"data", b"\0\0\0\x0e" + bytes(4) + front))
-    meta = atom(b"meta", bytes(4) + atom(b"ilst", cover))
+    artist = atom(b"\xa9ART", atom(b"data", b"\0\0\0\1" + bytes(4) + b"Test artist"))
+    lyrics = atom(b"\xa9lyr", atom(b"data", b"\0\0\0\1" + bytes(4) + b"Line 1\nLine 2"))
+    meta = atom(b"meta", bytes(4) + atom(b"ilst", cover + artist + lyrics))
     tail = atom(b"moov", atom(b"udta", meta))
     offset = 64 * 1024 * 1024
     ftyp = atom(b"ftyp", b"M4A " + bytes(4))
@@ -89,13 +101,13 @@ def test_m4a_can_seek_to_cover_after_audio_without_downloading_middle():
         ranges.append((start, end))
         return tail if start == offset else head.ljust(end + 1 - start, b"\0")
 
-    assert asyncio.run(read_stream_cover(offset + len(tail), read)) == front
+    assert asyncio.run(read_stream_metadata(offset + len(tail), read)) == AudioMetadata(front, "Test artist", "Line 1\nLine 2")
     assert ranges == [(0, 1024 * 1024 - 1), (offset, offset + len(tail) - 1)]
 
 
 def test_oversized_tag_does_not_download_recording():
     read = AsyncMock(return_value=b"ID3\x04\x00\x00\x7f\x7f\x7f\x7f")
-    assert asyncio.run(read_stream_cover(10**9, read)) is None
+    assert asyncio.run(read_stream_metadata(10**9, read)) == AudioMetadata()
     assert read.await_count == 1
 
 
@@ -105,12 +117,12 @@ def test_failed_artwork_read_does_not_cache_telegram_preview(monkeypatch):
     message = SimpleNamespace(video=None, document=None, audio=SimpleNamespace(thumbs=[SimpleNamespace(file_id="thumb")]))
     download = AsyncMock(return_value=BytesIO(b"preview"))
     front = picture(1024)
-    read = AsyncMock(side_effect=[None, front])
+    read = AsyncMock(side_effect=[AudioMetadata(), AudioMetadata(cover=front)])
     monkeypatch.setattr(streaming, "_playlist_cover_cache", streaming.OrderedDict())
     monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
     monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=message))
     monkeypatch.setattr(streaming.telegram, "tg_client", SimpleNamespace(download_media=download))
-    monkeypatch.setattr(streaming, "read_stream_cover", read)
+    monkeypatch.setattr(streaming, "read_stream_metadata", read)
     request = Request({"type": "http", "headers": [], "query_string": b"artwork=1"})
 
     async def scenario():
@@ -121,3 +133,21 @@ def test_failed_artwork_read_does_not_cache_telegram_preview(monkeypatch):
         assert download.await_count == 1
 
     asyncio.run(scenario())
+
+
+def test_audio_info_without_tags_uses_telegram_performer_and_checks_vault(monkeypatch):
+    file = SimpleNamespace(id=33, file_type="audio", is_hidden=True, file_size=0,
+                           storage_channel_id=1, channel_message_id=3, file_unique_id="audio")
+    message = SimpleNamespace(audio=SimpleNamespace(performer="  هنرمند  "))
+    monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=message))
+    request = Request({"type":"http", "headers":[]})
+    def reject(*args):
+        raise HTTPException(status_code=403)
+    monkeypatch.setattr(streaming, "require_vault_access", reject)
+    with pytest.raises(HTTPException):
+        asyncio.run(streaming.get_audio_info(file.id, request, Response(), None, None))
+    streaming.storage_message.assert_not_awaited()
+    file.is_hidden = False
+    info = asyncio.run(streaming.get_audio_info(file.id, request, Response(), None, None))
+    assert info == {"artist":"هنرمند", "lyrics":None}

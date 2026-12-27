@@ -10,7 +10,7 @@ import CoverImage from './CoverImage';
  */
 import { useRef, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
 import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
-import { PlaylistSummary, TelegramFile, useUpdateProgress, useFile, api, useDeleteFile, useRemovePlaylistItem, resolveServerUrl } from '../lib/api';
+import { PlaylistSummary, TelegramFile, useUpdateProgress, useAudioInfo, useFile, api, useDeleteFile, useRemovePlaylistItem, resolveServerUrl } from '../lib/api';
 import { useAppearance } from '../lib/appearance';
 import { useAppStore } from '../lib/store';
 import PlaybackQueue from './PlaybackQueue';
@@ -655,6 +655,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
     const caption = useVisibleCaption(extendedFile?.id === file.id ? extendedFile.description : file.description)?.trim();
+    const { data: audioInfo } = useAudioInfo(file);
+    const artist = audioInfo?.artist?.trim();
+    const lyrics = audioInfo?.lyrics?.trim();
+    const hasText = Boolean(caption || lyrics);
+    const textLabel = isVideo ? 'توضیحات ویدیو' : lyrics ? (caption && caption !== lyrics ? 'متن آهنگ و کپشن' : 'متن آهنگ') : 'توضیحات آهنگ';
     useLayoutEffect(() => {
         const media = videoRef.current;
         if (!caption || !portrait || !media) return;
@@ -686,8 +691,20 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setPlaylistTarget(null);
         setShowQueue(false);
     }, []);
-    const openPanel = quickMenu ? 'quick' : showCaption && caption ? 'caption' : showSpeedMenu ? 'speed' : showMoreMenu ? 'more' : showSleepMenu ? 'sleep'
+    const openPanel = quickMenu ? 'quick' : showCaption && hasText ? 'caption' : showSpeedMenu ? 'speed' : showMoreMenu ? 'more' : showSleepMenu ? 'sleep'
         : playlistTarget ? 'playlist' : showQueue ? 'queue' : null;
+
+    useLayoutEffect(() => {
+        if (openPanel !== 'caption' && openPanel !== 'playlist') return;
+        const controls = containerRef.current?.querySelector<HTMLElement>('[data-player-surface]');
+        if (!controls) return;
+        controls.inert = true;
+        return () => {
+            controls.inert = false;
+            const triggers = controls.querySelectorAll<HTMLElement>(`[data-player-panel-trigger="${openPanel}"]`);
+            Array.from(triggers).find(button => button.getClientRects().length)?.focus({preventScroll:true});
+        };
+    }, [openPanel]);
 
     useEffect(() => {
         if (!openPanel || isMinimized) return;
@@ -1318,11 +1335,15 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         return url.href;
     }, [isVideo, file.id, file.user_id, file.is_hidden, token]);
     const authorizedThumbnailUrl = thumbnailFor(file.thumbnail_url);
-    const [loadedArt, setLoadedArt] = useState<{url:string; size:number}>();
-    const [loadedThumb, setLoadedThumb] = useState<{url:string; size:number}>();
-    const thumbSize = loadedThumb?.url === authorizedThumbnailUrl ? loadedThumb?.size || 0 : 0;
+    const [loadedArt, setLoadedArt] = useState<{ url: string; size: number }>();
+    const [loadedThumb, setLoadedThumb] = useState<{ url: string; size: number }>();
+    const thumbSize = loadedThumb && loadedThumb.url === authorizedThumbnailUrl ? loadedThumb.size : 0;
     const showArt = loadedArt && loadedArt.url === artwork && loadedArt.size >= thumbSize;
     const playerCover = showArt ? artwork : authorizedThumbnailUrl;
+    const miniCover = playerCover && (showArt || !thumbnailFailed)
+        ? <CoverImage src={playerCover} alt="" className="h-full w-full object-cover"
+            onError={() => showArt ? setLoadedArt(undefined) : setThumbnailFailed(true)} />
+        : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>;
 
     useEffect(() => {
         if (!('mediaSession' in navigator)) return;
@@ -1333,7 +1354,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const usefulDescription = normalizedDescription && normalizedDescription !== notificationTitle ? normalizedDescription.slice(0, 72) : 'کمد';
         navigator.mediaSession.metadata = new MediaMetadata({
             title: notificationTitle,
-            artist: usefulDescription,
+            artist: isVideo ? usefulDescription : artist || 'کمد',
             album: hasQueue ? `قطعه ${queuePosition.toLocaleString('fa-IR')} از ${queueLength.toLocaleString('fa-IR')}` : '',
             artwork: playerCover ? [{ src: playerCover }] : undefined,
         });
@@ -1351,7 +1372,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         return () => actions.forEach(([action]) => {
             try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ }
         });
-    }, [file.id, file.description, cleanFileName, playerCover, hasQueue, queuePosition, queueLength, isPlaying]);
+    }, [file.id, file.description, cleanFileName, artist, isVideo, playerCover, hasQueue, queuePosition, queueLength, isPlaying]);
 
     useEffect(() => {
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
@@ -1566,7 +1587,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setShowVolumePopover(false);
         setPlaylistTarget(current => current ? null : file);
     };
-    const playlistButton = !readOnlyWorkspace && file.id > 0 && <button type="button" className="icon-btn" data-player-panel-trigger="playlist" onClick={openPlaylistDrawer} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus /></button>;
+    const playlistButton = !readOnlyWorkspace && file.id > 0 && <button type="button" className={`icon-btn ${playlistTarget ? 'active' : ''}`} aria-expanded={Boolean(playlistTarget)} data-player-panel-trigger="playlist" onClick={openPlaylistDrawer} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus /></button>;
     const queueButton = <button type="button" data-player-queue-toggle data-player-panel-trigger="queue" className={`icon-btn ${showQueue ? 'active' : ''}`}
         onClick={() => {setPlaylistTarget(null); setShowQueue(open => !open);}} title="صف پخش" aria-label="صف پخش" aria-expanded={showQueue}><ListMusic /></button>;
     const pipButton = document.pictureInPictureEnabled && <button type="button" className={`icon-btn ${pipActive ? 'active' : ''}`}
@@ -1634,7 +1655,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             {!isVideo && <button onClick={() => {setShowMoreMenu(false); void toggleFullscreen();}}>
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
             </button>}
-            {caption && <button onClick={() => { setShowMoreMenu(false); setShowCaption(true); }}><FileText/>{isVideo?'توضیحات ویدیو':'توضیحات آهنگ'}</button>}
+            {hasText && <button onClick={() => { setShowMoreMenu(false); setShowCaption(true); }}><FileText/>{textLabel}</button>}
             {isVideo && <>
                 <button aria-pressed={videoHidden} onClick={toggleAudioOnly}><Headphones />{videoHidden ? 'نمایش تصویر' : 'فقط صدا'}</button>
                 {!readOnlyWorkspace && file.id>0 && <button className={portrait?'':'komod-mobile-action'} onClick={openPlaylistDrawer}><ListPlus />افزودن به پلی‌لیست</button>}
@@ -1692,7 +1713,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 isMinimized
                     ? compactMiniPlayer
                         ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17.25rem]' : 'w-[8.75rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
-                        : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))] h-16 overflow-hidden rounded-2xl border border-white/10 bg-dark-900 shadow-xl md:bottom-3'
+                        : 'mini-bar'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-queue-open={(showQueue || Boolean(playlistTarget)) && !isMinimized}
@@ -1797,7 +1818,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
                     <div dir="rtl" className="relative flex h-full w-[8.75rem] shrink-0 items-center justify-center gap-1.5 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
-                            {authorizedThumbnailUrl && !thumbnailFailed ? <CoverImage src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
+                            {miniCover}
                         </button>
                         <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
                             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -1822,34 +1843,36 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
 
             {isMinimized && miniPlayerMode === 'bar' && (
-                <div dir="rtl" className="mini-bar-content relative z-10 mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-2.5 sm:gap-4 sm:px-4">
-                    <button onClick={restoreFromMinimized} className="mini-bar-media flex min-w-0 flex-1 items-center gap-2 text-right sm:max-w-sm" title="بازکردن پخش‌کننده">
-                        <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-dark-800">
-                            {authorizedThumbnailUrl && !thumbnailFailed ? <CoverImage src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
+                <div dir="rtl" className="mini-bar-content" role="group" aria-label="نوار پخش">
+                    <button onClick={restoreFromMinimized} className="mini-bar-media" title="بازکردن پخش‌کننده">
+                        <span className="mini-bar-cover">{miniCover}</span>
+                        <span className="min-w-0">
+                            <strong dir="auto" className="block truncate">{cleanFileName}</strong>
+                            <span className="mini-bar-meta">
+                                {artist && <bdi className="truncate">{artist}</bdi>}
+                                <bdi dir="ltr" className="font-player">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
+                            </span>
                         </span>
-                        <span className="min-w-0"><strong dir="auto" className="block truncate text-right text-xs text-dark-100 sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="font-player mt-0.5 block truncate text-right text-[10px] tabular-nums text-dark-300 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
                     </button>
-                    <div dir="ltr" className="mini-bar-transport flex shrink-0 items-center gap-0.5 sm:gap-1">
-                        <button onClick={playPrevious} className="btn-icon flex h-8 w-8" title="قبلی" aria-label="قبلی"><SkipBack className="h-4 w-4" /></button>
-                        <button onClick={togglePlay} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
-                        <button onClick={playNext} className="btn-icon flex h-8 w-8" title="بعدی" aria-label="بعدی"><SkipForward className="h-4 w-4" /></button>
+                    <div dir="ltr" className="mini-bar-transport">
+                        <button onClick={playPrevious} disabled={!hasQueue} title="قبلی" aria-label="قبلی"><SkipBack/></button>
+                        <button onClick={togglePlay} className="mini-bar-play" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause/> : <Play/>}</button>
+                        <button onClick={playNext} disabled={!hasQueue} title="بعدی" aria-label="بعدی"><SkipForward/></button>
                     </div>
-                    <div className="mini-bar-actions flex shrink-0 items-center gap-2 sm:gap-3">
-                    <div id="komod-transfer-dock" className="flex max-w-[6.5rem] shrink-0 items-center gap-1 overflow-hidden" aria-label="وضعیت انتقال‌ها" />
-                    {minimizedReader && (
-                        <div className="relative flex shrink-0 items-center border-r border-white/10 pr-2">
-                            <button onClick={onRestoreReader} className="flex h-10 max-w-36 items-center gap-1.5 rounded-xl px-1.5 text-blue-200 transition hover:bg-white/[.05]" title="بازکردن متن"><FileText className="h-5 w-5 shrink-0" /><span dir="auto" className="hidden max-w-20 truncate text-xs sm:block">{minimizedReader.file_name}</span></button>
-                            <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
-                        </div>
-                    )}
-                    <div className="flex shrink-0 items-center gap-0.5">
-                        <button onClick={() => setMiniPlayerMode('badge')} className="btn-icon h-8 w-8" title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose className="h-4 w-4" /></button>
-                        <button onClick={onClose} className="btn-icon h-8 w-8 hover:text-red-300" title="بستن پخش" aria-label="بستن پخش"><X className="h-4 w-4" /></button>
+                    <div className="mini-bar-actions">
+                        <div id="komod-transfer-dock" className="flex max-w-[6.5rem] shrink-0 items-center gap-1 overflow-hidden" aria-label="وضعیت انتقال‌ها" />
+                        {minimizedReader && (
+                            <div className="mini-bar-reader relative flex shrink-0 items-center border-r border-white/10 pr-2">
+                                <button onClick={onRestoreReader} className="flex h-10 max-w-36 items-center gap-1.5 rounded-xl px-1.5 transition hover:bg-white/[.05]" title="بازکردن متن"><FileText className="h-5 w-5 shrink-0" /><span dir="auto" className="max-w-20 truncate text-xs">{minimizedReader.file_name}</span></button>
+                                <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
+                            </div>
+                        )}
+                        <button onClick={() => setMiniPlayerMode('badge')} title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose/></button>
+                        <button onClick={onClose} title="بستن پخش" aria-label="بستن پخش"><X/></button>
                     </div>
-                    </div>
+                    <div dir="ltr" className="mini-bar-progress" aria-hidden="true"><span style={{width:`${progressPercent}%`}} /></div>
                 </div>
             )}
-            {isMinimized && miniPlayerMode === 'bar' && <div dir="ltr" className="pointer-events-none absolute inset-x-3 bottom-0 z-20 h-[3px] overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>}
 
             {!isMinimized && <div className="komod-panel-shade" data-active={Boolean(openPanel && openPanel !== 'caption')} aria-hidden="true" />}
 
@@ -1929,8 +1952,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     </div> : <div className="audio-layout">
                         <header className="audio-header komod-hide-when-locked">
                             <div className="audio-header-right">{!inline && closeButton}
-                                {caption && <button type="button" className="icon-btn" data-player-panel-trigger="caption"
-                                    aria-haspopup="dialog" aria-label="نمایش توضیحات آهنگ" title="توضیحات آهنگ"
+                                {hasText && <button type="button" className="icon-btn" data-player-panel-trigger="caption"
+                                    aria-haspopup="dialog" aria-label={`نمایش ${textLabel}`} title={textLabel}
                                     onClick={()=>setShowCaption(true)}><FileText/></button>}<span className="audio-desktop-timer">{sleepButton}</span></div>
                             <div className="audio-header-center">{counter}</div>
                             <div className="audio-header-left"><span className="audio-counter-by-minimize">{counter}</span>{!inline && minimizeButton}</div>
@@ -1965,8 +1988,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                             </div>
                             <div className="audio-controls-col">
                                 <div data-player-track-info>
-                                    <div className="audio-meta">{eq}<h2 className="audio-title" dir="auto" title={cleanFileName}>{cleanFileName}</h2>
-                                        {playlistName && <span className="audio-source" dir="auto">{playlistName}</span>}
+                                    <div className="audio-meta">{eq}<div className="audio-track-name">
+                                        <h2 className="audio-title" dir="auto" title={cleanFileName}>{cleanFileName}</h2>
+                                        {artist ? <span className="audio-artist" dir="auto" title={artist}>{artist}</span>
+                                            : playlistName && <span className="audio-source" dir="auto">{playlistName}</span>}
+                                    </div>
                                     </div>
                                 </div>
                                 <div className="audio-mobile-util-row komod-hide-when-locked" data-player-audio-actions>
@@ -1989,17 +2015,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 </div>
             )}
 
-            <SheetPresence>{!isMinimized && openPanel === 'caption' && caption && <VideoCaptionSheet
-                label={isVideo?'توضیحات ویدیو':'توضیحات آهنگ'} title={cleanFileName} text={caption} onClose={() => setShowCaption(false)} />}</SheetPresence>
+            <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
+                label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
-                    <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel flex flex-col overflow-hidden border border-white/10 bg-dark-950" onClick={event => event.stopPropagation()}>
-                        <header className="flex shrink-0 items-center gap-2.5 border-b border-white/[.08] px-4 py-3">
-                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-500/15 text-primary-200"><ListPlus className="h-5 w-5" /></span>
-                            <h2 className="min-w-0 flex-1 text-sm font-bold">افزودن به پلی‌لیست</h2>
-                            <button className="btn-icon" aria-label="بستن افزودن به پلی‌لیست" onClick={() => setPlaylistTarget(null)}><X className="h-5 w-5" /></button>
-                        </header>
-                        <AddToPlaylistContent files={[playlistTarget]} onClose={() => setPlaylistTarget(null)} />
+                    <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel playback-queue playlist-picker" onClick={event => event.stopPropagation()}>
+                        <AddToPlaylistContent inPlayer files={[playlistTarget]} onClose={() => setPlaylistTarget(null)} />
                     </section>
                 </div>
             )}</SheetPresence>

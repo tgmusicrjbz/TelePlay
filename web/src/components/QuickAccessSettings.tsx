@@ -3,7 +3,6 @@ import { CheckSquare } from './Checks';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Folder as FolderIcon, Square } from 'lucide-react';
 import { useFolderTree, type Folder } from '../lib/api';
-import { useAppearance } from '../lib/appearance';
 import { appearanceThemes, type AppearanceMode } from '../lib/theme';
 import { getQuickColorOptions, getQuickColors, getQuickFolders, getQuickModes, quickAccessChanged, saveQuickColors, saveQuickFolders, saveQuickModes, type QuickColor } from '../lib/quickAccess';
 
@@ -16,7 +15,6 @@ const disclosureClass = 'group rounded-xl border border-white/[.07] bg-dark-950/
 const summaryClass = 'flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium [&::-webkit-details-marker]:hidden';
 
 export default function QuickAccessSettings() {
-    const classic = useAppearance(state => state.prefs.design === 'classic');
     const [modes, setModes] = useState(getQuickModes);
     const [colors, setColors] = useState(getQuickColors);
     const [folders, setFolders] = useState(getQuickFolders);
@@ -40,10 +38,10 @@ export default function QuickAccessSettings() {
             <summary className={summaryClass}>پوسته‌های طراحی تخت<ChevronDown className="h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary>
             <div className="border-t border-white/[.06] p-3"><QuickPalettes editing/></div>
         </details>
-        {classic && <details className={disclosureClass}>
-            <summary className={summaryClass}>پوسته‌های منوی سریع<ChevronDown className="h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary>
+        <details className={disclosureClass}>
+            <summary className={summaryClass}>پوسته‌های کلاسیک<ChevronDown className="h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary>
             <div className="grid grid-cols-2 gap-2 border-t border-white/[.06] p-3 sm:grid-cols-3">{(Object.keys(appearanceThemes) as AppearanceMode[]).map(value => <button type="button" key={value} role="checkbox" aria-checked={modes.includes(value)} onClick={() => toggleMode(value)} className={`flex min-h-11 items-center gap-2 rounded-xl border px-2 text-right text-xs ${modes.includes(value) ? 'border-primary-400/40 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><span className="h-6 w-6 shrink-0 rounded-lg border border-white/10" style={{background:`linear-gradient(140deg,${appearanceThemes[value].colors[0]},${appearanceThemes[value].colors[1]})`}}/><span className="min-w-0 flex-1 truncate">{appearanceThemes[value].label}</span><SelectionBox checked={modes.includes(value)}/></button>)}</div>
-        </details>}
+        </details>
         <details className={disclosureClass}>
             <summary className={summaryClass}>رنگ‌های منوی سریع<ChevronDown className="h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary>
             <div className="flex flex-wrap gap-2 border-t border-white/[.06] p-3">{getQuickColorOptions().map(option => <button type="button" key={option.value} role="checkbox" aria-checked={colors.includes(option.value)} onClick={() => toggleColor(option.value)} className={`flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs ${colors.includes(option.value) ? 'border-primary-400/40 bg-primary-500/10 text-white' : 'border-white/[.07] bg-dark-800/50 text-dark-400'}`}><span className="flex h-5 w-5 items-center justify-center rounded-full" style={{background:option.dot}}></span>{option.label}<SelectionBox checked={colors.includes(option.value)}/></button>)}</div>

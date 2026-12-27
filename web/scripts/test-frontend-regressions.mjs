@@ -145,7 +145,7 @@ try {
         /const eq = <span className={`eq-bars [\s\S]*?role={loadingAudio \? 'status' : undefined}/,
         'the track indicator must animate in place and announce when audio is loading',
     );
-    assert.match(mediaPlayerSource.slice(trackInfoStart), /className="audio-meta">{eq}<h2/, 'the audio indicator belongs above the track title');
+    assert.match(mediaPlayerSource.slice(trackInfoStart), /className="audio-meta">{eq}<div className="audio-track-name">\s*<h2 className="audio-title"/, 'the audio indicator belongs above the track title');
     assert.equal(storeSource.includes("queueSource: QueueSource"), true, 'player queues must retain whether they came from a playlist');
     assert.equal(mediaPlayerSource.includes("className=\"counter-pill\" data-track-counter"), true, 'track counter must appear for every playback queue');
     assert.match(mediaPlayerSource, /document\.addEventListener\('click', closeOutside, true\)/, 'player panels must dismiss on clicks outside their contents');
