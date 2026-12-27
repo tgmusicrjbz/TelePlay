@@ -317,6 +317,8 @@ class GoogleDriveImporter:
                         thumb=select_best_thumbnail(getattr(media,"thumbs",None))
                         search_text=Path(path).read_text("utf-8",errors="replace") if file_type=="text" and file_size<=1024*1024 else None
                         stored=File(user_id=user_id,folder_id=folder_id,file_id=media.file_id,file_unique_id=media.file_unique_id,channel_message_id=sent.id,storage_channel_id=target_channel,file_name=filename,description=description,search_text=search_text,content_hash=digest,file_size=media.file_size or file_size,mime_type=getattr(media,"mime_type",None) or mime,file_type=file_type,duration=getattr(media,"duration",None),width=getattr(media,"width",None),height=getattr(media,"height",None),thumbnail_file_id=thumb.file_id if thumb else None)
+                    stored.activity_source = "drive"
+                    stored.activity_kind = "import"
                     db.add(stored); await db.commit(); await db.refresh(stored)
                     # The library copy is durable from this point onward. An
                     # optional delivery failure must never delete that source.

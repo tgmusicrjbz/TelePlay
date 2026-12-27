@@ -67,6 +67,17 @@ it('locks 2× after an upward drag, and clears the override on demand or unmount
     fireEvent.click(view.getByLabelText('بازگشت به سرعت قبلی'));
     expect(media.playbackRate).toBe(1.25);
     lock();
+    act(()=>vi.advanceTimersByTime(1300));
+    expect(view.queryByLabelText('بازگشت به سرعت قبلی')).toBeNull();
+    expect(media.playbackRate).toBe(2);
+    pointer('pointerdown', 25, 360);
+    hold();
+    pointer('pointermove', 25, 450);
+    pointer('pointerup', 25, 450);
+    expect(media.playbackRate).toBe(1.25);
+    expect(view.getByText('قفل سرعت غیرفعال شد')).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    lock();
     view.unmount();
     expect(media.playbackRate).toBe(1.25);
 });

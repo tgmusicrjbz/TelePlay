@@ -1,0 +1,7 @@
+.ny .ny-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+  gap: var(--ny-gap);
+}
+.ny .ny-nav .ny-button { padding-inline: 4px; min-width: 0; }
+.ny .ny-nav .ny-button:not([aria-current=page]) { background: var(--ny-card-bg); }

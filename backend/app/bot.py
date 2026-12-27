@@ -1946,7 +1946,7 @@ async def index_group_playlist_media(
     raw_name = getattr(media, "file_name", None) or (f"video_{replied.id}.mp4" if file_type == "video" else f"audio_{replied.id}.ogg")
     async with async_session() as db:
         folder = await ensure_default_folder(db, user.id)
-        record = File(
+        record = File(activity_source="telegram",
             user_id=user.id, folder_id=folder.id, channel_message_id=forwarded.id,
             storage_channel_id=target_channel, file_id=stored.file_id,
             file_unique_id=stored.file_unique_id, file_name=sanitize_filename(raw_name),
@@ -2317,7 +2317,7 @@ async def stt_command(client, message: Message, source_message: Message | None =
                 await reply_to_request(message, await bot_message("stt_prepare_failed"))
                 return
             default_folder = await ensure_default_folder(db, user.id)
-            source = File(
+            source = File(activity_kind=None,
                 user_id=user.id, folder_id=default_folder.id, channel_message_id=temporary_message.id,
                 storage_channel_id=target_channel, file_id=stored_media.file_id,
                 file_unique_id=stored_media.file_unique_id,
@@ -2762,7 +2762,7 @@ async def group_stt_command(client, message: Message, source_message: Message | 
     try:
         async with async_session() as db:
             default_folder = await ensure_default_folder(db, user.id)
-            source = File(
+            source = File(activity_kind=None,
                 user_id=user.id, folder_id=default_folder.id, channel_message_id=replied.id,
                 storage_channel_id=message.chat.id, file_id=media.file_id,
                 file_unique_id=media.file_unique_id,
@@ -3071,7 +3071,7 @@ async def _process_pending_stt_media(client, message: Message, output_mode: str,
         return
     async with async_session() as db:
         default_folder = await ensure_default_folder(db, user.id)
-        source = File(
+        source = File(activity_kind=None,
             user_id=user.id, folder_id=default_folder.id, channel_message_id=temporary_message.id,
             storage_channel_id=target_channel, file_id=stored_media.file_id,
             file_unique_id=stored_media.file_unique_id,
@@ -3646,7 +3646,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
                 if explicit_title:
                     extension = Path(incoming_name).suffix
                     incoming_name = explicit_title if not extension or explicit_title.lower().endswith(extension.lower()) else f"{explicit_title}{extension}"
-                shortcut = File(
+                shortcut = File(activity_source="telegram",
                     user_id=user.id, folder_id=active_drawer_id,
                     is_hidden=review_pending,
                     file_id=duplicate.file_id, file_unique_id=duplicate.file_unique_id,
@@ -3743,7 +3743,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         async with async_session() as db:
             if active_drawer_id is None:
                 active_drawer_id = (await ensure_default_folder(db, user.id)).id
-            file = File(
+            file = File(activity_source="telegram",
                 user_id=user.id,
                 folder_id=active_drawer_id,
                 is_hidden=review_pending,
@@ -3893,7 +3893,7 @@ async def save_replied_to_cabinet(client, message: Message):
                 if requested:
                     active_drawer_id = requested.id
             title = sanitize_filename(str(caption_meta.get("title") or clean_content.splitlines()[0])[:80])
-            file = File(
+            file = File(activity_source="telegram",
                 user_id=user.id, folder_id=active_drawer_id,
                 channel_message_id=stored.id, storage_channel_id=target_channel,
                 file_id=f"text:{stored.id}", file_unique_id=f"text:{stored.id}",
@@ -4005,7 +4005,7 @@ async def import_personal_channel_post(message: Message) -> None:
                 return
             clean_content = str(caption_meta.get("clean_caption") or content).strip()
             title = sanitize_filename(str(caption_meta.get("title") or next((line.strip() for line in clean_content.splitlines() if line.strip()), "یادداشت"))[:80])
-            record = File(
+            record = File(activity_source="channel",
                 user_id=user.id, folder_id=folder.id, channel_message_id=message.id, storage_channel_id=channel_id,
                 file_id=f"text:{message.id}", file_unique_id=f"channel:{channel_id}:text:{message.id}",
                 file_name=title, description=caption_meta.get("description"), file_size=len(clean_content.encode("utf-8")),
@@ -4025,7 +4025,7 @@ async def import_personal_channel_post(message: Message) -> None:
             if explicit_title:
                 extension = Path(raw_name).suffix
                 raw_name = explicit_title if not extension or explicit_title.lower().endswith(extension.lower()) else f"{explicit_title}{extension}"
-            record = File(
+            record = File(activity_source="channel",
                 user_id=user.id, folder_id=folder.id, channel_message_id=message.id, storage_channel_id=channel_id,
                 file_id=media.file_id, file_unique_id=media.file_unique_id, file_name=sanitize_filename(raw_name),
                 description=caption_meta.get("description"),
@@ -4299,7 +4299,7 @@ async def handle_text_note(client, message: Message):
         async with async_session() as db:
             if active_drawer_id is None:
                 active_drawer_id = (await resolve_incoming_folder(db, user, "text")).id
-            note = File(
+            note = File(activity_source="telegram",
                 user_id=user.id, folder_id=active_drawer_id, channel_message_id=stored.id, storage_channel_id=target_channel_id,
                 is_hidden=review_pending,
                 file_id=f"text:{stored.id}", file_unique_id=f"text:{stored.id}",

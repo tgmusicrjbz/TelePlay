@@ -65,3 +65,34 @@ def test_playlist_cover_revalidates_and_does_not_fetch_telegram_again(monkeypatc
         assert download.await_count == 2
 
     asyncio.run(scenario())
+
+
+def test_only_explicit_completed_downloads_are_recorded(monkeypatch):
+    file = SimpleNamespace(id=8, user_id=1, file_type="video", is_hidden=False, file_size=8,
+                           storage_channel_id=None, file_name="sample.mp4", mime_type="video/mp4")
+    message = SimpleNamespace(video=SimpleNamespace(file_size=8), photo=None)
+    logged = AsyncMock()
+
+    async def stream(_client, _message, start, end):
+        yield b"x" * (end - start + 1)
+
+    monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(streaming, "release_read", AsyncMock())
+    monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=message))
+    monkeypatch.setattr(streaming, "stream_file_generator", stream)
+    monkeypatch.setattr(streaming.telegram, "clients", [SimpleNamespace(is_connected=True)])
+    monkeypatch.setattr(streaming, "record_download", logged)
+
+    async def scenario():
+        for query, byte_range, expected in [
+            (b"", b"bytes=0-7", 0), (b"offline=1", b"bytes=0-3", 0),
+            (b"offline=1", b"bytes=4-7", 1), (b"download=1", b"bytes=0-7", 2),
+        ]:
+            request = Request({"type": "http", "headers": [(b"range", byte_range)], "query_string": query})
+            request.state.signed_in_user = SimpleNamespace(id=2)
+            response = await streaming.stream_file(8, request, None, SimpleNamespace(id=1), int(query==b"download=1"), 0)
+            assert [chunk async for chunk in response.body_iterator]
+            assert logged.await_count == expected
+        assert [(c.args[0].user_id, c.args[0].source) for c in logged.await_args_list] == [(2, "offline"), (2, "device")]
+
+    asyncio.run(scenario())

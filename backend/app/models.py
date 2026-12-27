@@ -3,7 +3,7 @@ Database models for TelePlay streaming app.
 """
 from datetime import date, datetime
 from typing import Optional, List
-from sqlalchemy import func, BigInteger, String, Integer, Boolean, ForeignKey, Date, DateTime, Text, Index, UniqueConstraint, LargeBinary, Float, JSON
+from sqlalchemy import event, func, BigInteger, String, Integer, Boolean, ForeignKey, Date, DateTime, Text, Index, UniqueConstraint, LargeBinary, Float, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -464,6 +464,10 @@ class Folder(Base):
 class File(Base):
     """File stored in Telegram, metadata in database."""
     __tablename__ = "files"
+    # Transient provenance used only when creating the activity row.
+    activity_source = "unknown"
+    activity_actor_id = None
+    activity_kind = "add"
     
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -542,6 +546,45 @@ class File(Base):
         Index("idx_file_user_favorite_created", user_id, is_favorite, created_at),
         Index("idx_file_user_type_created", user_id, file_type, created_at),
     )
+
+
+class FileActivity(Base):
+    """One row per saved file or completed transfer, without private URLs or titles."""
+    __tablename__ = "file_activity"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    file_id: Mapped[Optional[int]] = mapped_column(ForeignKey("files.id", ondelete="SET NULL"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(64))
+    file_type: Mapped[str] = mapped_column(String(50))
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    storage_channel_id: Mapped[Optional[int]] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_activity_user_date", user_id, created_at, id),
+        Index("idx_activity_date", created_at),
+    )
+
+    @classmethod
+    def for_file(cls, file, actor_id, kind, source):
+        return cls(user_id=actor_id, file_id=file.id, kind=kind, source=source,
+                   file_type=file.file_type, file_size=file.file_size,
+                   storage_channel_id=file.storage_channel_id)
+
+
+@event.listens_for(File, "after_insert")
+def record_addition(_mapper, connection, file):
+    # Temporary inputs used for speech recognition never enter the library.
+    if file.activity_kind is None:
+        return
+    # Runs in the insert transaction, including bot uploads and multi-file imports.
+    connection.execute(FileActivity.__table__.insert().values(
+        user_id=file.activity_actor_id or file.user_id, file_id=file.id,
+        kind=file.activity_kind, source=file.activity_source, file_type=file.file_type,
+        file_size=file.file_size, storage_channel_id=file.storage_channel_id, created_at=file.created_at,
+    ))
 
 
 class WatchProgress(Base):

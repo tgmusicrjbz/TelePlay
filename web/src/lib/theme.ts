@@ -81,7 +81,7 @@ const applyPalette = (palette: readonly string[]) => {
     style.setProperty('--light-accent-ink', darkenToLuminance(ink, 0.095).join(' '));
 };
 
-export const applyCustomTheme = (hex: string) => {
+export const applyAccent = (hex: string) => {
     const match = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex);
     if (!match) return;
     const base: RGB = [parseInt(match[1],16),parseInt(match[2],16),parseInt(match[3],16)];
@@ -89,7 +89,12 @@ export const applyCustomTheme = (hex: string) => {
     applyPalette(values.map(value => (
         value >= 0 ? mix(base, [255, 255, 255], value) : mix(base, [0, 0, 0], -value)
     ).join(' ')));
-    try { localStorage.setItem('komod-custom-color', `#${match[1]}${match[2]}${match[3]}`); }
+    return luminance(base) > .179 ? '#000' : '#fff';
+};
+
+export const applyCustomTheme = (hex: string) => {
+    if (!applyAccent(hex)) return;
+    try { localStorage.setItem('komod-custom-color', hex.startsWith('#') ? hex : '#' + hex); }
     catch { /* The selected palette still works when storage is full. */ }
 };
 export const applyTheme = (theme: ActiveTheme) => {

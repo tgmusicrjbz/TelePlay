@@ -1,0 +1,16 @@
+.ny {
+  --ny-panel: 20px;
+  --ny-control: 13px;
+  --ny-target: 44px;
+  --ny-gap: 8px;
+  --ny-accent: var(--ny-custom, var(--ny-button-color));
+  --ny-on-accent: var(--ny-contrast, var(--ny-button-text-color));
+  --ny-soft: color-mix(in srgb, var(--ny-accent) 15%, var(--ny-card-bg));
+  --ny-wash: radial-gradient(ellipse at 78% 0%, color-mix(in srgb, var(--ny-accent) 22%, transparent), transparent 66%),
+    radial-gradient(ellipse at 5% 64%, color-mix(in srgb, var(--ny-danger-color) 10%, transparent), transparent 56%);
+  background: var(--ny-bg-color);
+  color: var(--ny-text-color);
+}
+.ny, .ny *, .ny *::before, .ny *::after { box-sizing: border-box; }
+.ny [hidden] { display: none !important; }
+.ny :focus-visible { outline: 2px solid var(--ny-link-color); outline-offset: 3px; }

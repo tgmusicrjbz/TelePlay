@@ -1,0 +1,9 @@
+@keyframes ny-enter {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ny .ny-sheet[open], .ny .ny-picker[open] .ny-menu { animation: ny-enter 180ms cubic-bezier(.22,1,.36,1); }
+  .ny .ny-button { transition: transform 120ms ease; }
+  .ny .ny-button:enabled:active { transform: scale(.98); }
+}

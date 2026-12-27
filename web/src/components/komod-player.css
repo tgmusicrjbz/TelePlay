@@ -1588,7 +1588,7 @@
 }
 
 
-/* A vertical video owns the viewport. Only the text and actions sit over it. */
+/* The portrait viewport uses the same gesture surface for all video ratios. */
 .komod-player[data-portrait] { overscroll-behavior: contain; }
 .komod-player[data-portrait] .komod-media-plane { touch-action: none; }
 .komod-player[data-portrait] .portrait-touch[aria-disabled="true"] { cursor: default; }
@@ -1637,7 +1637,8 @@
 }
 .portrait-actions {
   z-index: 1;
-  inset-inline-start: auto;
+  left: auto;
+  right: 0;
   bottom: calc(52px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -1649,11 +1650,39 @@
   color: #fff;
   background: rgb(0 0 0 / .34);
 }
-.komod-player .portrait-actions .icon-btn svg { width: 23px; height: 23px; }
+.komod-player .portrait-video .portrait-actions .icon-btn {
+  background: transparent;
+  filter: drop-shadow(0 1px 3px #000a);
+}
+.komod-player .portrait-actions .icon-btn svg { width: 27px; height: 27px; stroke-width: 1.85; }
+.portrait-preview {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #ffffff52;
+  background: #050609;
+  pointer-events: none;
+}
+.portrait-preview img[src] { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #050609; }
+.portrait-video .portrait-mute {
+  position: absolute;
+  inset: auto 0 calc(50% + 46px);
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #fff;
+  background: #0009;
+}
+.portrait-mute svg { width: 19px; height: 19px; }
+.portrait-touch > span { color: white; }
 .komod-player .portrait-video .progress-wrap { height: 34px; }
 .komod-player .portrait-video .time-label { font-size: 12px; color: #fff; }
 .portrait-caption {
-  margin-inline-end: 60px;
+  margin-right: 60px;
   margin-bottom: 5px;
   text-align: right;
   color: #fff;
@@ -1679,14 +1708,81 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.portrait-caption[data-expanded="true"] p {
-  max-height: 42cqh;
-  overflow-y: auto;
-  pointer-events: auto;
-  overscroll-behavior: contain;
+.portrait-caption > button { font-size: 13px; font-weight: 700; min-height: 40px; padding-inline-end: 16px; }
+.portrait-video:has(.portrait-details) > :is(header,.portrait-actions,.portrait-mute,.portrait-touch),
+.portrait-video:has(.portrait-details) > footer :is(.progress-wrap,.portrait-caption > h2) { visibility: hidden; }
+.portrait-video > footer:has(.portrait-details) { background: none; }
+.komod-player[data-portrait]:has(.portrait-details) .komod-media-plane video {
+  transform: translateY(-30%) scale(.39);
+  border-radius: 30px;
 }
-.portrait-video > footer:has([data-expanded="true"]) { background: linear-gradient(transparent, #000c 13%, #000e); }
-.portrait-caption button { font-size: 13px; font-weight: 700; min-height: 36px; padding-inline-end: 16px; }
+.komod-player[data-portrait]:has(.portrait-details) .portrait-preview { display: none; }
+.komod-player[data-portrait] .komod-media-plane video {
+  transition: transform 280ms cubic-bezier(.32,.72,0,1);
+}
+.komod-player[data-rotated] .komod-media-plane video {
+  width: 100cqh;
+  height: 100cqw;
+  max-width: none;
+  max-height: none;
+  flex-shrink: 0;
+  transform: rotate(90deg);
+}
+.komod-player[data-rotated]:has(.portrait-details) .komod-media-plane video {
+  transform: translateY(-30cqh) rotate(90deg) scale(.39);
+}
+@media (prefers-reduced-motion: reduce) {
+  .komod-player[data-portrait] .komod-media-plane video { transition: none; }
+}
+.portrait-details { position: fixed; inset: 0; z-index: 70; pointer-events: auto; text-shadow: none; }
+.portrait-dismiss { position: absolute; inset: 0; width: 100%; height: 40%; }
+.komod-player[data-portrait] .portrait-video > .komod-popover[data-menu-kind][data-align],
+.portrait-sheet {
+  position: absolute;
+  inset: auto 0 0;
+  margin: auto;
+  width: min(100%, 34rem);
+  max-height: min(80cqh, 42rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 18px max(16px, env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  background: rgb(var(--dark-900));
+  color: rgb(var(--dark-100));
+  transform: none;
+  animation: komod-sheet-in 280ms cubic-bezier(.32,.72,0,1) both;
+}
+.portrait-sheet { height: 60%; }
+.portrait-sheet::before, .portrait-video .komod-popover::before {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 4px;
+  background: rgb(var(--dark-400));
+}
+.portrait-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.portrait-sheet header button { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; }
+.portrait-sheet p { line-height: 2; }
+.komod-player[data-portrait] .portrait-video .komod-more-list .komod-menu-group { display: block; }
+.komod-player[data-portrait] .portrait-video .komod-more-list .komod-menu-group > button {
+  min-height: 48px;
+  gap: 14px;
+  font-size: 14px;
+  background: transparent;
+}
+.komod-player[data-portrait] .portrait-video .komod-more-list .komod-menu-group > button:not(.komod-danger) { color: rgb(var(--dark-100)); }
+.komod-player[data-portrait] .komod-more-list .komod-menu-group > button svg { width: 22px; height: 22px; }
+.komod-player[data-portrait] .komod-menu-switch { margin-inline-start: auto; }
+@media (hover:hover) and (pointer:fine) {
+  .komod-player[data-portrait] .portrait-video .komod-more-list .komod-menu-group > button:hover { background: rgb(var(--app-white) / .06); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .komod-player[data-portrait] .portrait-video > .komod-popover[data-menu-kind][data-align],
+  .portrait-sheet { animation: none; }
+}
 .portrait-video .portrait-boost {
   position: absolute;
   inset: max(76px, calc(env(safe-area-inset-top) + 58px)) 0 auto;
@@ -1694,21 +1790,15 @@
   margin: auto;
   border-radius: 99px;
   background: #000b;
+  color: white;
   padding: 8px 14px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
 }
+.komod-player .portrait-boost:disabled { opacity: 1; pointer-events: none; }
 .portrait-boost svg { width: 16px; height: 16px; }
-@container komod-player (min-width: 760px) {
-  .komod-player[data-portrait] .portrait-video > .komod-popover[data-menu-kind][data-align] {
-    position: absolute;
-    inset: auto auto 54px 76px;
-    width: 300px;
-    max-height: 75cqh;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .komod-menu-switch::before { transition: none; }
 }

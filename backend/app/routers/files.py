@@ -1201,6 +1201,7 @@ async def upload_file(
     embedded: bool = Form(False),
 ):
     """Upload a browser file into the Telegram storage channel."""
+    actor = getattr(request.state, "signed_in_user", current_user) if request else current_user
     filename = sanitize_filename(upload.filename or "file")
     if folder_id is None:
         folder_id = (await ensure_default_folder(db, current_user.id)).id
@@ -1238,6 +1239,7 @@ async def upload_file(
         ).order_by(File.id.asc()).limit(1))).scalars().first()
         if duplicate is not None:
             shortcut = File(
+                activity_source="upload", activity_actor_id=actor.id,
                 user_id=current_user.id, folder_id=folder_id,
                 file_id=duplicate.file_id, file_unique_id=duplicate.file_unique_id,
                 channel_message_id=duplicate.channel_message_id,
@@ -1297,6 +1299,7 @@ async def upload_file(
         if media is None:
             raise RuntimeError("Telegram returned a message without uploaded media")
         stored = File(
+            activity_source="upload", activity_actor_id=actor.id,
             user_id=current_user.id,
             folder_id=folder_id,
             file_id=media.file_id,

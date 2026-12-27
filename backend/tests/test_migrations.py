@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20261226_0027"
+HEAD_REVISION = "20261227_0028"
 
 
 def migration_env(database_path: Path) -> dict[str, str]:
@@ -63,6 +63,7 @@ class MigrationTests(unittest.TestCase):
                              "idx_files_library_page", "idx_watch_file"} <= indexes)
             self.assertIn("users", tables)
             self.assertIn("files", tables)
+            self.assertIn("file_activity", tables)
             self.assertIn("processing_jobs", tables)
             self.assertIn("watch_rooms", tables)
             self.assertIn("room_members", tables)

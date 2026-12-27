@@ -25,7 +25,7 @@ from sqlalchemy import select
 from .auth import create_telegram_login_token
 from .config import get_settings
 from .database import async_session
-from .models import AppSetting, File, Folder, TelegramDestination, User
+from .models import AppSetting, File, FileActivity, Folder, TelegramDestination, User
 from .link_captions import render_link_caption
 from .processing_jobs import create_job, delete_job, load_jobs, update_job
 from .services import sanitize_filename, select_best_thumbnail
@@ -1271,6 +1271,11 @@ class LinkImportService:
             if user is None:
                 raise RuntimeError("کاربر پیدا نشد")
             target_channel_id = user.storage_channel_id or settings.telegram_storage_channel_id
+            actor_id = job.user_id
+            if job.requester_telegram_id and job.requester_telegram_id != user.telegram_id:
+                requester = await db.scalar(select(User.id).where(User.telegram_id == job.requester_telegram_id))
+                if requester is not None:
+                    actor_id = requester
             folder_id = job.folder_id if job.save_to_library else None
             if job.save_to_library and folder_id is None and job.default_folder:
                 platform = classify_import_url(job.url)
@@ -1320,6 +1325,9 @@ class LinkImportService:
                     quality="صدا" if job.quality == "audio" else f"{job.quality}p" if str(job.quality).isdigit() else job.quality,
                 )
                 stored = File(
+                    activity_actor_id=actor_id,
+                    activity_kind="import" if job.save_to_library else "delivery",
+                    activity_source=source_platform,
                     user_id=user.id,
                     folder_id=folder_id,
                     channel_message_id=copied.id,
@@ -1344,6 +1352,8 @@ class LinkImportService:
                 # ordinary Telegram-only group delivery does not.
                 if job.save_to_library or job.instagram_event_id:
                     db.add(stored)
+                else:
+                    db.add(FileActivity.for_file(stored, actor_id, "delivery", source_platform))
                 saved.append(stored)
             await db.commit()
         return saved

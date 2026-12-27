@@ -22,7 +22,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from ..database import async_session, get_db
-from ..models import File, GroupCabinet, GroupCabinetItem, GroupCabinetMember, Playlist, PlaylistItem, SecurityEvent, User
+from ..models import File, FileActivity, GroupCabinet, GroupCabinetItem, GroupCabinetMember, Playlist, PlaylistItem, SecurityEvent, User
 from ..auth import create_public_share_token, get_current_user, require_vault_access, verify_public_share_token
 from ..schemas import PublicShareUnlock
 from ..audit import add_security_event, request_ip
@@ -426,6 +426,16 @@ async def stream_compatible_video(
     return StreamingResponse(video_streamer(), status_code=206 if request.headers.get("range") else 200, media_type="video/mp4", headers=headers)
 
 
+async def record_download(activity: FileActivity):
+    # Recording must not break an otherwise successful file response.
+    try:
+        async with async_session() as session:
+            session.add(activity)
+            await session.commit()
+    except Exception:
+        logger.exception("Could not record completed download")
+
+
 @router.get("/{file_id:int}")
 async def stream_file(
     file_id: int,
@@ -457,8 +467,19 @@ async def stream_file(
         )
         logger.info("Purged stale cabinet records %s for missing Telegram message %s/%s", removed, channel_id, file.channel_message_id)
         raise HTTPException(status_code=410, detail="این فایل از کانال ذخیره‌سازی حذف شده و از کمد نیز پاک شد.")
+    offline = request.query_params.get("offline") == "1"
+    transfer = offline or download == 1
+    actor = getattr(request.state, "signed_in_user", current_user)
+    activity = FileActivity.for_file(file, actor.id, "download", "offline" if offline else "device") if transfer else None
     if file.file_type == "text" or message.photo:
-        return await stored_message_response(file, message, request.headers.get("range"), download)
+        response = await stored_message_response(file, message, request.headers.get("range"), download)
+        if activity and response.status_code in (200, 206):
+            content_range = response.headers.get("content-range")
+            size = int(content_range.split("/")[-1]) if content_range else len(response.body)
+            if size and parse_range_header(request.headers.get("range"), size)[1] == size - 1:
+                activity.file_size = size
+                await record_download(activity)
+        return response
 
     media = playable_message_media(message)
     if media is None:
@@ -478,15 +499,20 @@ async def stream_file(
         raise HTTPException(status_code=503, detail="فضای ذخیره‌سازی تلگرام موقتاً در دسترس نیست.")
     
     async def file_streamer():
-        """Generator that streams file chunks from Telegram MTProto."""
+        """Count only the completed final piece of an explicit download."""
+        sent = 0
         async for chunk in stream_file_generator(
             telegram.tg_client,
             message,
             from_bytes,
             until_bytes
         ):
+            sent += len(chunk)
             yield chunk
-    
+        if activity and until_bytes == file_size - 1 and sent == req_length:
+            activity.file_size = file_size
+            await record_download(activity)
+
     # Determine content disposition
     mime_type = media_type_for(file)
     disposition = "attachment" if download else ("inline" if inline or mime_type.startswith(("video/", "audio/", "image/", "text/", "application/pdf")) else "attachment")

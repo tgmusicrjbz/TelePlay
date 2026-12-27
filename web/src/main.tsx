@@ -5,12 +5,10 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import './index.css'
 import './player-layout.css'
-import { applyAppearanceMode, applyTheme, getStoredAppearanceMode, getStoredTheme } from './lib/theme'
+import './notionyar/notionyar.css'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import { isEffectivelyOnline } from './lib/connectivity'
 
-applyAppearanceMode(getStoredAppearanceMode())
-applyTheme(getStoredTheme())
 
 const queryClient = new QueryClient({
     defaultOptions: {

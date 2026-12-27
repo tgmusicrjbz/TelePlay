@@ -1,0 +1,9 @@
+.ny .ny-shell { width: min(100%, 68rem); margin-inline: auto; padding: clamp(12px, 3vw, 28px); }
+.ny .ny-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 850px) {
+  .ny .ny-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+@media (max-width: 600px) {
+  .ny .ny-sheet { margin-block: auto max(12px, env(safe-area-inset-bottom)); }
+  .ny .ny-nav .ny-button { flex-direction: column; gap: 2px; font-size: .88em; }
+}

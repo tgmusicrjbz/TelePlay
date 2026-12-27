@@ -1046,7 +1046,7 @@ class TTSQueue:
                     media = message.audio
                 if media is None:
                     raise RuntimeError("ذخیره خروجی صوتی در کمد کامل نشد.")
-                record = File(
+                record = File(activity_source="tts",
                     user_id=user.id, folder_id=folder_id, file_id=media.file_id,
                     file_unique_id=media.file_unique_id, channel_message_id=message.id,
                     storage_channel_id=target_channel, file_name=output_path.name,

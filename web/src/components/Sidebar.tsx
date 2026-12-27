@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AudioLines, ChevronDown, Download, ListMusic, Settings, Warehouse } from 'lucide-react';
+import { AudioLines, Download, ListMusic, Settings, Warehouse } from 'lucide-react';
+import CustomSelect from './CustomSelect';
 import { useWorkspaces } from '../lib/api';
 import { switchWorkspace } from '../lib/workspaces';
 import { useAppStore } from '../lib/store';
@@ -32,6 +33,8 @@ export default function Sidebar() {
     // هم‌پخش موقتاً از ناوبری ثابت برداشته شده و از ابزارها/منوهای مربوط
     // به پلی‌لیست قابل دسترسی می‌ماند. این کار در موبایل افقی هم جا را آزاد می‌کند.
     const visibleItems = isSharedWorkspace ? items.filter(item => item.section !== 'playlists') : items;
+    const dockOrder: NavSection[] = ['speech','playlists','files','downloads','settings'];
+    const dockItems = [...visibleItems].sort((a,b)=>dockOrder.indexOf(a.section)-dockOrder.indexOf(b.section));
     const isSelected = (section: NavSection) => section === 'speech'
         ? activeSection === 'settings' && settingsView === 'tts'
         : activeSection === section && (section !== 'settings' || settingsView !== 'tts');
@@ -64,14 +67,14 @@ export default function Sidebar() {
                 <span className="text-[11px] font-black tracking-tight">کمد</span>
             </button>
             {(workspaces.length>1||isSharedWorkspace)&&<div className="relative mt-2 w-full px-2.5">
-                <select aria-label="تغییر کمد فعال" title={activeWorkspace?.name || 'تغییر کمد فعال'} value={activeWorkspace?.user_id ?? ''} onChange={event=>{
-                    const next=workspaces.find(space=>String(space.user_id)===event.target.value);
-                    if(next) switchWorkspace(next);
-                }} className="input h-9 w-full appearance-none truncate !pl-6 !pr-2 text-[11px]">
-                    {!activeWorkspace&&<option value="" disabled>انتخاب کمد</option>}
-                    {workspaces.map(space=><option key={space.user_id} value={space.user_id}>{space.permission==='owner'?'کمد من':space.name}</option>)}
-                </select>
-                <ChevronDown aria-hidden="true" className="pointer-events-none absolute left-4 top-3 h-3 w-3 text-dark-300"/>
+                <CustomSelect ariaLabel="تغییر کمد فعال" value={activeWorkspace?.user_id ?? null}
+                    className="[&>button]:!gap-1 [&>button]:!px-1.5 [&>button]:!text-xs min-[1200px]:[&>button]:!px-3"
+                    searchLabel="جست‌وجوی کمد" menuMinWidth={216} searchable={workspaces.length>6}
+                    options={workspaces.map(space=>({value:space.user_id,label:space.permission==='owner'?'کمد من':space.name,icon:<Warehouse size={16} className="hidden shrink-0 min-[1200px]:block"/>}))}
+                    onChange={id=>{
+                        const next=workspaces.find(space=>space.user_id===id);
+                        if(next&&next!==activeWorkspace) switchWorkspace(next);
+                    }}/>
             </div>}
             <nav className="mt-5 flex w-full flex-1 flex-col gap-1.5 px-2.5" aria-label="بخش‌های اصلی">
                 {visibleItems.map(({ section, label, icon: Icon }) => {
@@ -84,13 +87,12 @@ export default function Sidebar() {
             </nav>
         </aside>
 
-        <nav className={`komod-bottom-dock ${isSharedWorkspace ? 'grid-cols-4' : 'grid-cols-5'} md:hidden`} aria-label="نوار اصلی">
-            {visibleItems.map(({ section, shortLabel, label, icon: Icon }) => {
+        <nav dir="rtl" className="komod-bottom-dock grid-cols-5 md:hidden" aria-label="نوار اصلی">
+            {dockItems.map(({ section, shortLabel, label, icon: Icon }) => {
                 const selected = isSelected(section);
-                return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} className={`komod-dock-item ${selected ? 'is-active' : ''}`}>
+                return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} data-section={section} className={`komod-dock-item ${isSharedWorkspace && section==='speech'?'col-span-2':''} ${selected ? 'is-active' : ''}`}>
                     <span className="komod-dock-icon"><Icon className="h-[1.35rem] w-[1.35rem]" strokeWidth={selected ? 2.45 : 1.9} /></span>
                     <span className="komod-dock-label">{shortLabel}</span>
-                    <span className="komod-dock-dot" aria-hidden="true" />
                 </button>;
             })}
         </nav>

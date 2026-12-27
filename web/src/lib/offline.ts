@@ -222,6 +222,7 @@ async function performFileOffline(owner:number|undefined, file: TelegramFile, on
             resetStallTimer();
             try {
                 const response = await api.get<Blob>(source, {
+                    params: { offline: 1 },
                     responseType:'blob', timeout:0, signal:controller.signal,
                     headers:ranged?{Range:`bytes=${offset}-${Math.min(total,offset+pieceSize)-1}`}:undefined,
                     onDownloadProgress:event=>{

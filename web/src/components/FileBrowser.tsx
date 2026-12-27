@@ -27,7 +27,7 @@ import Sidebar from './Sidebar';
 import QuickAppearanceMenu from './QuickAppearanceMenu';
 import Toasts from './Toasts';
 import CustomSelect from './CustomSelect';
-import { applyTheme, getStoredTheme } from '../lib/theme';
+
 import { publishLocalTransfer } from '../lib/transfers';
 import { folderTreeLabel } from '../lib/folderTreeLabel';
 import PackCard from './PackCard';
@@ -680,7 +680,7 @@ export default function FileBrowser() {
     const [isSelecting, setIsSelecting] = useState(false);
     const selectionStart = useRef({ x: 0, y: 0 });
 
-    useEffect(() => applyTheme(getStoredTheme()), []);
+
 
     useEffect(() => {
         if (!serverOnline) return;
@@ -1875,7 +1875,7 @@ export default function FileBrowser() {
                     )}
                     {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
                     <div className="mx-auto mb-4 flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className={`flex min-w-0 items-center gap-3 ${activeSection==='files'?'rounded-[1.4rem] border border-white/[.065] bg-gradient-to-l from-primary-500/[.08] via-dark-900/55 to-transparent px-3 py-3 sm:px-4':''}`}>
+                        <div className={`page-heading flex min-w-0 items-center gap-3 ${activeSection==='files'?'rounded-[1.4rem] border border-white/[.065] bg-gradient-to-l from-primary-500/[.08] via-dark-900/55 to-transparent px-3 py-3 sm:px-4':''}`}>
                             {activeSection==='files'&&<span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-primary-300/15 bg-primary-500/15 text-primary-200 shadow-lg shadow-primary-950/10">{breadcrumbs.length>1?<FolderIcon className="h-5 w-5"/>:<Home className="h-5 w-5"/>}</span>}
                             <div className="min-w-0 flex-1">
                                 <h1 className="truncate text-2xl font-black tracking-tight text-white sm:text-3xl">{sectionTitle}</h1>

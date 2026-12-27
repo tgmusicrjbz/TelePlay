@@ -1,5 +1,6 @@
 """One bot message per completed link batch and durable report contents."""
 import os
+from datetime import datetime, timedelta
 import sys
 import tempfile
 import unittest
@@ -17,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.database import Base, async_session, engine
 from app.link_batch_reports import create_batch_report, finish_batch_if_ready, list_batch_reports
-from app.models import File, TelegramGroupSettings, User
+from app.models import File, FileActivity, TelegramGroupSettings, User
 from app.processing_jobs import create_job, update_job
-from app.routers.accounts import admin_analytics
+from app.routers.accounts import admin_analytics, user_file_activity
 from app.routers.delivery import list_approved_groups
 
 
@@ -58,6 +59,34 @@ class LinkBatchReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(reports), 1)
         self.assertTrue(reports[0]["sent_to_bot"])
         self.assertEqual([item["state"] for item in reports[0]["items"]], ["done", "error"])
+
+    async def test_file_history_counts_successful_files_and_separates_shared_downloads(self):
+        async with async_session() as db:
+            other = User(telegram_id=56789)
+            db.add(other)
+            item = File(user_id=self.user_id, file_id="x", file_unique_id="x", channel_message_id=1,
+                        activity_kind="import", activity_source="youtube", storage_channel_id=-10055,
+                        file_name="movie.mp4", file_size=500, file_type="video")
+            db.add(item)
+            await db.flush()
+            db.add(FileActivity.for_file(item, other.id, "download", "device"))
+            old = FileActivity.for_file(item, other.id, "download", "offline")
+            old.created_at = datetime.utcnow() - timedelta(days=9)
+            db.add(old)
+            await db.commit()
+            report = await admin_analytics(days=7, _=other, db=db)
+            owner, viewer = report["users"]
+            self.assertEqual((owner["added_files"], owner["downloads"], owner["sources"]), (1, 1, {"youtube": 1}))
+            self.assertEqual((viewer["added_files"], viewer["downloads"], viewer["sources"]), (0, 1, {"device": 1}))
+            today = datetime.utcnow().date()
+            details = await user_file_activity(other.id, today, today, 0, other, db)
+            self.assertEqual(len(details["items"]), 1)
+            row = details["items"][0]
+            self.assertEqual((row["name"], row["storage"], row["source"]), ("movie.mp4", "personal", "device"))
+            item.is_hidden = True
+            await db.commit()
+            details = await user_file_activity(other.id, today, today, 0, other, db)
+            self.assertIsNone(details["items"][0]["name"])
 
     async def test_analytics_and_approved_groups_are_scoped_to_expected_data(self):
         async with async_session() as db:
