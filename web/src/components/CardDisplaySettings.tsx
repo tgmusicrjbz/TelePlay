@@ -17,10 +17,13 @@ export default function CardDisplaySettings({ children }: { children?: ReactNode
         saveCardDisplayPreferences(next);
     };
 
-    const list = prefs.desktopList ?? {...prefs,fileTags:tags?.show_file_tags??false};
-    const changeList = (key: keyof DisplayFields) => {
-        const { desktopList, splitDrawerContents: _split, ...fields } = prefs;
-        const next = { ...prefs, desktopList:{ ...(desktopList ?? {...fields,fileTags:tags?.show_file_tags??false}), [key]:!list[key] } };
+    const { desktopList, mobileList, splitDrawerContents: _split, ...fields } = prefs;
+    const listViews = [
+        ['mobileList','موبایل',mobileList],
+        ['desktopList','دسکتاپ',desktopList],
+    ] as const;
+    const updateList = (scope: 'desktopList'|'mobileList', value?: DisplayFields) => {
+        const next = {...prefs, [scope]:value};
         setPrefs(next);
         saveCardDisplayPreferences(next);
     };
@@ -36,16 +39,19 @@ export default function CardDisplaySettings({ children }: { children?: ReactNode
                     onClick={()=>{const next={...prefs,splitDrawerContents:Boolean(index)};setPrefs(next);saveCardDisplayPreferences(next)}}>{label}</button>)}
             </div>
         </fieldset>
-        <details className="border-y border-white/10 py-2">
-            <summary className="cursor-pointer py-2 text-sm font-semibold">فیلدهای نمای فهرست در دسکتاپ</summary>
+        {listViews.map(([scope,device,saved])=>{
+            const list = saved ?? {...fields,folderDate:scope==='desktopList' && fields.folderDate,fileTags:tags?.show_file_tags??false};
+            return <details key={scope} className="border-b border-white/10 pb-2">
+            <summary className="cursor-pointer py-2 text-sm font-semibold">فیلدهای نمای فهرست در {device}</summary>
             <div className="grid gap-x-3 sm:grid-cols-2">
                 {listOptions.map(([key,label])=><label key={key} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-                    <input className="h-4 w-4 accent-primary-500" type="checkbox" checked={list[key]} onChange={()=>changeList(key)}/>{label}
+                    <input className="h-4 w-4 accent-primary-500" type="checkbox" checked={list[key]} onChange={()=>updateList(scope,{...list,[key]:!list[key]})}/>{label}
                 </label>)}
             </div>
-            {prefs.desktopList && <button className="btn-secondary mt-2 text-xs" onClick={()=>{const next={...prefs,desktopList:undefined};setPrefs(next);saveCardDisplayPreferences(next)}}>هماهنگ با کارت‌ها</button>}
-        </details>
-        <h4 className="text-sm font-semibold">نمای کارت‌ها و فهرست موبایل</h4>
+            {saved && <button className="btn-secondary mt-2 text-xs" onClick={()=>updateList(scope)}>هماهنگ با کارت‌ها</button>}
+        </details>;
+        })}
+        <h4 className="text-sm font-semibold">نمای کارت‌ها</h4>
         <div className="grid gap-2 sm:grid-cols-2">
             {children}
             {options.map(([key,label]) => <button type="button" role="switch" aria-checked={prefs[key]} key={key} onClick={() => toggle(key)} className="flex items-center gap-3 rounded-2xl border border-white/[.07] bg-dark-800/45 p-3 text-right transition hover:bg-dark-800/70">

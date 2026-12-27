@@ -147,6 +147,7 @@ class TagDefinition(BaseModel):
     category: str = Field(default="", max_length=40)
     parent: str = Field(default="", max_length=40)
     hidden: bool = False
+    manual: bool = True
 
 
 class TagRename(BaseModel):

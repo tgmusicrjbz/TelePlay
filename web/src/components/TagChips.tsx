@@ -72,8 +72,8 @@ export default function TagChips({ tags, editable = false, compact = false, show
     const visible=compact?tags.slice(0,Math.max(1,prefs.display_limit||2)):tags;
     return <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">{visible.map(tag => {
         const color = tagColor(tag);
-        return <span key={tag} className="relative inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold" style={{color,borderColor:`${color}55`,backgroundColor:`${color}18`}}>
-            <span className="ml-1 h-1.5 w-1.5 rounded-full" style={{backgroundColor:color}}/>#{tag}
+        return <span key={tag} className="relative inline-flex max-w-full items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold" style={{color,borderColor:`${color}55`,backgroundColor:`${color}18`}}>
+            <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full" style={{backgroundColor:color}}/><span className="truncate" title={tag}>#{tag}</span>
             {editable && <input type="color" value={color} aria-label={`رنگ تگ ${tag}`} title={`انتخاب رنگ ${tag}`} className="absolute inset-0 cursor-pointer opacity-0" onChange={event=>saveTagColor(tag,event.target.value)}/>}
         </span>;
     })}{compact&&tags.length>visible.length&&<span className="rounded-full bg-white/[.06] px-2 py-1 text-[10px] text-dark-400">+{tags.length-visible.length}</span>}</div>;

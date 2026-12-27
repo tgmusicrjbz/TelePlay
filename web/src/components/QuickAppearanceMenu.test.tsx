@@ -37,6 +37,19 @@ describe('QuickAppearanceMenu',()=>{
   expect(screen.getAllByRole('button',{name:'اقیانوسی'})).toHaveLength(2);
   expect(JSON.parse(localStorage.getItem('komod-quick-modes')||'[]')).toContain('ocean');
  });
+ it('pins a flat palette and switches to it from the classic design',()=>{
+  localStorage.removeItem('komod-quick-palettes');
+  render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'دسترسی سریع'}));
+  fireEvent.click(screen.getByRole('button',{name:'انتخاب گزینه‌های منوی سریع'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'سیگنال'}));
+  expect(JSON.parse(localStorage.getItem('komod-quick-palettes')!)).toEqual(['signal']);
+  fireEvent.click(screen.getByRole('button',{name:'پایان ویرایش'}));
+  fireEvent.click(screen.getByRole('button',{name:'سیگنال'}));
+  expect(useAppearance.getState().prefs).toMatchObject({design:'notionyar',palette:'signal'});
+  expect(screen.queryByRole('button',{name:'مرکبات'})).toBeNull();
+  localStorage.removeItem('komod-quick-palettes');
+ });
  it('offers saved custom colors in the quick menu',()=>{
   localStorage.setItem('komod-saved-colors',JSON.stringify([{color:'#123ABC',name:'آبی شخصی'}]));
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);

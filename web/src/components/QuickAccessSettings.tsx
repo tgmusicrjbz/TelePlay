@@ -1,3 +1,4 @@
+import { QuickPalettes } from './AppearanceSettings';
 import { CheckSquare } from './Checks';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Folder as FolderIcon, Square } from 'lucide-react';
@@ -35,6 +36,10 @@ export default function QuickAccessSettings() {
     const toggleFolder = (id: number) => { const next = folders.includes(id) ? folders.filter(item => item !== id) : [...folders, id]; setFolders(next); saveQuickFolders(next); };
 
     return <div className="mt-4 space-y-2">
+        <details className={disclosureClass}>
+            <summary className={summaryClass}>پوسته‌های طراحی تخت<ChevronDown className="h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary>
+            <div className="border-t border-white/[.06] p-3"><QuickPalettes editing/></div>
+        </details>
         {classic && <details className={disclosureClass}>
             <summary className={summaryClass}>پوسته‌های منوی سریع<ChevronDown className="h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary>
             <div className="grid grid-cols-2 gap-2 border-t border-white/[.06] p-3 sm:grid-cols-3">{(Object.keys(appearanceThemes) as AppearanceMode[]).map(value => <button type="button" key={value} role="checkbox" aria-checked={modes.includes(value)} onClick={() => toggleMode(value)} className={`flex min-h-11 items-center gap-2 rounded-xl border px-2 text-right text-xs ${modes.includes(value) ? 'border-primary-400/40 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><span className="h-6 w-6 shrink-0 rounded-lg border border-white/10" style={{background:`linear-gradient(140deg,${appearanceThemes[value].colors[0]},${appearanceThemes[value].colors[1]})`}}/><span className="min-w-0 flex-1 truncate">{appearanceThemes[value].label}</span><SelectionBox checked={modes.includes(value)}/></button>)}</div>

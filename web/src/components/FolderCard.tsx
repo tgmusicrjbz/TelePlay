@@ -136,6 +136,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
 
                 <div className="min-w-0 flex-1">
                     <p className={`flex items-center gap-1.5 font-medium truncate text-sm transition-colors ${selected ? 'text-primary-300' : 'text-white group-hover:text-primary-300'}`}><span className="truncate">{folder.name}</span></p>
+                    {cardDisplay.folderDate && folder.updated_at && <time className="block text-xs text-dark-400 md:hidden" dateTime={folder.updated_at}>{formatPersianDate(folder.updated_at)}</time>}
                     {cardDisplay.folderCount&&folder.file_count>0&&<p className="mt-0.5 text-xs text-dark-400 md:hidden">
                         {folder.file_count.toLocaleString('fa-IR')} فایل
                     </p>}

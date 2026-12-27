@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { type TelegramFile } from '../lib/api';
 import { defaultCardDisplay, getCardDisplayPreferences, saveCardDisplayPreferences } from '../lib/cardDisplay';
 import CardDisplaySettings from './CardDisplaySettings';
 import FileCard from './FileCard';
-import { tagTree } from './TagSettingsPanel';
+import TagSettingsPanel, { tagTree } from './TagSettingsPanel';
 import { visibleCaption } from './TagChips';
 
 afterEach(()=>{
@@ -37,13 +37,16 @@ it('keeps the desktop fields independent from card settings and saves drawer lay
     client.setQueryData(['tag-settings'],{tags:[],show_file_tags:false,display_limit:2});
     const view=render(<QueryClientProvider client={client}><CardDisplaySettings/></QueryClientProvider>);
     fireEvent.click(view.getByText('فیلدهای نمای فهرست در دسکتاپ'));
-    fireEvent.click(view.getByLabelText('حجم فایل'));
-    fireEvent.click(view.getByLabelText('تگ‌ها'));
+    const desktop=within(view.getByText('فیلدهای نمای فهرست در دسکتاپ').closest('details')!);
+    const mobile=within(view.getByText('فیلدهای نمای فهرست در موبایل').closest('details')!);
+    fireEvent.click(desktop.getByLabelText('حجم فایل'));
+    fireEvent.click(desktop.getByLabelText('تگ‌ها'));
+    fireEvent.click(mobile.getByLabelText('نوع فایل'));
     fireEvent.click(view.getByText('کنار هم'));
     const prefs=getCardDisplayPreferences();
-    expect(prefs).toMatchObject({fileSize:true,splitDrawerContents:false,desktopList:{fileSize:false,fileTags:true}});
+    expect(prefs).toMatchObject({fileSize:true,splitDrawerContents:false,desktopList:{fileSize:false,fileTags:true},mobileList:{fileSize:true,fileType:false,fileTags:false}});
     expect(JSON.parse(localStorage.getItem('komod-card-display')!)).toEqual(prefs);
-    fireEvent.click(view.getByText('هماهنگ با کارت‌ها'));
+    fireEvent.click(desktop.getByText('هماهنگ با کارت‌ها'));
     expect(getCardDisplayPreferences().desktopList).toBeUndefined();
     view.unmount();
 });
@@ -58,5 +61,28 @@ it.each(['grid','list'] as const)('shows a loading skeleton without raw zeroes i
     expect(view.container.textContent).not.toContain('0');
     fireEvent.load(view.getByAltText('sample'));
     expect(view.container.querySelector('.playlist-cover-shimmer')).toBeNull();
+    view.unmount();
+});
+
+it('keeps discovered tags separate and selects all matching tags, including collapsed descendants',()=>{
+    const client=new QueryClient({defaultOptions:{queries:{staleTime:Infinity}}});
+    client.setQueryData(['tag-settings'],{tags:[
+        {name:'برنامه',manual:true},{name:'مجموعه',parent:'برنامه',manual:true},
+        {name:'خبر',manual:false},{name:'هنر',manual:false},
+    ],excluded_tags:[],show_file_tags:false,display_limit:2});
+    const panel=(section:string)=><QueryClientProvider client={client}><TagSettingsPanel key={section} activeSection={section}/></QueryClientProvider>;
+    const view=render(panel('tags-library'));
+    expect(view.queryByLabelText('انتخاب خبر')).toBeNull();
+    fireEvent.click(view.getByLabelText('زیرتگ‌های برنامه'));
+    fireEvent.click(view.getByText(/انتخاب همه/));
+    fireEvent.click(view.getByLabelText('زیرتگ‌های برنامه'));
+    expect(view.getByLabelText('انتخاب مجموعه')).toHaveAttribute('aria-checked','true');
+    view.rerender(panel('tags-discovered'));
+    expect(view.queryByLabelText('انتخاب برنامه')).toBeNull();
+    fireEvent.change(view.getByLabelText('جست‌وجوی تگ‌ها'),{target:{value:'خبر'}});
+    fireEvent.click(view.getByText(/انتخاب همه/));
+    expect(view.getByLabelText('انتخاب خبر')).toHaveAttribute('aria-checked','true');
+    expect(view.queryByLabelText('انتخاب هنر')).toBeNull();
+    expect(view.getByText('افزودن به تگ‌های من')).toBeInTheDocument();
     view.unmount();
 });

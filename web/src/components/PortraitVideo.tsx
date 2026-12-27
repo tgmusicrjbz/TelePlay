@@ -188,10 +188,10 @@ export function VideoCaption({ title, text, onOpen }: { title: string; text?: st
     </div>;
 }
 
-export function VideoCaptionSheet({ title, text, onClose }: { title: string; text: string; onClose: () => void }) {
+export function VideoCaptionSheet({ title, text, onClose, label='توضیحات ویدیو' }: { label?: string; title: string; text: string; onClose: () => void }) {
     return <div className="portrait-details" dir="rtl">
         <button type="button" className="portrait-dismiss" aria-label="بستن توضیحات" onClick={onClose} />
-        <section className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label="توضیحات ویدیو">
+        <section className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label={label}>
             <header>
                 <h2 dir="auto">{title}</h2>
                 <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>

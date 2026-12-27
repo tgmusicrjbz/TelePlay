@@ -1822,3 +1822,8 @@
 @media (prefers-reduced-motion: reduce) {
   .komod-menu-switch::before { transition: none; }
 }
+
+.komod-player [data-player-cover].audio-cover { pointer-events: auto; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .komod-player [data-player-cover].audio-cover { translate: var(--cover-shift, 0) 0; transition: translate .14s ease-out; }
+}

@@ -1,3 +1,4 @@
+import { palettes } from './appearance';
 import { appearanceThemes, colorThemes, type AppearanceMode, type ColorTheme } from './theme';
 
 export type QuickColor = ColorTheme | `#${string}`;
@@ -7,6 +8,21 @@ const colorsKey='komod-quick-colors';
 const modesKey='komod-quick-modes';
 const foldersKey='komod-quick-folders';
 export const quickAccessChanged='komod-quick-access-changed';
+
+const palettesKey='komod-quick-palettes';
+type Palette = keyof typeof palettes;
+export const allPalettes=Object.keys(palettes) as Palette[];
+export function getQuickPalettes(defaults:Palette[]=allPalettes):Palette[]{
+    try {
+        const saved=JSON.parse(localStorage.getItem(palettesKey)||'null');
+        if(Array.isArray(saved)) return allPalettes.filter(value=>saved.includes(value));
+    } catch { /* use defaults */ }
+    return defaults;
+}
+export function saveQuickPalettes(values:Palette[]){
+    localStorage.setItem(palettesKey,JSON.stringify(values));
+    window.dispatchEvent(new Event(quickAccessChanged));
+}
 
 export function getQuickModes():AppearanceMode[]{
     try {const saved=JSON.parse(localStorage.getItem(modesKey)||'null');if(Array.isArray(saved))return [...new Set(saved.filter((value):value is AppearanceMode=>typeof value==='string'&&value in appearanceThemes))]}catch{/* use defaults */}

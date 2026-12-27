@@ -51,7 +51,7 @@ export interface RoomMessage { id:number; user_id:number; name:string; content:s
 export interface WatchRoom { id:string; name:string; theme:string; has_password:boolean; max_members:number; chat_enabled:boolean; voice_enabled:boolean; queue_visible_to_viewers:boolean; current_index:number; playback_position:number; playback_rate:number; is_playing:boolean; state_updated_at:string; expires_at:string; created_at:string; owner_user_id:number; owner_name:string; my_role:'owner'|'controller'|'viewer'|null; members:RoomMember[]; items:TelegramFile[]; messages?:RoomMessage[]; }
 export interface RoomCreatePayload { name:string; theme:string; password?:string; expires_in_minutes:number; max_members:number; chat_enabled:boolean; voice_enabled:boolean; queue_visible_to_viewers?:boolean; playlist_id?:number; file_ids:number[]; allowed_users:string[]; controllers:string[]; }
 export interface AccountPreferences { delete_storage_files: boolean; youtube_caption_template: string; instagram_caption_template: string; incoming_routing_mode:'all'|'type'; incoming_folder_id:number|null; incoming_type_folders:Partial<Record<'text'|'video'|'audio'|'image'|'document',number|null>>; }
-export interface TagDefinition { name: string; color: string; category?: string; parent?:string; hidden?:boolean; file_count?: number; }
+export interface TagDefinition { name: string; color: string; category?: string; parent?:string; hidden?:boolean; manual?:boolean; file_count?: number; }
 export interface TagSettings { tags: TagDefinition[]; excluded_tags: string[]; show_file_tags: boolean; display_limit: number; }
 export interface SavedFilter {
     id: string;

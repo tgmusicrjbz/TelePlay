@@ -11,7 +11,7 @@ const sortOptions = [{value:'created:desc',label:'تازه‌ترین'},{value:'
 
 
 const keyOf = (value:string)=>value.trim().replace(/^#+/,'').trim().toLocaleLowerCase('fa');
-const emptyTag:TagDefinition={name:'',color:'#a855f7',category:'',parent:''};
+const emptyTag:TagDefinition={manual:true,name:'',color:'#a855f7',category:'',parent:''};
 const count=(n:number)=>n.toLocaleString('fa-IR');
 
 function toggle<T>(selected:Set<T>,value:T){
@@ -72,16 +72,16 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
     const [excludedInput,setExcludedInput]=useState('');
     const [onlyHidden,setOnlyHidden]=useState(false);
     const [error,setError]=useState('');
+    const discovered=activeSection==='tags-discovered';
     const isCaptions=activeSection==='tags-captions';
     const tags=data?.tags||[];
+    const library=useMemo(()=>tags.filter(tag=>(tag.manual===false)===discovered),[tags,discovered]);
     const excludedTags=data?.excluded_tags||[];
     const byName=new Map(tags.map(tag=>[keyOf(tag.name),tag]));
     const pending=update.isPending||removeCaptions.isPending||removeTags.isPending;
     const [categoryFilter,setCategoryFilter]=useState('');
-    const rows=useMemo(()=>{
-        const visible=tags.filter(tag=>!!tag.hidden===onlyHidden && (!categoryFilter||tag.category===categoryFilter));
-        return tagTree(visible,query,collapsed,byCount);
-    },[tags,query,collapsed,byCount,onlyHidden,categoryFilter]);
+    const visible=useMemo(()=>library.filter(tag=>!!tag.hidden===onlyHidden && (!categoryFilter||tag.category===categoryFilter)),[library,onlyHidden,categoryFilter]);
+    const rows=useMemo(()=>tagTree(visible,query,collapsed,byCount),[visible,query,collapsed,byCount]);
     const blockedParents=new Set<string>();
     if(editor?.original){
         blockedParents.add(editor.original);
@@ -90,7 +90,11 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
         }
     }
     const captionRows=(captions.data||[]).filter(item=>keyOf(item.name).includes(keyOf(query))&&(!onlyHidden||byName.get(keyOf(item.name))?.hidden));
-    const categories=Array.from(new Set(tags.map(tag=>tag.category||'').filter(Boolean)));
+    const selectable=isCaptions?captionRows.map(item=>item.name):visible
+        .filter(tag=>keyOf(`${tag.name} ${tag.category||''}`).includes(keyOf(query)))
+        .map(tag=>tag.name);
+    const allSelected=selectable.length>0&&selectable.every(name=>selected.has(name));
+    const categories=Array.from(new Set(library.map(tag=>tag.category||'').filter(Boolean)));
     const report=(e:any)=>{
         const detail=e?.response?.data?.detail;
         const message=typeof detail==='string'?detail:'ذخیره انجام نشد. دوباره تلاش کن.';
@@ -112,9 +116,9 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
         const name=draft.name.trim().replace(/^#+/,'').trim().replace(/\s+/g,' ');
         if(!name||/[,،;؛#]/.test(name)){setError('نام تگ را بدون ویرگول، نقطه‌ویرگول یا علامت # وارد کن.');return}
         const duplicate=byName.get(keyOf(name));
-        if(duplicate&&duplicate.name!==original){setError('تگی با این نام وجود دارد.');return}
-        const next=tags.filter(tag=>tag.name!==original).map(tag=>original&&tag.parent===original?{...tag,parent:name}:tag);
-        next.push({...draft,name,category:draft.category?.trim()});
+        if(duplicate&&duplicate.name!==original&&(original||duplicate.manual!==false)){setError('تگی با این نام وجود دارد.');return}
+        const next=tags.filter(tag=>tag.name!==original&&tag!==duplicate).map(tag=>original&&tag.parent===original?{...tag,parent:name}:tag);
+        next.push({...draft,name,manual:true,category:draft.category?.trim()});
         if(await save(next,excludedTags,original&&original!==name?{previous:original,name}:undefined)){
             setEditor(null);
             setSelected(new Set());
@@ -127,11 +131,30 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
         const next=new Map(byName);
         for(const name of names){
             const key=keyOf(name);
-            next.set(key,{...(next.get(key)||{...emptyTag,name}),hidden});
+            next.set(key,{...(next.get(key)||{...emptyTag,name,manual:false}),hidden});
         }
         if(await save([...next.values()])){
             setSelected(new Set());
             if(!hidden && ![...next.values()].some(tag=>tag.hidden)) setOnlyHidden(false);
+        }
+    };
+    const promote=async(names:string[])=>{
+        const next=new Map(byName);
+        for(const name of names){
+            const key=keyOf(name);
+            next.set(key,{...(next.get(key)||{...emptyTag,name}),manual:true,hidden:false});
+        }
+        if(await save([...next.values()])){
+            setSelected(new Set());setOnlyHidden(false);setCategoryFilter('');
+            toast('به تگ‌های من اضافه شد.','success');
+        }
+    };
+    const returnToDiscovered=async()=>{
+        if(await save(tags.map(tag=>selected.has(tag.name)?{...tag,manual:false}:tag))){
+            setSelected(new Set());
+            setCategoryFilter('');
+            setOnlyHidden(false);
+            toast('به شناسایی‌شده منتقل شد. تگ‌های فایل‌ها تغییری نکردند.','success');
         }
     };
     const confirmDelete=async()=>{
@@ -168,25 +191,32 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
     if(activeSection==='tags-exclusions')return <section id="tags-exclusions" className="scroll-mt-24 rounded-3xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-300"><Ban className="h-5 w-5"/></span><div><h2 className="font-bold">استثناهای تشخیص خودکار</h2><p className="text-xs text-dark-400">این واژه‌ها اگر در توضیحات باشند، خودکار به تگ تبدیل نمی‌شوند.</p></div></div><div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input value={excludedInput} onChange={event=>setExcludedInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addExclusion()}}} className="input min-w-0" placeholder="مثلاً تبلیغ"/><button type="button" disabled={!excludedInput.trim()||update.isPending} onClick={addExclusion} className="btn-secondary min-h-11 border-primary-400/25 bg-primary-500/10 px-4 text-primary-100 disabled:opacity-45">افزودن</button></div>{!excludedTags.length&&<p className="mt-3 rounded-xl bg-white/[.035] p-3 text-xs text-dark-300">هنوز استثنایی نداری. واژه‌ای را که نمی‌خواهی خودکار به تگ تبدیل شود، اضافه کن.</p>}{excludedTags.length>0&&<div className="mt-3 grid gap-2 sm:grid-cols-2">{[...excludedTags].sort((a,b)=>a.localeCompare(b,'fa')).map(tag=><span key={tag} className="flex min-w-0 items-center gap-2 rounded-xl border border-amber-400/12 bg-amber-500/[.055] py-2 pr-3 pl-2 text-xs text-amber-100"><span className="min-w-0 flex-1 truncate">#{tag}</span><button onClick={()=>removeExclusion(tag)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-amber-300 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`حذف ${tag}`}><X className="h-3.5 w-3.5"/></button></span>)}</div>}</section>;
     return <section className="settings-card min-w-0 rounded-2xl border border-white/[.07] bg-dark-900/70 p-3 sm:p-5">
         <header className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold">{isCaptions?'تگ‌های توضیحات':'تگ‌های من'} <small className="font-normal text-dark-400">{count(isCaptions?captions.data?.length||0:tags.length)}</small></h2>
-            {isCaptions?<button className="btn-secondary text-xs" aria-pressed={onlyHidden} onClick={()=>setOnlyHidden(!onlyHidden)}>{onlyHidden?'نمایش همه':'فقط مخفی‌ها'}</button>
-                :<button className="btn-primary flex items-center gap-1 text-sm" onClick={()=>startEdit(emptyTag)}><Plus className="h-4 w-4"/>تگ جدید</button>}
+            <h2 className="font-bold">{isCaptions?'تگ‌های توضیحات':discovered?'تگ‌های شناسایی‌شده':'تگ‌های من'} <small className="font-normal text-dark-400">{count(isCaptions?captions.data?.length||0:library.length)}</small></h2>
+            {isCaptions?<button className="btn-secondary text-xs" aria-pressed={onlyHidden} onClick={()=>{setOnlyHidden(!onlyHidden);setSelected(new Set())}}>{onlyHidden?'نمایش همه':'فقط مخفی‌ها'}</button>
+                :!discovered&&<button className="btn-primary flex items-center gap-1 text-sm" onClick={()=>startEdit(emptyTag)}><Plus className="h-4 w-4"/>تگ جدید</button>}
         </header>
-        <p className="mt-2 text-xs leading-6 text-dark-400">{isCaptions?'مخفی کردن، تگ را در پیش‌نمایش و روی کارت‌ها پنهان می‌کند. متن اصلی در ویرایشگر می‌ماند. حذف از توضیحات، تگ‌های دستی را تغییر نمی‌دهد.':'برای دیدن یا افزودن فایل، نام تگ را بزن. با دکمهٔ + کنار هر تگ، زیرتگ بساز.'}</p>
+        <p className="mt-2 text-xs leading-6 text-dark-400">{isCaptions?'مخفی کردن، تگ را در پیش‌نمایش و روی کارت‌ها پنهان می‌کند. متن اصلی در ویرایشگر می‌ماند. حذف از توضیحات، تگ‌های دستی را تغییر نمی‌دهد.':discovered?'این تگ‌ها روی فایل‌ها پیدا شده‌اند. برای مرتب کردنشان، آن‌ها را به تگ‌های من اضافه کن.':'برای دیدن یا افزودن فایل، نام تگ را بزن. با دکمهٔ + کنار هر تگ، زیرتگ بساز.'}</p>
         <div className="my-3 flex items-center gap-2">
             <label className="relative min-w-0 flex-1"><Search className="absolute right-3 top-3 h-4 w-4 text-dark-400"/>
-                <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="جست‌وجوی تگ‌ها" aria-label="جست‌وجوی تگ‌ها" className="input h-10 w-full !pr-9"/>
+                <input type="search" value={query} onChange={e=>{setQuery(e.target.value);setSelected(new Set())}} placeholder="جست‌وجوی تگ‌ها" aria-label="جست‌وجوی تگ‌ها" className="input h-10 w-full !pr-9"/>
             </label>
             {!isCaptions&&<button className="btn-secondary text-xs" aria-pressed={byCount} onClick={()=>setByCount(!byCount)}>{byCount?'پراستفاده‌ترین':'دسته و نام'}</button>}
         </div>
-        {!isCaptions && (categories.length>0||tags.some(t=>t.hidden))&&<div className="mb-2 flex min-w-0 gap-1 overflow-x-auto pb-1">
-            {(onlyHidden||tags.some(t=>t.hidden))&&<button type="button" aria-pressed={onlyHidden} onClick={()=>{setOnlyHidden(!onlyHidden);setSelected(new Set());setCategoryFilter('')}}
+        {!isCaptions && (categories.length>0||onlyHidden||library.some(t=>t.hidden))&&<div className="mb-2 flex min-w-0 gap-1 overflow-x-auto pb-1">
+            {(onlyHidden||library.some(t=>t.hidden))&&<button type="button" aria-pressed={onlyHidden} onClick={()=>{setOnlyHidden(!onlyHidden);setSelected(new Set());setCategoryFilter('')}}
                 className={`flex min-h-10 shrink-0 items-center gap-1 rounded-xl px-3 text-xs ${onlyHidden?'app-control-selected':'text-dark-300'}`}>
                 <EyeOff className="h-4 w-4"/>{onlyHidden?'بازگشت به تگ‌ها':'مخفی‌ها'}</button>}
             {['',...categories].map(value=><button key={value} aria-pressed={categoryFilter===value} onClick={()=>{setCategoryFilter(value);setSelected(new Set())}}
                 className={`min-h-10 shrink-0 rounded-xl px-3 text-xs ${categoryFilter===value?'app-control-selected':'text-dark-300'}`}>{value||'همهٔ دسته‌ها'}</button>)}
         </div>}
         <datalist id="tag-categories">{categories.map(item=><option key={item} value={item}/>)}</datalist>
+        {selectable.length>0&&<button type="button" role="checkbox"
+            aria-checked={allSelected?true:selected.size?'mixed':false}
+            onClick={()=>setSelected(allSelected?new Set():new Set(selectable))}
+            className="flex min-h-11 items-center gap-2 px-2 text-xs text-primary-200">
+            {allSelected?<CheckSquare size={16}/>:<Square size={16}/>}
+            {allSelected?'لغو انتخاب همه':'انتخاب همه'} ({count(selectable.length)})
+        </button>}
         {selected.size>0&&<div className="mb-3 rounded-xl bg-primary-500/10 p-2">
             <div className="flex flex-wrap items-center gap-1 text-xs">
                 <strong className="flex-1">{count(selected.size)} انتخاب</strong>
@@ -195,10 +225,13 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
                 {trash([...selected])}
                 <button className="btn-icon" aria-label="لغو انتخاب" onClick={()=>setSelected(new Set())}><X className="h-4 w-4"/></button>
             </div>
-            {!isCaptions&&<div className="mt-1 flex gap-2"><input list="tag-categories" maxLength={40} className="input min-w-0 flex-1 text-xs" placeholder="نام دسته یا خالی برای حذف دسته" value={batchCategory} onChange={e=>setBatchCategory(e.target.value)}/>
+            {(discovered||isCaptions)?<button type="button" disabled={pending} className="btn-secondary mt-1 w-full text-xs" onClick={()=>void promote([...selected])}>افزودن به تگ‌های من</button>:<div className="mt-1 flex gap-2"><input list="tag-categories" maxLength={40} className="input min-w-0 flex-1 text-xs" placeholder="نام دسته یا خالی برای حذف دسته" value={batchCategory} onChange={e=>setBatchCategory(e.target.value)}/>
                 <button disabled={pending} className="btn-secondary flex items-center gap-1 text-xs" onClick={async()=>{
                     if(await save(tags.map(tag=>selected.has(tag.name)?{...tag,category:batchCategory.trim()}:tag))){setSelected(new Set());setBatchCategory('');setCategoryFilter('')}
                 }}><FolderInput className="h-4 w-4"/>انتقال</button></div>}
+            {!discovered&&!isCaptions&&!tags.some(tag=>tag.parent&&selected.has(tag.parent))&&
+                <button type="button" disabled={pending} className="mt-2 min-h-10 w-full text-xs text-primary-200"
+                    onClick={()=>void returnToDiscovered()}>انتقال به شناسایی‌شده بدون حذف از فایل‌ها</button>}
         </div>}
         <div className="divide-y divide-white/[.07]">
             {isCaptions?captionRows.map(({name,count:total})=>{
@@ -206,13 +239,14 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
                 return <div key={name} className="flex min-h-12 items-center gap-1 text-sm">
                     {checkbox(name)}<bdi className="min-w-0 flex-1 truncate text-right">#{name}</bdi>
                     <small className="text-dark-400">{count(total)} فایل</small>
+                    {tag?.manual!==true&&<button className="btn-icon shrink-0" disabled={pending} aria-label={`افزودن ${name} به تگ‌های من`} onClick={()=>void promote([name])}><Plus size={16}/></button>}
                     {visibility(name,tag?.hidden)}{trash([name])}
                 </div>;
             }):rows.map(({tag,depth,branch})=><div key={tag.name} className={`flex min-h-14 items-center text-sm ${selected.has(tag.name)?'bg-primary-500/10':''}`}
                 style={{paddingInlineStart:`min(${depth*1.25}rem, 12%)`}}>
                 {checkbox(tag.name)}
                 {branch?<button className="grid h-10 w-6 shrink-0 place-items-center" aria-label={`زیرتگ‌های ${tag.name}`}
-                    disabled={!!query} aria-expanded={!!query||!collapsed.has(tag.name)} onClick={()=>setCollapsed(toggle(collapsed,tag.name))}>
+                    disabled={!!query} aria-expanded={!!query||!collapsed.has(tag.name)} onClick={()=>{setCollapsed(toggle(collapsed,tag.name))}}>
                     <ChevronDown className={`h-4 w-4 ${!query&&collapsed.has(tag.name)?'':'rotate-180'}`}/></button>:<span className="w-6 shrink-0"/>}
                 <button className="flex min-w-0 flex-1 items-center gap-2 py-2 text-right" onClick={()=>setActiveTag(tag)}>
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{background:tag.color}}/>
@@ -221,13 +255,14 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
                     </span>
                     <small className="px-1 text-dark-400">{count(tag.file_count||0)}</small>
                 </button>
+                {discovered?<button className="btn-icon shrink-0" disabled={pending} aria-label={`افزودن ${tag.name} به تگ‌های من`} onClick={()=>void promote([tag.name])}><Plus size={16}/></button>:<>
                 <button className="btn-icon h-9 w-9 shrink-0" aria-label={`افزودن زیرتگ به ${tag.name}`} onClick={()=>startEdit({...emptyTag,parent:tag.name,category:tag.category,color:tag.color})}><Plus className="h-4 w-4"/></button>
-                <button className="btn-icon h-9 w-9 shrink-0" aria-label={`ویرایش ${tag.name}`} onClick={()=>startEdit(tag,tag.name)}><Pencil className="h-4 w-4"/></button>
+                <button className="btn-icon h-9 w-9 shrink-0" aria-label={`ویرایش ${tag.name}`} onClick={()=>startEdit(tag,tag.name)}><Pencil className="h-4 w-4"/></button></>}
                 {trash([tag.name])}
             </div>)}
         </div>
         {isCaptions&&captions.isError?<button className="btn-secondary" onClick={()=>void captions.refetch()}>دریافت توضیحات ناموفق بود. تلاش دوباره</button>:
-            !(isCaptions?captionRows:rows).length&&<p className="py-8 text-center text-sm text-dark-400">{isCaptions&&captions.isLoading?'در حال بررسی توضیحات…':query?'تگی با این عبارت پیدا نشد.':isCaptions?'تگی در این بخش نیست.':'هنوز تگی نساختی.'}</p>}
+            !(isCaptions?captionRows:rows).length&&<p className="py-8 text-center text-sm text-dark-400">{isCaptions&&captions.isLoading?'در حال بررسی توضیحات…':query?'تگی با این عبارت پیدا نشد.':isCaptions||discovered||onlyHidden?'تگی در این بخش نیست.':'هنوز تگی نساختی. از بخش شناسایی‌شده هم می‌توانی تگ اضافه کنی.'}</p>}
         {editor&&<ModalShell title={editor.original?'ویرایش تگ':'تگ جدید'} onClose={()=>setEditor(null)}>
             <form className="space-y-4" onSubmit={event=>{event.preventDefault();void submit()}}>
                 <div className="flex items-end gap-2">
@@ -235,7 +270,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
                     <label className="min-w-0 flex-1 text-sm">نام تگ<input autoFocus maxLength={40} required value={editor.draft.name} className="input mt-1 w-full" onChange={e=>setEditor({...editor,draft:{...editor.draft,name:e.target.value}})}/></label>
                 </div>
                 <CustomSelect label="تگ والد" searchable searchLabel="جست‌وجوی تگ والد" value={editor.draft.parent||''}
-                    options={[{value:'',label:'بدون والد'},...tags.filter(tag=>!blockedParents.has(tag.name)).map(tag=>({value:tag.name,label:tag.name,color:tag.color}))]}
+                    options={[{value:'',label:'بدون والد'},...library.filter(tag=>!blockedParents.has(tag.name)).map(tag=>({value:tag.name,label:tag.name,color:tag.color}))]}
                     onChange={parent=>setEditor({...editor,draft:{...editor.draft,parent}})}/>
                 <label className="block text-sm">دسته<input list="tag-categories" maxLength={40} value={editor.draft.category||''} className="input mt-1 w-full" onChange={e=>setEditor({...editor,draft:{...editor.draft,category:e.target.value}})}/></label>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!editor.draft.hidden} onChange={e=>setEditor({...editor,draft:{...editor.draft,hidden:e.target.checked}})}/>مخفی در کارت‌ها و پیش‌نمایش توضیحات</label>

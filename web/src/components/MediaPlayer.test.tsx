@@ -18,14 +18,14 @@ afterEach(() => {
     useAppStore.getState().clearQueue();
 });
 
-function renderPortraitPlayer(description: string | null = null) {
+function renderPortraitPlayer(description: string | null = null, type='video') {
     vi.stubGlobal('innerWidth', 390);
     vi.stubGlobal('innerHeight', 844);
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(()=>{});
     const queue = [1,2].map(id=>({
-        id, stream_url:'blob:test-'+id, file_type:'video', file_name:'test-'+id+'.mp4',
+        id, stream_url:'blob:test-'+id, file_type:type, file_name:'test-'+id+(type==='video'?'.mp4':'.mp3'),
         width:1280, height:720, duration:60, description: id === 1 ? description : null,
     } as TelegramFile));
     const store=useAppStore.getState();
@@ -87,4 +87,28 @@ it('uses the landscape player when fullscreen is unavailable and restores orient
     expect(nativePromise).toHaveBeenLastCalledWith('PlayerOrientation', 'setLandscape', { enabled: false });
     expect(player.container.querySelector('.portrait-touch')).toBeTruthy();
     player.unmount();
+});
+
+it('shows the audio caption and only changes tracks on horizontal cover swipes',()=>{
+    const view=renderPortraitPlayer('متن آهنگ','audio');
+    fireEvent.click(view.getByRole('button',{name:'نمایش توضیحات آهنگ'}));
+    expect(view.getByRole('dialog',{name:'توضیحات آهنگ'})).toHaveTextContent('متن آهنگ');
+    fireEvent.keyDown(window,{key:'Escape'});
+    function swipe(dx:number,dy:number){
+        const cover=view.container.querySelector<HTMLElement>('[data-player-cover]')!;
+        cover.setPointerCapture=vi.fn();
+        for(const [type,x,y] of [['pointerdown',150,120],['pointerup',150+dx,120+dy]] as const){
+            const event=new MouseEvent(type,{bubbles:true,clientX:x,clientY:y});
+            Object.assign(event,{pointerId:1,isPrimary:true,pointerType:'touch'});
+            fireEvent(cover,event);
+        }
+    }
+    swipe(-50,100);
+    expect(useAppStore.getState().queueIndex).toBe(0);
+    swipe(-100,5);
+    expect(useAppStore.getState().queueIndex).toBe(1);
+    expect(view.queryByRole('button',{name:'نمایش توضیحات آهنگ'})).toBeNull();
+    swipe(85,-3);
+    expect(useAppStore.getState().queueIndex).toBe(0);
+    view.unmount();
 });

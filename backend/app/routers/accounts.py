@@ -412,7 +412,11 @@ def clean_tag_definitions(raw_tags, *, validate=False) -> list[dict]:
             if validate:
                 raise HTTPException(422, "نام تگ خالی یا تکراری است.")
             continue
-        definitions[key] = dict(name=name, color=color, category=category, parent=parent, hidden=item.get("hidden") is True)
+        # Older clients saved the entire discovery list on every settings change.
+        # Keep customized entries and let users reclaim unmodified suggestions.
+        manual = item.get("manual", bool(category or parent or color != automatic_tag_color(name)))
+        definitions[key] = dict(name=name, color=color, category=category, parent=parent,
+                                hidden=item.get("hidden") is True, manual=manual is True)
         if len(definitions) == 1000:
             break
     resolved = set()
@@ -433,6 +437,7 @@ def clean_tag_definitions(raw_tags, *, validate=False) -> list[dict]:
         if item["parent"]:
             parent = definitions[item["parent"].casefold()]
             item["parent"] = parent["name"]
+            parent["manual"] = True
     return list(definitions.values())
 
 
@@ -487,7 +492,7 @@ async def get_tag_settings(current_user: User = Depends(get_current_user), db: A
     configured = {item["name"].casefold() for item in definitions}
     for key, name in sorted(discovered.items(), key=lambda item: item[1].casefold()):
         if key not in configured and len(definitions) < 1000:
-            definitions.append({"name": name, "color": automatic_tag_color(name), "category": ""})
+            definitions.append({"name": name, "color": automatic_tag_color(name), "category": "", "manual": False})
             configured.add(key)
     return TagSettingsResponse(
         tags=[TagDefinitionResponse(**item, file_count=counts.get(item["name"].casefold(), 0)) for item in definitions],

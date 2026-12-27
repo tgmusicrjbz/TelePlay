@@ -1006,6 +1006,13 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(exact.files[0].id, direct.id)
             discovered = next(item for item in refreshed.tags if item.name == "تگ مستقیم")
             self.assertEqual(discovered.file_count, 1)
+            self.assertFalse(discovered.manual)
+            self.assertTrue(settings.tags[0].manual)
+            saved = await update_tag_settings(TagSettingsUpdate(tags=refreshed.tags), user, db)
+            self.assertFalse(next(item for item in saved.tags if item.name == "تگ مستقیم").manual)
+            discovered.manual = True
+            saved = await update_tag_settings(TagSettingsUpdate(tags=refreshed.tags), user, db)
+            self.assertTrue(next(item for item in saved.tags if item.name == "تگ مستقیم").manual)
             self.assertRegex(discovered.color, r"^#[0-9a-f]{6}$")
 
     async def test_tag_tree_rename_and_cycle(self):

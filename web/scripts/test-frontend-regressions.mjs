@@ -116,7 +116,7 @@ try {
     assert.equal(browserSource.includes('فایل‌ها و کشوها، کنار هم و آمادهٔ دسترسی'), false, 'the redundant cabinet subtitle must stay removed');
     assert.match(browserSource, /hasSelectionActions && <button[^\n]+aria-label="کارهای بیشتر"/, 'mobile selection overflow must be gated by available actions');
     assert.match(browserSource, /mobileMore && hasSelectionActions && <CabinetPopover anchor=\{mobileMore\}/, 'mobile selection overflow must use the anchored, keyboard-dismissible popover');
-    assert.match(browserSource, /data-selection-action-menu className="grid[^"]+min-h-11/, 'mobile selection overflow must display a column of labeled touch actions');
+    assert.match(browserSource, /data-selection-action-menu className="flex flex-nowrap[^"]+overflow-x-auto/, 'mobile selection overflow must keep the touch actions in a single scrollable row');
     const fileCardSource = await readFile(path.resolve(process.cwd(), 'src/components/FileCard.tsx'), 'utf8');
     assert.match(fileCardSource, /!selectionMode && <div className="relative z-30\b[^"]*">\s*<button\s+aria-label="گزینه‌های فایل"/, 'list cards must hide their overflow menu while multi-selection is active');
     assert.equal(contentPreviewSource.includes('onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}'), true, 'text reader overflow button must close display settings before toggling its actions');

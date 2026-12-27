@@ -1,9 +1,9 @@
-import { Check } from './Checks';
+import { Check, CheckSquare } from './Checks';
 import '../notionyar/appearance.css';
-import { useState } from 'react';
-import { Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Monitor, Moon, Palette, RotateCcw, Square, Sun } from 'lucide-react';
 import { palettes, resolvedMode, setAccent, tabLabels, updateAppearance, useAppearance, type Scope, type Tab } from '../lib/appearance';
-import { getQuickColorOptions } from '../lib/quickAccess';
+import { allPalettes, getQuickColorOptions, getQuickPalettes, quickAccessChanged, saveQuickPalettes } from '../lib/quickAccess';
 import ModalShell from './ModalShell';
 
 const modes = [
@@ -25,6 +25,35 @@ export function DesignSwitch() {
     </>;
 }
 
+export function QuickPalettes({editing=false}:{editing?:boolean}) {
+    const {prefs,systemDark}=useAppearance();
+    const classic=prefs.design==='classic';
+    const theme=resolvedMode(prefs.mode,systemDark);
+    const [chosen,setChosen]=useState(()=>getQuickPalettes(classic?[]:allPalettes));
+    useEffect(()=>{
+        const sync=()=>setChosen(getQuickPalettes(classic?[]:allPalettes));
+        sync();
+        window.addEventListener(quickAccessChanged,sync);
+        return ()=>window.removeEventListener(quickAccessChanged,sync);
+    },[classic]);
+    if(!editing && !chosen.length) return null;
+    return <div role="group" aria-label="پوسته‌های طراحی تخت" className="grid grid-cols-2 gap-1.5 text-xs">
+        {(editing?allPalettes:chosen).map(palette=>{
+            const checked=chosen.includes(palette);
+            const active=!classic&&prefs.palette===palette;
+            const Box=checked?CheckSquare:Square;
+            return <button key={palette} type="button"
+                {...(editing?{role:'checkbox','aria-checked':checked}:{'aria-pressed':active})}
+                className={`flex min-h-11 min-w-0 items-center gap-1.5 rounded-xl border px-2 ${(editing?checked:active)?'border-primary-400/40 bg-primary-500/10':'border-white/10'}`}
+                onClick={()=>editing?saveQuickPalettes(checked?chosen.filter(item=>item!==palette):[...chosen,palette]):updateAppearance({design:'notionyar',palette})}>
+                <span aria-hidden className="ny ny-sample shrink-0" data-ny-palette={palette} data-ny-theme={theme}><i/><i/><i/></span>
+                <span className="min-w-0 flex-1 truncate text-right">{palettes[palette]}</span>
+                {editing?<Box size={16} aria-hidden className="shrink-0"/>:active&&<Check size={16} aria-hidden className="shrink-0"/>}
+            </button>;
+        })}
+    </div>;
+}
+
 export function AppearancePicker({ compact = false }: { compact?: boolean }) {
     const { prefs, systemDark } = useAppearance();
     const theme = resolvedMode(prefs.mode, systemDark);
@@ -35,7 +64,7 @@ export function AppearancePicker({ compact = false }: { compact?: boolean }) {
                 <Icon aria-hidden/>{label}
             </button>)}
         </div>
-        <div className="ny-palettes" role="group" aria-label="پالت رنگ">
+        {compact?<QuickPalettes/>:<div className="ny-palettes" role="group" aria-label="پالت رنگ">
             {(Object.keys(palettes) as (keyof typeof palettes)[]).map(palette =>
                 <button key={palette} type="button" aria-pressed={prefs.palette === palette}
                     onClick={() => updateAppearance({ palette })}>
@@ -45,7 +74,7 @@ export function AppearancePicker({ compact = false }: { compact?: boolean }) {
                     <span>{palettes[palette]}</span>
                     {prefs.palette === palette && <Check size={16} aria-hidden/>}
                 </button>)}
-        </div>
+        </div>}
         {!compact && <div className="ny-size">
             <label htmlFor="ny-font-scale">اندازهٔ نوشته‌ها</label>
             <output>{Math.round(prefs.scale * 100).toLocaleString('fa-IR')}٪</output>

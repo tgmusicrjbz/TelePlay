@@ -190,7 +190,7 @@ const CardBody = memo(function CardBody({
     if (viewMode === 'list') {
         return (
             <div
-                className={`library-card relative flex items-center gap-4 rounded-2xl p-3 cursor-pointer active:scale-[0.99]
+                className={`library-card relative flex items-center gap-2 md:gap-4 rounded-2xl p-3 cursor-pointer active:scale-[0.99]
                     ${selected
                         ? 'text-primary-100'
                         : ''
@@ -220,30 +220,17 @@ const CardBody = memo(function CardBody({
 
                 <div className="min-w-0 flex-1">
                     <bdi dir="auto" className={`block truncate text-right text-sm font-medium ${selected ? 'text-primary-200' : 'text-white'}`}>{file.file_name}</bdi>
-                    {cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 text-right text-xs text-dark-400" title={caption}>{caption}</p>}
-                    {cardDisplay.fileTags&&<TagChips tags={file.tags} compact show={cardDisplay.desktopList?.fileTags}/>}
-                    {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
-                    <div className="flex items-center gap-3 text-xs text-dark-400 mt-1 md:hidden">
-                        {file.is_shortcut && <span className="flex items-center gap-1 text-primary-300" title="این فایل تکراری است و بدون مصرف دوباره فضای کانال به نسخه اصلی وصل شده"><Link2 className="h-3 w-3"/> بدون مصرف فضای اضافه</span>}
-                        {cardDisplay.fileType&&<span className="flex items-center gap-1">
-                            {getSmallIcon()}
-                            <span>{typeLabel}</span>
-                        </span>}
-                        {cardDisplay.fileSize&&file.file_size>0&&<span>{formatFileSize(file.file_size)}</span>}
-                        {!textFirst&&cardDisplay.fileDuration&&!!file.duration && (
-                            <>
-                                <span className="w-1 h-1 rounded-full bg-dark-600"></span>
-                                <span>{formatDuration(file.duration)}</span>
-                            </>
-                        )}
-                        {!textFirst&&cardDisplay.fileProgress&&!!file.last_pos && !!file.duration && (file.last_pos / file.duration > 0.05) && (
-                            <>
-                                <span className="w-1 h-1 rounded-full bg-dark-600"></span>
-                                <span className="text-primary-400">
-                                    {(file.last_pos / file.duration).toLocaleString('fa-IR', {style:'percent'})}
-                                </span>
-                            </>
-                        )}
+                    {cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 [overflow-wrap:anywhere] text-right text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {cardDisplay.fileTags&&<TagChips tags={file.tags} compact show={cardDisplay.listFields?.fileTags}/>}
+                    {cardDisplay.statusBadges && transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-400 empty:hidden md:hidden">
+                        {cardDisplay.statusBadges && file.is_shortcut && <span className="flex items-center gap-1 text-primary-300" title="بدون مصرف فضای اضافه"><Link2 className="h-3 w-3"/>میان‌بر</span>}
+                        {cardDisplay.fileType && <span className="flex items-center gap-1">{getSmallIcon()}{typeLabel}</span>}
+                        {cardDisplay.fileSize && file.file_size>0 && <span>{formatFileSize(file.file_size)}</span>}
+                        {!textFirst && cardDisplay.fileDuration && !!file.duration && <bdi dir="ltr">{formatDuration(file.duration)}</bdi>}
+                        {!textFirst && cardDisplay.fileProgress && !!file.last_pos && !!file.duration && file.last_pos/file.duration>0.05 &&
+                            <span className="text-primary-400">{Math.min(1,file.last_pos/file.duration).toLocaleString('fa-IR',{style:'percent'})}</span>}
+                        {cardDisplay.fileDate && file.updated_at && <time dateTime={file.updated_at}>{formatPersianDate(file.updated_at)}</time>}
                     </div>
                 </div>
 

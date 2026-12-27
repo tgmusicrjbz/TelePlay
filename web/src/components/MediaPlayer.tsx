@@ -300,6 +300,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const isVideo = file.file_type === 'video';
     const hasQueue = playQueue.length > 0;
     const [landscapeRequested, setLandscapeRequested] = useState(false);
+    const coverSwipe = useRef<{id:number;x:number;y:number;entry:string}|null>(null);
     const [showCaption, setShowCaption] = useState(false);
     const [portraitScreen, setPortraitScreen] = useState(() => window.innerHeight > window.innerWidth);
     const rotateStage = isVideo && landscapeRequested && portraitScreen && !isMinimized;
@@ -1514,8 +1515,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             {!isVideo && <button onClick={() => {setShowMoreMenu(false); void toggleFullscreen();}}>
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
             </button>}
+            {caption && <button onClick={() => { setShowMoreMenu(false); setShowCaption(true); }}><FileText/>{isVideo?'توضیحات ویدیو':'توضیحات آهنگ'}</button>}
             {isVideo && <>
-                {caption && <button onClick={() => { setShowMoreMenu(false); setShowCaption(true); }}><FileText/>توضیحات ویدیو</button>}
                 <button aria-pressed={videoHidden} onClick={toggleAudioOnly}><Headphones />{videoHidden ? 'نمایش تصویر' : 'فقط صدا'}</button>
                 {!readOnlyWorkspace && file.id>0 && <button className={portrait?'':'komod-mobile-action'} onClick={openPlaylistDrawer}><ListPlus />افزودن به پلی‌لیست</button>}
                 {!portrait && <button className="komod-portrait-action" onClick={() => {setShowMoreMenu(false); void toggleFullscreen(true);}}>
@@ -1784,16 +1785,48 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         </div>
                     </div> : <div className="audio-layout">
                         <header className="audio-header komod-hide-when-locked">
-                            <div className="audio-header-right">{!inline && closeButton}<span className="audio-desktop-timer">{sleepButton}</span></div>
+                            <div className="audio-header-right">{!inline && closeButton}
+                                {caption && <button type="button" className="icon-btn" data-player-panel-trigger="caption"
+                                    aria-haspopup="dialog" aria-label="نمایش توضیحات آهنگ" title="توضیحات آهنگ"
+                                    onClick={()=>setShowCaption(true)}><FileText/></button>}<span className="audio-desktop-timer">{sleepButton}</span></div>
                             <div className="audio-header-center">{counter}</div>
                             <div className="audio-header-left"><span className="audio-counter-by-minimize">{counter}</span>{!inline && minimizeButton}</div>
                         </header>
                         <div className="audio-body">
                             <div className="audio-cover-stage">
-                                <div data-player-cover className="audio-cover">
+                                <div data-player-cover className="audio-cover"
+                                    onPointerDown={event=>{
+                                        if (!event.isPrimary || event.button!==0 || controlsLocked || openPanel || playQueue.length<2) return;
+                                        event.currentTarget.setPointerCapture(event.pointerId);
+                                        coverSwipe.current={id:event.pointerId,x:event.clientX,y:event.clientY,entry:playbackEntryKey};
+                                    }}
+                                    onPointerMove={event=>{
+                                        const start=coverSwipe.current;
+                                        if(start?.id!==event.pointerId) return;
+                                        const offset=Math.max(-36,Math.min(36,(event.clientX-start.x)*.35));
+                                        event.currentTarget.style.setProperty('--cover-shift',`${offset}px`);
+                                    }}
+                                    onLostPointerCapture={event=>{
+                                        if(coverSwipe.current?.id===event.pointerId) coverSwipe.current=null;
+                                        event.currentTarget.style.removeProperty('--cover-shift');
+                                    }}
+                                    onPointerUp={event=>{
+                                        const start=coverSwipe.current;
+                                        if(start?.id!==event.pointerId) return;
+                                        coverSwipe.current=null;
+                                        event.currentTarget.style.removeProperty('--cover-shift');
+                                        const dx=event.clientX-start.x, dy=event.clientY-start.y;
+                                        if(Math.hypot(dx,dy)<12) return;
+                                        event.stopPropagation();
+                                        if(controlsLocked || openPanel || start.entry!==playbackEntryKey || playQueue.length<2) return;
+                                        if(Math.abs(dx)<40 || Math.abs(dx)<1.4*Math.abs(dy)) return;
+                                        if(singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
+                                        lastTap.current=null;
+                                        if(dx<0) playNext(); else playPrevious();
+                                    }}>
                                     <div data-player-cover-art className="komod-cover-art">
                                         {authorizedThumbnailUrl && !thumbnailFailed
-                                            ? <CoverImage src={authorizedThumbnailUrl} alt="" onError={() => setThumbnailFailed(true)} />
+                                            ? <CoverImage draggable={false} src={authorizedThumbnailUrl} alt="" onError={() => setThumbnailFailed(true)} />
                                             : <span className="audio-vinyl" aria-hidden="true"/>}
                                     </div>
                                 </div>
@@ -1825,7 +1858,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
 
             {!isMinimized && openPanel === 'caption' && caption && <VideoCaptionSheet
-                title={cleanFileName} text={caption} onClose={() => setShowCaption(false)} />}
+                label={isVideo?'توضیحات ویدیو':'توضیحات آهنگ'} title={cleanFileName} text={caption} onClose={() => setShowCaption(false)} />}
             {!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
                     <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel flex flex-col overflow-hidden border border-white/10 bg-dark-950" onClick={event => event.stopPropagation()}>

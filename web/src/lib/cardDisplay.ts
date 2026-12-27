@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type DisplayFields={fileDescription:boolean;fileTags:boolean;fileType:boolean;fileSize:boolean;fileDuration:boolean;fileProgress:boolean;folderCount:boolean;folderDescription:boolean;statusBadges:boolean;fileDate:boolean;folderDate:boolean};
-export type CardDisplayPreferences = DisplayFields & { splitDrawerContents:boolean; desktopList?:DisplayFields };
+export type CardDisplayPreferences = DisplayFields & { splitDrawerContents:boolean; desktopList?:DisplayFields; mobileList?:DisplayFields };
 export const defaultCardDisplay:CardDisplayPreferences={fileDescription:true,fileTags:true,fileType:true,fileSize:true,fileDuration:true,fileProgress:true,folderCount:true,folderDescription:true,statusBadges:true,fileDate:false,folderDate:true,splitDrawerContents:true};
 const key='komod-card-display';
 function readPreferences():CardDisplayPreferences{try{return {...defaultCardDisplay,...JSON.parse(localStorage.getItem(key)||'{}')}}catch{return defaultCardDisplay}}
@@ -24,5 +24,6 @@ function subscribeWidth(listener:()=>void) {
 export function useCardDisplayPreferences(list=false){
     const prefs = useSyncExternalStore(subscribe,()=>snapshot,()=>snapshot);
     const wide = useSyncExternalStore(subscribeWidth,()=>desktop?.matches);
-    return list && wide && prefs.desktopList ? {...prefs,...prefs.desktopList} : {...prefs,desktopList:undefined};
+    const listFields = list ? (wide ? prefs.desktopList : prefs.mobileList) : undefined;
+    return {...prefs, folderDate: list && !wide ? false : prefs.folderDate, ...listFields, listFields};
 }

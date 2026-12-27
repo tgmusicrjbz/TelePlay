@@ -32,9 +32,10 @@ export default function ContextualTooltip() {
             restoreTitle(current);
             clear();
             current = button;
-            const label = button.getAttribute('aria-label') || button.getAttribute('title') || '';
+            const selectionAction = button.closest('[data-selection-action-menu]');
+            const label = button.getAttribute('aria-label') || button.getAttribute('title') || (selectionAction && button.textContent?.trim()) || '';
             const suppress = button.closest('.cabinet-command-bar') !== null;
-            const rich = !suppress && button.querySelector('svg') && (button.hasAttribute('data-contextual-tooltip') || (!button.textContent?.trim() && usefulLabel.test(label)));
+            const rich = !suppress && button.querySelector('svg') && (selectionAction || button.hasAttribute('data-contextual-tooltip') || (!button.textContent?.trim() && usefulLabel.test(label)));
             if (!button.textContent?.trim() && !button.hasAttribute('aria-label') && label) button.setAttribute('aria-label', label);
             if ((suppress || rich) && button.hasAttribute('title')) {
                 button.setAttribute('data-suppressed-title', button.getAttribute('title') || '');
@@ -57,5 +58,17 @@ export default function ContextualTooltip() {
         return () => { restoreTitle(current); clear(); document.removeEventListener('pointerover', enter); document.removeEventListener('pointerout', leave); document.removeEventListener('pointerdown', dismiss, true); document.removeEventListener('scroll', dismiss, true); window.removeEventListener('blur', dismiss); };
     }, []);
 
-    return hint && createPortal(<div role="tooltip" className={`pointer-events-none fixed z-[350] -translate-x-1/2 rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl ${hint.below ? '' : '-translate-y-full'}`} style={{left:hint.x,top:hint.y,maxWidth:Math.max(56,Math.min(256,2*Math.min(hint.x,window.innerWidth-hint.x)-12)),overflowWrap:'anywhere'}}>{hint.text}</div>, document.body);
+    return hint && <ControlHint {...hint}/>;
+}
+
+export function ControlHint({text,x,y,below=false}:{text:string;x:number;y:number;below?:boolean}) {
+    return createPortal(<div role="tooltip"
+        className={`pointer-events-none fixed z-[350] w-max max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl ${below?'':'-translate-y-full'}`}
+        style={{top:y,left:x,overflowWrap:'anywhere'}}
+        ref={node=>{
+            if(!node) return;
+            const inset=node.offsetWidth/2+8;
+            node.style.left=`${Math.max(inset,Math.min(x,window.innerWidth-inset))}px`;
+            if(!below && y<node.offsetHeight+8) node.style.top=`${y+node.offsetHeight+56}px`;
+        }}>{text}</div>,document.body);
 }

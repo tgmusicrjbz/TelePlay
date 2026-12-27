@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function CabinetPopover({ anchor, label, onClose, children, above = false, compact = false, focusKey }: {
+export default function CabinetPopover({ anchor, label, onClose, children, above = false, compact = false, toolbar = false, focusKey }: {
     anchor: HTMLElement | { left: number; right: number; top: number; bottom: number };
     label: string;
     onClose: () => void;
     children: ReactNode;
     above?: boolean;
     compact?: boolean;
+    toolbar?: boolean;
     focusKey?: string;
 }) {
     const ref = useRef<HTMLDivElement>(null);
@@ -29,7 +30,7 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
                 closeRef.current();
                 return;
             }
-            const aligned = compact && rect.left + width <= innerWidth - edge ? rect.left : rect.right - width;
+            const aligned = toolbar ? (innerWidth - width) / 2 : compact && rect.left + width <= innerWidth - edge ? rect.left : rect.right - width;
             const below = rect.bottom + edge;
             const upper = rect.top - height - edge;
             const preferred = above ? upper : below;
@@ -64,7 +65,7 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
             window.removeEventListener('scroll', place, true);
             if (panel.contains(document.activeElement)) previous?.focus({ preventScroll: true });
         };
-    }, [anchor, above, compact]);
+    }, [anchor, above, compact, toolbar]);
     useLayoutEffect(() => {
         if (positioned) ref.current?.focus({ preventScroll: true });
     }, [anchor, focusKey, positioned]);
@@ -72,6 +73,7 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
     return createPortal(<div ref={ref} dir="rtl" role="dialog" aria-label={label} tabIndex={-1}
         className={`fixed !transition-none !animate-none max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl text-right outline-none ${compact
             ? 'playlist-menu z-[2147483000] w-[min(12rem,calc(100vw-1rem))] p-1'
+            : toolbar ? 'cabinet-context-menu z-[310] w-[min(28rem,calc(100vw-1.5rem))] border border-white/[.08] p-1.5 shadow-xl'
             : 'cabinet-context-menu z-[310] w-[min(18rem,calc(100vw-1rem))] border border-white/[.08] p-1.5 shadow-2xl'}`}
         onPointerDown={event => event.stopPropagation()}
         style={position ?? { visibility: 'hidden', left: 0, top: 0 }}

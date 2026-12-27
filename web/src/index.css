@@ -1694,3 +1694,15 @@ bdi {
     max-width: none;
   }
 }
+
+/* Keep the shared action names available to screen readers and touch hints. */
+[data-selection-action-menu] .context-menu-item {
+  flex: 1 0 44px;
+  min-width: 44px;
+  height: 44px;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  position: relative;
+}
+[data-selection-action-menu] .context-menu-item svg { width: 20px; height: 20px; flex: none; }
