@@ -1,3 +1,4 @@
+import SheetPresence from './SheetPresence';
 import { Check } from './Checks';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -73,9 +74,9 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
         <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" disabled={update.isPending} onClick={()=>void toggleBlur()}>{pack.is_blurred?<Eye className="h-5 w-5"/>:<EyeOff className="h-5 w-5"/>} {pack.is_blurred?'واضح کردن':'محو کردن'}</button>
         <button className="context-menu-item min-h-12 w-full rounded-xl bg-red-500/[.06] text-red-300" onClick={()=>{setMenuOpen(false);setConfirmDelete(true)}}><Trash2 className="h-5 w-5"/> حذف جعبه</button>
     </div>;
-    const menu=menuOpen&&createPortal(<>
+    const menu=createPortal(<SheetPresence>{menuOpen && <>
         <button type="button" aria-label="بستن منوی جعبه" className="fixed inset-0 z-[279] bg-black/65 backdrop-blur-sm sm:bg-black/25" onClick={()=>setMenuOpen(false)}/>
-        <section dir="rtl" data-pack-context-menu className={`black-glass-menu fixed z-[280] max-h-[calc(100dvh-1.25rem)] overflow-hidden text-right ${isMobile?'action-sheet inset-x-0 bottom-0 rounded-t-[2rem] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] animate-slide-up':'rounded-2xl p-2 animate-scale-in'}`} style={desktopMenuStyle} onClick={event=>event.stopPropagation()}>
+        <section dir="rtl" data-pack-context-menu className={`black-glass-menu fixed z-[280] max-h-[calc(100dvh-1.25rem)] overflow-hidden text-right ${isMobile?'action-sheet inset-x-0 bottom-0 rounded-t-[2rem] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]':'rounded-2xl p-2 animate-scale-in'}`} style={desktopMenuStyle} onClick={event=>event.stopPropagation()}>
             <header className={`flex items-center gap-3 ${isMobile?'mb-4 px-1':'border-b border-white/[.07] px-2 pb-2 pt-1'}`}>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-500/12 text-primary-200"><Boxes className="h-5 w-5"/></span>
                 <span className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm">{pack.name}</strong><small className="mt-0.5 block text-[10px] text-dark-500">{meta}</small></span>
@@ -83,7 +84,7 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
             </header>
             <div className={`${isMobile?'':'pt-2'} min-h-0 overflow-y-auto`}>{menuActions}</div>
         </section>
-    </>,document.body);
+    </>}</SheetPresence>,document.body);
     const deleteDialog=confirmDelete&&createPortal(<div className="fixed inset-0 z-[290] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center" onClick={()=>setConfirmDelete(false)}><section dir="rtl" className="w-full max-w-sm rounded-3xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl" onClick={event=>event.stopPropagation()}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-500/10 text-red-300"><Trash2 className="h-5 w-5"/></span><h3 className="flex-1 font-bold">حذف جعبه</h3><button className="btn-icon" onClick={()=>setConfirmDelete(false)}><X className="h-4 w-4"/></button></div><p dir="auto" className="mt-4 break-words text-sm leading-7 text-dark-300">برای فایل‌های داخل «{pack.name}» چه اتفاقی بیفتد؟</p><div className="mt-5 grid gap-2"><button className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-semibold text-white" onClick={()=>deletePack(true)}><Trash2 className="h-4 w-4"/>حذف جعبه و محتویات</button><button className="btn-secondary min-h-11" onClick={()=>deletePack(false)}>فقط حذف جعبه</button><button className="min-h-10 text-sm text-dark-400" onClick={()=>setConfirmDelete(false)}>بی‌خیال</button></div></section></div>,document.body);
     const more=(grid=false)=><button type="button" title="گزینه‌های جعبه" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={event=>{event.stopPropagation();const rect=event.currentTarget.getBoundingClientRect();setMenuAnchor({left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom});setMenuOpen(value=>!value)}} className={`absolute left-2 top-2 z-30 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 dark-media-overlay bg-black/60 text-white backdrop-blur hover:bg-white/[.10] ${grid ? 'md:static md:border-transparent md:bg-transparent' : ''}`}><MoreVertical className="h-4 w-4"/></button>;
     const selectionMark=selectionMode?<span className={`absolute right-2 top-2 z-30 flex h-6 w-6 items-center justify-center rounded-md border ${selected?'border-primary-400 bg-primary-500 text-white':'border-white/30 bg-dark-950/85'}`}>{selected&&<Check className="h-4 w-4"/>}</span>:null;

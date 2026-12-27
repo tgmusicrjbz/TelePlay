@@ -1,3 +1,4 @@
+import SheetPresence from './components/SheetPresence';
 import { Check } from './components/Checks';
 import PasswordInput from './components/PasswordInput';
 import { Routes, Route, Navigate, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
@@ -36,7 +37,7 @@ function DeferredOverlays() {
     const playlistFile = useAppStore(state => state.playlistFile);
     const playlistFiles = useAppStore(state => state.playlistFiles);
     return <>
-        {contextMenu && <Suspense fallback={<LazyFallback/>}><GlobalContextMenu /></Suspense>}
+        <Suspense fallback={<LazyFallback/>}><SheetPresence>{contextMenu && <GlobalContextMenu activeContextMenu={contextMenu}/>}</SheetPresence></Suspense>
         {previewFile && <Suspense fallback={<LazyFallback/>}><MediaPlayer /></Suspense>}
         {contentPreviewFile && <Suspense fallback={<LazyFallback/>}><ContentPreview /></Suspense>}
         {(playlistFile || playlistFiles.length > 0) && <Suspense fallback={<LazyFallback/>}><AddToPlaylistDialog /></Suspense>}

@@ -4,14 +4,15 @@ import { PortraitGestures } from './PortraitVideo';
 
 afterEach(() => vi.useRealTimers());
 
-function mount() {
+function mount(available?: () => boolean) {
     vi.useFakeTimers();
     const media = document.createElement('video');
     media.playbackRate = 1.25;
     const toggle = vi.fn();
+    const quickMenu = vi.fn();
     const navigate = vi.fn();
     const view = render(<PortraitGestures video={{ current: media }} playing loading={false}
-        speed={1.25} blocked={false} navigate={navigate} toggle={toggle}/>);
+        available={available} onQuickMenu={quickMenu} speed={1.25} blocked={false} navigate={navigate} toggle={toggle}/>);
     const surface = view.getByLabelText('مکث');
     surface.setPointerCapture = vi.fn();
     surface.getBoundingClientRect = () => new DOMRect(0, 0, 360, 740);
@@ -21,7 +22,7 @@ function mount() {
         fireEvent(surface, event);
     }
     const hold = () => act(() => { vi.advanceTimersByTime(400); });
-    return { media, pointer, hold, toggle, navigate, view };
+    return { media, pointer, hold, toggle, navigate, quickMenu, view };
 }
 
 it('distinguishes a tap from vertical navigation and cancels the edge hold after movement', () => {
@@ -80,4 +81,25 @@ it('locks 2× after an upward drag, and clears the override on demand or unmount
     lock();
     view.unmount();
     expect(media.playbackRate).toBe(1.25);
+});
+
+it('opens quick controls on a centre hold without toggling playback or 2×', () => {
+    const { pointer, media, toggle, quickMenu } = mount();
+    pointer('pointerdown',180,300);
+    act(() => vi.advanceTimersByTime(500));
+    pointer('pointerup',180,300);
+    expect(quickMenu).toHaveBeenCalledOnce();
+    expect(toggle).not.toHaveBeenCalled();
+    expect(media.playbackRate).toBe(1.25);
+});
+
+it('does not dispatch navigation at either end of the queue', () => {
+    const { pointer, toggle, navigate } = mount(() => false);
+    for (const end of [120,640]) {
+        pointer('pointerdown',180,380);
+        pointer('pointermove',180,end);
+        pointer('pointerup',180,end);
+    }
+    expect(navigate).not.toHaveBeenCalled();
+    expect(toggle).not.toHaveBeenCalled();
 });

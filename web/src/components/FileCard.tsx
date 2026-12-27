@@ -117,11 +117,25 @@ const CardBody = memo(function CardBody({
     const [thumbnailFailed, setThumbnailFailed] = useState(false);
     const caption = useVisibleCaption(file.description);
     const isMedia = file.file_type === 'audio' || file.file_type === 'video';
-    const textFirst = Boolean(file.prefer_text_view) && !isMedia;
-    const transcriptBadge = isMedia && (hasTranscript || (file.prefer_text_view && file.description)) && (
-        <span title={hasTranscript ? 'رونویسی آماده است' : 'متن پیوست موجود است'} aria-label={hasTranscript ? 'رونویسی آماده است' : 'متن پیوست موجود است'}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[.07] bg-dark-800 px-1.5 py-0.5 text-[10px] text-dark-300">
-            <StickyNote aria-hidden="true" className="h-3 w-3"/><span className="hidden sm:inline">{hasTranscript ? 'رونویسی' : 'متن پیوست'}</span>
+    const textFirst = Boolean(file.prefer_text_view && caption?.trim());
+    const attachment = isMedia || file.file_type === 'image';
+    const actionLabel = textFirst ? (isMedia ? 'پخش پیوست' : 'دیدن عکس') : 'خواندن متن';
+    const ActionIcon = textFirst ? (isMedia ? Play : Image) : FileText;
+    const textAction = !selectionMode && attachment && caption?.trim() && (
+        <button type="button" title={actionLabel} aria-label={actionLabel + ' ' + file.file_name}
+            className="mt-1 inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg bg-primary-500/10 px-2 text-xs font-medium text-primary-200 hover:bg-primary-500/20"
+            onPointerDown={event=>event.stopPropagation()}
+            onClick={event=>{
+                event.stopPropagation();
+                if (textFirst && isMedia) useAppStore.getState().startQueue([file]);
+                else useAppStore.getState().setContentPreviewFile({...file,prefer_text_view:!textFirst});
+            }}>
+            <ActionIcon size={15} className="shrink-0"/><span className="truncate">{actionLabel}</span>
+        </button>
+    );
+    const transcriptBadge = isMedia && hasTranscript && (
+        <span title="رونویسی آماده است" aria-label="رونویسی آماده است" className="inline-flex items-center gap-1 text-[10px] text-dark-300">
+            <StickyNote aria-hidden="true" className="h-3 w-3"/>رونویسی
         </span>
     );
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -220,7 +234,8 @@ const CardBody = memo(function CardBody({
 
                 <div className="min-w-0 flex-1">
                     <bdi dir="auto" className={`block truncate text-right text-sm font-medium ${selected ? 'text-primary-200' : 'text-white'}`}>{file.file_name}</bdi>
-                    {cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 [overflow-wrap:anywhere] text-right text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {textAction}
+                    {(textFirst || cardDisplay.fileDescription)&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 [overflow-wrap:anywhere] text-right text-xs text-dark-400" title={caption}>{caption}</p>}
                     {cardDisplay.fileTags&&<TagChips tags={file.tags} compact show={cardDisplay.listFields?.fileTags}/>}
                     {cardDisplay.statusBadges && transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-400 empty:hidden md:hidden">
@@ -296,7 +311,9 @@ const CardBody = memo(function CardBody({
                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"></div>
                         </>
                     ) : (
-                        fallbackThumbnail(true)
+                        textFirst ? <div className="flex h-full items-center bg-primary-500/[.07] px-3 pt-5">
+                            <p dir="auto" className="line-clamp-3 text-right text-xs leading-6 text-dark-100 [overflow-wrap:anywhere]">{caption}</p>
+                        </div> : fallbackThumbnail(true)
                     )}
                 </div>
                 {/* Progress Bar */}
@@ -332,7 +349,8 @@ const CardBody = memo(function CardBody({
                         {file.file_name}
                     </bdi>
                     {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
-                    {!tight&&cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {textAction}
+                    {!textFirst&&!tight&&cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={caption}>{caption}</p>}
                     {!tight&&cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
                     {!tight&&<div className="file-metadata mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
                         {cardDisplay.fileType&&<span className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md border ${

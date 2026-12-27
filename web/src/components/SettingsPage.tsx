@@ -1,5 +1,5 @@
 import { Check, CheckCircle2 } from './Checks';
-import { loadAccountAppearance, setAccent, useAppearance } from '../lib/appearance';
+import { loadAccountAppearance, setAccent, useAppearance, updateAppearance } from '../lib/appearance';
 import { AppearancePicker, AccentSettings, DesignSwitch } from './AppearanceSettings';
 import HeaderBreadcrumb from './HeaderBreadcrumb';
 import { avatarInitial, toPersianDigits } from '../lib/uiText';
@@ -646,6 +646,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         </Card>}
         {view === 'appearance' && <Card id="appearance-display" icon={<FileStack/>} title="نمایش و چیدمان">
             <section className="mt-4"><h3 className="mb-3 text-sm font-bold">اطلاعات فایل‌ها و کشوها</h3><SettingsLazy><CardDisplaySettings><TagDisplaySettingsPanel/></CardDisplaySettings></SettingsLazy></section>
+            <VideoActionColorSettings/>
             <section className="mt-5 border-t border-white/[.07] pt-5"><h3 className="text-sm font-bold">پخش‌کنندهٔ کوچک</h3><div className="mt-3 grid grid-cols-2 gap-2">{([{value:'badge',label:'نشان کوچک'},{value:'bar',label:'نوار یک‌سطری'}] as const).map(item=><button type="button" key={item.value} aria-pressed={miniPlayerDefault===item.value} onClick={()=>{setMiniPlayerDefault(item.value);localStorage.setItem('komod-mini-player-default',item.value);window.dispatchEvent(new Event('komod-mini-player-default-changed'))}} className={`min-h-11 rounded-xl border px-3 text-xs ${miniPlayerDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></section>
             <section className="mt-5 border-t border-white/[.07] pt-5"><h3 className="text-sm font-bold">وضعیت انتقال‌ها</h3><div className="mt-3 grid grid-cols-2 gap-2">{([{value:'open',label:'با جزئیات'},{value:'row',label:'تک‌سطری'}] as const).map(item=><button type="button" key={item.value} aria-pressed={transferPanelDefault===item.value} onClick={()=>{setTransferPanelDefaultState(item.value);setTransferPanelDefault(item.value)}} className={`min-h-11 rounded-xl border px-2 text-xs ${transferPanelDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></section>
         </Card>}
@@ -719,6 +720,31 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
 
 function SettingsLazy({children}:{children:React.ReactNode}) {
     return <Suspense fallback={<div className="space-y-3" aria-label="در حال بارگذاری بخش تنظیمات"><div className="h-28 animate-pulse rounded-2xl border border-white/[.06] bg-dark-900/55"/><div className="h-20 animate-pulse rounded-2xl border border-white/[.06] bg-dark-900/40"/></div>}>{children}</Suspense>;
+}
+
+function VideoActionColorSettings() {
+    const color = useAppearance(state => state.prefs.videoActionColor) || '#ffffff';
+    const choices = [
+        ['#ffffff', 'سفید'], ['#ffbd59', 'کهربایی'], ['#ff7898', 'صورتی'],
+        ['#bc9cff', 'یاسی'], ['#66c9ff', 'آبی'], ['#65e6c0', 'نعنایی'],
+    ];
+    return <section className="mt-5 border-t border-white/[.07] pt-5">
+        <h3 className="text-sm font-bold">رنگ دکمه‌های سمت راست ویدیوی عمودی</h3>
+        <div className="mt-3 flex flex-wrap items-center gap-1" role="group" aria-label="رنگ دکمه‌های ویدیو">
+            {choices.map(([hex, title]) => <button key={hex} type="button" className="grid h-11 w-11 place-items-center rounded-full"
+                aria-pressed={color === hex} title={title} aria-label={title} onClick={() => updateAppearance({ videoActionColor: hex })}>
+                <span className="grid h-8 w-8 place-items-center rounded-full border border-black/10 text-slate-950" style={{backgroundColor:hex}}>
+                    {color === hex && <Check size={18}/>}
+                </span>
+            </button>)}
+            <label className="relative flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white/[.06] px-3 text-xs">
+                <span className="h-5 w-5 rounded-full border border-white/20" style={{backgroundColor:color}}/>
+                رنگ دلخواه
+                <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={color}
+                    onChange={event => updateAppearance({ videoActionColor: event.currentTarget.value })} />
+            </label>
+        </div>
+    </section>;
 }
 
 function viewTitle(view: SettingsView) { return ({ home:'تنظیمات', accounts:'حساب‌ها', security:'ورود و امنیت', sessions:'مدیریت نشست‌ها', access:'دسترسی و اشتراک‌گذاری', storage:'فضای ذخیره‌سازی', files:'فایل‌ها و مقصدها', links:'لینک‌ها و پایش', appearance:'ظاهر برنامه', markdown:'مطالعه و Markdown', shortcuts:'میان‌برهای صفحه‌کلید', admin:'گزارش و سلامت', 'admin-users':'مدیریت کاربران', 'admin-groups':'مدیریت گروه‌ها', 'admin-messages':'پیام‌های ربات', 'admin-captions':'متن خروجی فایل‌ها', 'admin-ai-models':'مدل‌های هوش مصنوعی', 'admin-instagram':'دریافت از اینستاگرام', tags:'مدیریت تگ‌ها', transfers:'مرکز انتقال‌ها', tts:'متن و صدا', studio:'استودیوی رسانه', help:'راهنمای کمد' })[view]; }

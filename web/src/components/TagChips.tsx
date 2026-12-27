@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
 const palette = ['#a855f7','#0ea5e9','#14b8a6','#22c55e','#eab308','#f97316','#ef4444','#ec4899'];
 type CachedTagSettings = { tags:Array<{name:string;color:string;category?:string;hidden?:boolean}>; show_file_tags:boolean; display_limit:number };
@@ -49,6 +49,11 @@ export function visibleCaption(text:string|null|undefined, names:Set<string>) {
         return line.replace(/(^|[^\p{L}\p{N}_/=#])#([^\s#.,،؛؟;:!?'"()[\]{}<>/\\+=*&^%$@~|\x60]+)/gu,
             (match,before,name)=>names.has(name.slice(0,40).toLocaleLowerCase('fa'))?before:match);
     }).join('\n').trim();
+}
+
+export function useCaptionFilter() {
+    const names=useSyncExternalStore(subscribe,()=>hidden,()=>hidden);
+    return useCallback((text?:string|null)=>visibleCaption(text,names),[names]);
 }
 
 export function useVisibleCaption(text?:string|null) {

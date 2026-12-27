@@ -22,11 +22,12 @@ interface Props {
     blocked: boolean;
     speed: number;
     toggle: () => void;
+    onQuickMenu?: () => void;
     available?: (direction: 1 | -1) => boolean;
     navigate: (direction: 1 | -1) => void;
 }
 
-export function PortraitGestures({ video, playing, loading, blocked, speed, toggle, navigate, available }: Props) {
+export function PortraitGestures({ video, playing, loading, blocked, speed, toggle, navigate, available, onQuickMenu }: Props) {
     const gesture = useRef<Gesture | null>(null);
     const [boost, setBoost] = useState<'off' | 'held' | 'locked'>('off');
 
@@ -90,7 +91,7 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
         const position = (event.clientX - rect.left) / rect.width;
         const press: Gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, initialOffset, moved: false, holding: false, changed: false, wasLocked: boost === 'locked', height: rect.height, started: event.timeStamp };
         gesture.current = press;
-        if (!initialOffset && (position < .36 || position > .64)) {
+        if (!initialOffset && (position < .26 || position > .74)) {
             press.timer = window.setTimeout(() => {
                 press.holding = true;
                 if (!press.wasLocked) {
@@ -98,6 +99,12 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
                     feedback('held');
                 }
             }, 320);
+        } else if (!initialOffset && onQuickMenu) {
+            press.timer = window.setTimeout(() => {
+                // The release still belongs to this gesture, even over the new sheet.
+                press.moved = true;
+                onQuickMenu();
+            }, 450);
         }
     };
 
@@ -118,7 +125,8 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
             if (!target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
             const edge = available && !available(dy>0?1:-1);
             const offset = Math.max(-press.height, Math.min(press.height, press.initialOffset-dy));
-            target.style.transform = `translate3d(0,${edge ? offset*.16 : offset}px,0)`;
+            const travel = edge ? offset * .38 / (1 + Math.abs(offset) / (press.height * .25)) : offset;
+            target.style.transform = `translate3d(0,${travel}px,0)`;
         }
     };
 
@@ -144,21 +152,22 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
             (Math.abs(delta)>Math.min(100,press.height*.14) || (Math.abs(delta)>38 && velocity>.5));
         const target = planeRef.current;
         if (!press.initialOffset && !swipe && !cancelled && !press.moved && Math.hypot(dx,dy)<=12) toggle();
+        const edge = available && !available(step);
+        const commit = swipe && !edge;
         if (!target?.style.transform || !target.animate) {
             resetMotion();
-            if(swipe) navigate(step);
+            if (commit) navigate(step);
             return;
         }
-        const commit = swipe && (!available || available(step));
         const end = commit ? -step*press.height : 0;
         const animation = target.animate([
             { transform:target.style.transform }, { transform:`translate3d(0,${end}px,0)` }
-        ], { duration:commit?240:180, easing:'cubic-bezier(.23,1,.32,1)', fill:'forwards' });
+        ], { duration: edge ? 340 : commit ? 240 : 180, easing: edge ? 'cubic-bezier(.18,.92,.28,1)' : 'cubic-bezier(.23,1,.32,1)', fill:'forwards' });
         motion.current=animation;
         animation.onfinish=()=>{
             if(motion.current!==animation)return;
             if(!commit) resetMotion();
-            if(swipe) navigate(step);
+            if(commit) navigate(step);
         };
     };
 
@@ -178,13 +187,13 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
     </>;
 }
 
-export function VideoCaption({ title, text, onOpen }: { title: string; text?: string | null; onOpen: () => void }) {
-    const [first, ...rest] = text?.split(/\r?\n/) ?? [];
+export function VideoCaption({ text, onOpen }: { text: string; onOpen: () => void }) {
+    const [first, ...rest] = text.split(/\r?\n/);
     return <div className="portrait-caption">
-        {text ? <button type="button" data-player-panel-trigger="caption" aria-haspopup="dialog"
+        <button type="button" data-player-panel-trigger="caption" aria-haspopup="dialog"
             aria-label="نمایش توضیحات ویدیو" onClick={onOpen}>
             <span dir="auto">{first}{rest.length > 0 && '…'}</span>
-        </button> : <h2 dir="auto" title={title}>{title}</h2>}
+        </button>
     </div>;
 }
 

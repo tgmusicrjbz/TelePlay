@@ -77,6 +77,7 @@ export function compactClasses(sourceFiles) {
             if (!code.includes('className') || !aliases.size) return
             const file = ts.createSourceFile(chunk.fileName,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS)
             const literals = new Map()
+            const propNames = new Map()
             const edits = []
             // Intern static JSX tag names and prop values along with class lists.
             // These are string values only, never object keys or import specifiers.
@@ -117,6 +118,14 @@ export function compactClasses(sourceFiles) {
                 }
             }
             function visit(node){
+                // Reuse long, common React prop names as computed keys. Only
+                // literal object keys change, never the external React API.
+                if(ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) &&
+                    ['className','children','onClick','disabled','onChange'].includes(node.name.text)){
+                    const key=node.name.text
+                    if(!propNames.has(key))propNames.set(key,[])
+                    propNames.get(key).push({start:node.name.getStart(file),end:node.name.end})
+                }
                 if(ts.isPropertyAssignment(node) && node.name.text==='className') return expression(node.initializer)
                 if(ts.isStringLiteral(node) && node.text.length>=3){
                     const parent=node.parent
@@ -137,6 +146,12 @@ export function compactClasses(sourceFiles) {
             let prefix='__komodClass'
             while(code.includes(prefix))prefix+='_'
             const declarations=[]
+            for(const [key,uses] of propNames){
+                if(uses.length<8)continue
+                const name=prefix+declarations.length
+                declarations.push(name+'='+JSON.stringify(key))
+                for(const use of uses)edits.push({...use,value:'['+name+']'})
+            }
             for(const [quoted,uses] of literals){
                 if(uses.length<2 || (Buffer.byteLength(quoted)-2)*(uses.length-1)<=8)continue
                 const name=prefix+declarations.length
@@ -150,7 +165,7 @@ export function compactClasses(sourceFiles) {
             const parts=[]
             if(declarations.length)parts.push('const '+declarations.join(',')+';\n')
             let cursor=0
-            for(const {start,end,value} of edits){
+            for(const {start,end,value} of edits.sort((a,b)=>a.start-b.start)){
                 parts.push(code.slice(cursor,start),value)
                 cursor=end
             }

@@ -2,7 +2,7 @@ import { useVisibleCaption } from './TagChips';
 import { Check } from './Checks';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, BookOpen, Braces, ChevronLeft, ChevronRight, Code2, Copy, Download, Eraser, ExternalLink, Eye, EyeOff, FileBox, FileText, Heading1, Image as ImageIcon, Italic, Link, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, Minus, Moon, MoreVertical, MoveHorizontal, PanelBottomClose, Pencil, Plus, Quote, Redo2, RemoveFormatting, ScanText, Scissors, Settings2, Smartphone, Sigma, Sparkles, Strikethrough, Sun, Table2, Underline, Undo2, Wand2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, BookOpen, Braces, ChevronLeft, ChevronRight, Code2, Copy, Download, Eraser, ExternalLink, Eye, EyeOff, FileBox, FileText, Heading1, Image as ImageIcon, Italic, Link, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, Minus, Moon, MoreVertical, MoveHorizontal, PanelBottomClose, Pencil, Plus, Quote, Redo2, RemoveFormatting, ScanText, Scissors, Settings2, Smartphone, Sigma, Sparkles, Strikethrough, Sun, Table2, Underline, Undo2, Wand2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { api, canPreviewText, type TelegramFile, useFiles, useRefineSTTText, useUpdateFile, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { cacheTextFile, getOfflineText, updateOfflineTextDraft } from '../lib/offline';
@@ -36,7 +36,15 @@ export default function ContentPreview() {
         setContentPreviewMinimized:state.setContentPreviewMinimized,isPlayerMinimized:state.isPlayerMinimized,
         previewFile:state.previewFile,
     })));
-    const imageCaption=useVisibleCaption(file?.description);
+    const syncDescription = (updated: TelegramFile) => {
+        const {contentPreviewFile,contentPreviewHistory} = useAppStore.getState();
+        if (contentPreviewFile?.id!==updated.id) return;
+        useAppStore.setState({
+            contentPreviewFile:{...contentPreviewFile,description:updated.description},
+            contentPreviewHistory:contentPreviewHistory.map(entry=>entry.id===updated.id?{...entry,description:updated.description}:entry),
+        });
+    };
+    const imageCaption=useVisibleCaption(file?.description)?.trim();
     const [localSource,setLocalSource]=useState<{blob:Blob;url:string}>();
     useLayoutEffect(()=>{
         const blob=file?.offlineBlob;
@@ -129,7 +137,7 @@ export default function ContentPreview() {
     const {data:imageLibrary}=useFiles(undefined,'image','',1,'created:desc',false,false,false,false,false,show&&file?.file_type==='image'&&!textFirst&&(!navigator.onLine||file.id<0||neighborsFailed));
     const imageItems=imageNeighborhood?.items||imageLibrary?.files||emptyImageItems;
     const imageIndex=file?.file_type==='image'?imageItems.findIndex(item=>item.id===file.id):-1;
-    const showImageAt=(index:number)=>{const next=imageItems[index];if(next&&next.id!==file?.id){imageNavigationRef.current=true;setContentPreviewFile(next)}};
+    const showImageAt=(index:number)=>{const next=imageItems[index];if(next&&next.id!==file?.id){imageNavigationRef.current=true;setContentPreviewFile({...next,prefer_text_view:false})}};
     const maxImageDescriptionWidth=()=>Math.max(240,Math.min(560,(previewRef.current?.clientWidth??window.innerWidth)-340));
     const resizeImageDescription=(width:number)=>setImageDescriptionWidth(Math.max(240,Math.min(maxImageDescriptionWidth(),width)));
     const startImageDescriptionResize=(event:React.PointerEvent<HTMLDivElement>)=>{if(event.button!==0)return;event.preventDefault();imageDescriptionDrag.current={pointerId:event.pointerId,startX:event.clientX,startWidth:event.currentTarget.parentElement?.offsetWidth??imageDescriptionWidth};event.currentTarget.setPointerCapture(event.pointerId)};
@@ -250,6 +258,8 @@ export default function ContentPreview() {
     useEffect(() => {
         if (!show) return;
         const onKeyDown = (event: KeyboardEvent) => {
+            const store = useAppStore.getState();
+            if (store.previewFile && !store.isPlayerMinimized) return;
             const target = event.target as HTMLElement;
             const isTyping = ['INPUT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable;
             if (event.key === 'Escape') {
@@ -258,8 +268,8 @@ export default function ContentPreview() {
                 return;
             }
             if (!isTyping && file?.file_type === 'image' && !textFirst && imageIndex >= 0) {
-                if (event.key === 'ArrowRight' && imageIndex > 0) { event.preventDefault();imageNavigationRef.current=true;setContentPreviewFile(imageItems[imageIndex-1]);return; }
-                if (event.key === 'ArrowLeft' && imageIndex < imageItems.length-1) { event.preventDefault();imageNavigationRef.current=true;setContentPreviewFile(imageItems[imageIndex+1]);return; }
+                if (event.key === 'ArrowRight' && imageIndex > 0) { event.preventDefault();imageNavigationRef.current=true;showImageAt(imageIndex-1);return; }
+                if (event.key === 'ArrowLeft' && imageIndex < imageItems.length-1) { event.preventDefault();imageNavigationRef.current=true;showImageAt(imageIndex+1);return; }
             }
             if (isTyping || !readerFullscreen) return;
             if (event.key === '+' || event.key === '=') setReaderFontSize(size => Math.min(24, size + 1));
@@ -321,6 +331,7 @@ export default function ContentPreview() {
             }
             if (textFirst) {
                 const updated=await updateFile.mutateAsync({id:file.id,description:draft});
+                syncDescription(updated);
                 const description=updated.description?.trim()||'';
                 const label = file.file_type === 'video' ? 'ویدیو' : file.file_type === 'audio' ? 'صدا' : 'فایل پیوست';
                 const attachment = file.file_type === 'image' ? `![تصویر پیوست](/api/stream/${file.id})` : `[باز کردن ${label}](komod://file/${file.id})`;
@@ -678,11 +689,31 @@ export default function ContentPreview() {
             if(action==='previewText'&&editing)setEditorPreview(value=>!value);
     };
     const openAIEditor=()=>{const source=textFirst?(file.description?.trim()||''):content;setAIVersions([source]);setAIVersion(0);setAIText(source);setAIPrompt('');setAIStatus('');setAIError('');setShowAIEditor(true)};
-    const copyReaderText=async()=>{try{await navigator.clipboard.writeText(editing?draft:content);addToast('متن کپی شد 📋')}catch{addToast('کپی متن انجام نشد.')}};
+    const copyReaderText=async()=>{try{await navigator.clipboard.writeText(editing?draft:textFirst ? file.description || '' : content);addToast('متن کپی شد 📋')}catch{addToast('کپی متن انجام نشد.')}};
     const applyAIInstruction=async()=>{if(!aiText.trim()||!aiPrompt.trim())return;setAIError('');setAIStatus('درخواست ویرایش در حال ثبت است…');try{const result=await refineText.mutateAsync({content:aiText,prompt:aiPrompt.trim(),onStatus:message=>setAIStatus(message)});const next=[...aiVersions.slice(0,aiVersion+1),result.content];setAIVersions(next);setAIVersion(next.length-1);setAIText(result.content);setAIPrompt('');setAIStatus('نسخه تازه آماده شد.')}catch(reason:any){setAIStatus('');setAIError(reason?.response?.data?.detail||reason?.message||'ویرایش متن انجام نشد.')}};
     const showAIVersion=(nextIndex:number)=>{const next=Math.max(0,Math.min(nextIndex,aiVersions.length-1));setAIVersion(next);setAIText(aiVersions[next]);setAIError('')};
-    const saveAIResult=async()=>{if(!file||file.id<0||!aiText.trim())return;setAIError('');setAIStatus('در حال ذخیره در کمد…');try{if(textFirst){const updated=await updateFile.mutateAsync({id:file.id,description:aiText});const description=updated.description?.trim()||'';const label=file.file_type==='video'?'ویدیو':file.file_type==='audio'?'صدا':'فایل پیوست';const attachment=file.file_type==='image'?`![تصویر پیوست](/api/stream/${file.id})`:`[باز کردن ${label}](komod://file/${file.id})`;const nextContent=textAttachmentPosition==='start'?`${attachment}\n\n${description}`:`${description}\n\n${attachment}`;textLoadVersionRef.current+=1;setContent(nextContent);setDraft(description)}else{const {data}=await api.patch<{content:string}>(`/files/${file.id}/text`,{content:aiText});await cacheTextFile(file,data.content);textLoadVersionRef.current+=1;setContent(data.content);setDraft(data.content)}setShowAIEditor(false);addToast('نسخه ویرایش‌شده ذخیره شد.')}catch(reason:any){setAIStatus('');setAIError(reason?.response?.data?.detail||'ذخیره متن انجام نشد.')}};
+    const saveAIResult=async()=>{if(!file||file.id<0||!aiText.trim())return;setAIError('');setAIStatus('در حال ذخیره در کمد…');try{if(textFirst){const updated=await updateFile.mutateAsync({id:file.id,description:aiText});syncDescription(updated);const description=updated.description?.trim()||'';const label=file.file_type==='video'?'ویدیو':file.file_type==='audio'?'صدا':'فایل پیوست';const attachment=file.file_type==='image'?`![تصویر پیوست](/api/stream/${file.id})`:`[باز کردن ${label}](komod://file/${file.id})`;const nextContent=textAttachmentPosition==='start'?`${attachment}\n\n${description}`:`${description}\n\n${attachment}`;textLoadVersionRef.current+=1;setContent(nextContent);setDraft(description)}else{const {data}=await api.patch<{content:string}>(`/files/${file.id}/text`,{content:aiText});await cacheTextFile(file,data.content);textLoadVersionRef.current+=1;setContent(data.content);setDraft(data.content)}setShowAIEditor(false);addToast('نسخه ویرایش‌شده ذخیره شد.')}catch(reason:any){setAIStatus('');setAIError(reason?.response?.data?.detail||'ذخیره متن انجام نشد.')}};
 
+    const viewAttachment = () => {
+        const store = useAppStore.getState();
+        if (file.file_type === 'audio' || file.file_type === 'video') store.startQueue([file]);
+        else if (contentPreviewHistory[contentPreviewHistory.length-1]?.id === file.id) goBackContentPreview();
+        else store.openLinkedContentFile({...file, prefer_text_view:false});
+    };
+    const readPhoto = () => {
+        if (contentPreviewHistory[contentPreviewHistory.length-1]?.id === file.id) goBackContentPreview();
+        else useAppStore.getState().openLinkedContentFile({...file,prefer_text_view:true});
+    };
+    const copyCaption = async () => {
+        try {
+            await navigator.clipboard.writeText(imageCaption || '');
+            addToast('متن کپی شد.');
+        } catch { addToast('کپی متن انجام نشد.', 'error'); }
+    };
+    const photoActions = <>
+        <button type="button" title="کپی متن" aria-label="کپی متن" className="btn-icon shrink-0" onClick={()=>void copyCaption()}><Copy size={16}/></button>
+        <button type="button" onClick={readPhoto} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary-500/10 px-2.5 text-xs font-medium text-primary-200"><BookOpen size={16}/>خواندن متن</button>
+    </>;
     const minimizedMediaPresent=Boolean(isPlayerMinimized&&previewFile&&(previewFile.file_type==='audio'||previewFile.file_type==='video'));
     if(isContentPreviewMinimized&&minimizedMediaPresent)return null;
     if(isContentPreviewMinimized)return <div ref={minimizedReaderRef} data-minimized-reader-badge dir="rtl" className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 z-[235] flex h-14 w-[8.5rem] touch-none select-none items-center rounded-full border border-white/10 bg-dark-900/95 p-1 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3" style={readerBadgePosition?{left:readerBadgePosition.left,top:readerBadgePosition.top,bottom:"auto"}:undefined} onPointerDown={startReaderBadgeDrag} onPointerMove={moveReaderBadge} onPointerUpCapture={endReaderBadgeDrag} onPointerCancel={endReaderBadgeDrag} onClickCapture={event=>{if(suppressReaderBadgeClick.current){event.preventDefault();event.stopPropagation();suppressReaderBadgeClick.current=false}}}><button onClick={restoreMinimizedReader} className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-full text-right transition hover:bg-white/[.05]" title="بازکردن متن"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-blue-500/15 text-blue-300"><FileText className="h-5 w-5"/></span><strong dir="auto" className="min-w-0 flex-1 truncate text-start text-[11px]">{file.file_name}</strong><Maximize2 className="ml-1 h-4 w-4 shrink-0 text-dark-300"/></button><button className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg transition hover:text-red-300" title="بستن متن" aria-label="بستن متن" onClick={()=>setContentPreviewFile(null)}><X className="h-3 w-3"/></button></div>;
@@ -694,6 +725,11 @@ export default function ContentPreview() {
                     {readerHeaderVisible&&<div className="flex min-h-10 items-center gap-2">
                         <button onClick={() => setContentPreviewFile(null)} className="btn-icon shrink-0" title="بستن"><X className="h-5 w-5" /></button>
                         <h2 dir="auto" className="min-w-0 flex-1 truncate text-start font-semibold" title={file.file_name}>{file.file_name}</h2>
+                        {textFirst && !editing && <button type="button" onClick={viewAttachment}
+                            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary-500/10 px-3 text-xs font-medium text-primary-200">
+                            {file.file_type==='image'?<ImageIcon size={16}/>:<FileBox size={16}/>}
+                            {file.file_type==='image'?'دیدن عکس':file.file_type==='audio'||file.file_type==='video'?'پخش پیوست':'باز کردن پیوست'}
+                        </button>}
                         <button onClick={()=>{setReaderToolsVisible(false);setReaderActionsVisible(value=>!value)}} className={`btn-icon shrink-0 ${readerActionsVisible?'bg-white/[.06] text-white':''}`} title={readerActionsVisible?'بستن دکمه‌ها':'نمایش دکمه‌ها'}><MoreVertical className="h-5 w-5"/></button>
                         {contentPreviewHistory.length>0&&<button onClick={goBackContentPreview} className="btn-icon shrink-0" title="برگشت به فایل قبلی"><ArrowRight className="h-5 w-5"/></button>}
                     </div>}
@@ -709,25 +745,33 @@ export default function ContentPreview() {
                 </header>:null):<header className="relative flex min-h-14 items-center gap-2 border-b border-white/10 px-2 py-2 sm:px-4">
                     <button onClick={() => setContentPreviewFile(null)} className="btn-icon shrink-0" title="بستن"><X className="h-5 w-5" /></button>
                     <div className="min-w-0 flex-1"><h2 dir="auto" className="truncate text-start font-semibold" title={file.file_name}>{file.file_name}</h2>{file.description&&file.file_type!=='image'&&<p dir="auto" className="mt-0.5 truncate text-start text-xs text-dark-400" title={file.description}>{file.description}</p>}</div>
+                    {contentPreviewHistory.length>0&&<button className="btn-icon" title="برگشت به فایل قبلی" onClick={goBackContentPreview}><ArrowRight size={18}/></button>}
+                    {file.file_type==='image' && <>{thumbnailUrl&&<button type="button" onClick={()=>{setImageFailed(false);setImageScale(1);setImageQuality(value=>value==='original'?'optimized':'original')}} className={`min-h-10 rounded-xl px-2 text-xs ${imageQuality==='original'?'bg-primary-500/15 text-primary-200':'text-dark-300'}`} title={imageQuality==='original'?'نمایش نسخه بهینه':'نمایش کیفیت اصلی'} aria-label={imageQuality==='original'?'نمایش نسخه بهینه':'نمایش کیفیت اصلی'}>{imageQuality==='original'?'اصلی':'بهینه'}</button>}<button type="button" onClick={() => void toggleReaderFullscreen()} className="btn-icon h-9 w-9" title={readerFullscreen?'خروج از تمام‌صفحه':'تمام‌صفحه'} aria-label={readerFullscreen?'خروج از تمام‌صفحه':'تمام‌صفحه'}>{readerFullscreen?<Minimize2 className="h-4 w-4"/>:<Maximize2 className="h-4 w-4"/>}</button></>}
                 </header>)}
                 {(readerChromeHidden||(textReader&&!readerHeaderVisible&&!readerActionsVisible))&&<button type="button" onClick={()=>{if(readerChromeHidden)setReaderChromeHidden(false);else setReaderHeaderVisible(true)}} className="absolute left-2 top-[max(.35rem,env(safe-area-inset-top))] z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/[.05] bg-black/25 text-white/25 backdrop-blur-md transition hover:bg-black/50 hover:text-white/70 focus:bg-black/50 focus:text-white/70" title="نمایش نوارها" aria-label="نمایش نوارها"><Eye className="h-4 w-4"/></button>}
                 {file.file_type === 'image' && !textFirst ? (
                     <div dir="ltr" className="flex min-h-0 flex-1 flex-col md:flex-row">
                         <div dir="rtl" className="flex min-h-0 min-w-0 flex-1 flex-col">
                         <div className="relative min-h-0 flex-1 bg-black/30">
-                            {imageFailed ? <div className="flex h-full flex-col items-center justify-center"><p className="text-sm text-dark-400">نمایش عکس انجام نشد.</p><button className="btn-secondary mt-4" onClick={() => { setImageFailed(false); setImageRetry(Date.now()); }}>تلاش دوباره</button></div> : <div className="absolute inset-y-0 inset-x-12 sm:inset-x-16"><ZoomableImage key={selectedImageUrl} src={selectedImageUrl} previewSrc={imageQuality==='original'?thumbnailUrl:''} alt={file.file_name} scale={imageScale} onScaleChange={setImageScale} onSwipe={direction=>{if(imageScale>1||imageIndex<0)return;showImageAt(imageIndex+(direction==='left'?1:-1))}}/></div>}
+                            {imageFailed ? <div className="flex h-full flex-col items-center justify-center"><p className="text-sm text-dark-400">نمایش عکس انجام نشد.</p><button className="btn-secondary mt-4" onClick={() => { setImageFailed(false); setImageRetry(Date.now()); }}>تلاش دوباره</button></div> : <div className="absolute inset-0"><ZoomableImage key={selectedImageUrl} src={selectedImageUrl} previewSrc={imageQuality==='original'?thumbnailUrl:''} alt={file.file_name} scale={imageScale} onScaleChange={setImageScale} onSwipe={direction=>{if(imageScale>1||imageIndex<0)return;showImageAt(imageIndex+(direction==='left'?1:-1))}}/></div>}
                             {imageItems.length>1&&<><button type="button" disabled={imageIndex<=0} onClick={()=>showImageAt(imageIndex-1)} className="absolute right-2 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 dark-media-overlay bg-black/60 text-white shadow-lg backdrop-blur-sm transition hover:bg-black/80 disabled:pointer-events-none disabled:opacity-0 sm:right-4" aria-label="عکس قبلی" title="عکس قبلی"><ChevronRight className="h-6 w-6"/></button><button type="button" disabled={imageIndex<0||imageIndex>=imageItems.length-1} onClick={()=>showImageAt(imageIndex+1)} className="absolute left-2 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 dark-media-overlay bg-black/60 text-white shadow-lg backdrop-blur-sm transition hover:bg-black/80 disabled:pointer-events-none disabled:opacity-0 sm:left-4" aria-label="عکس بعدی" title="عکس بعدی"><ChevronLeft className="h-6 w-6"/></button></>}
                         </div>
-                        <div className="shrink-0 border-t border-white/[.08] bg-dark-950/85 px-3 py-2 sm:px-5">
-                            <div className="flex items-center justify-center gap-1"><button type="button" onClick={()=>setImageScale(value=>Math.max(1,Number((value-.25).toFixed(2))))} className="btn-icon h-9 w-9" title="کوچک‌نمایی" aria-label="کوچک‌نمایی"><ZoomOut className="h-4 w-4"/></button><span dir="ltr" className="min-w-12 text-center text-xs text-dark-300">{Math.round(imageScale*100)}%</span><button type="button" onClick={()=>setImageScale(value=>Math.min(6,Number((value+.25).toFixed(2))))} className="btn-icon h-9 w-9" title="بزرگ‌نمایی" aria-label="بزرگ‌نمایی"><ZoomIn className="h-4 w-4"/></button>{thumbnailUrl&&<button type="button" onClick={()=>{setImageFailed(false);setImageScale(1);setImageQuality(value=>value==='original'?'optimized':'original')}} className={`btn-icon h-9 w-9 ${imageQuality==='original'?'bg-primary-500/15 text-primary-200':'text-dark-300'}`} title={imageQuality==='original'?'نمایش نسخه بهینه':'نمایش کیفیت اصلی'} aria-label={imageQuality==='original'?'نمایش نسخه بهینه':'نمایش کیفیت اصلی'}><ImageIcon className="h-4 w-4"/></button>}<button type="button" onClick={() => void toggleReaderFullscreen()} className="btn-icon h-9 w-9" title={readerFullscreen?'خروج از تمام‌صفحه':'تمام‌صفحه'} aria-label={readerFullscreen?'خروج از تمام‌صفحه':'تمام‌صفحه'}>{readerFullscreen?<Minimize2 className="h-4 w-4"/>:<Maximize2 className="h-4 w-4"/>}</button>{file.description&&!imageDescriptionVisible&&<span className="hidden md:inline-flex"><button type="button" onClick={()=>setImageDescriptionVisible(true)} className="btn-icon h-9 w-9" title="نمایش توضیحات عکس" aria-label="نمایش توضیحات عکس"><Eye className="h-4 w-4"/></button></span>}</div>
-                            {imageIndex>=0&&imageItems.length>1&&<div dir="rtl" className="mt-1 flex items-center justify-center gap-1.5 overflow-x-auto py-1" aria-label="عکس‌های نزدیک">{imageItems.slice(Math.max(0,imageIndex-2),imageIndex+3).map(candidate=>{const source=candidate.thumbnail_url||candidate.stream_url;const thumb=source.startsWith('blob:')?source:`${source}${source.includes('?')?'&':'?'}token=${encodeURIComponent(token||'')}`;return <button type="button" key={candidate.id} onClick={()=>showImageAt(imageItems.findIndex(item=>item.id===candidate.id))} className={`h-12 w-12 shrink-0 overflow-hidden rounded-xl border transition ${candidate.id===file.id?'border-primary-300 ring-2 ring-primary-500/30':'border-white/10 opacity-70 hover:opacity-100'}`} title={candidate.file_name} aria-label={`نمایش ${candidate.file_name}`} aria-current={candidate.id===file.id?'true':undefined}><img src={thumb} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover"/></button>})}</div>}
-                            {imageCaption&&<details dir="rtl" className="group mx-auto mt-1 max-w-3xl border-t border-white/[.07] pt-1.5 text-right md:hidden"><summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-dark-300"><span className="shrink-0 font-semibold text-primary-200">توضیحات عکس</span><span dir="auto" className="image-description-text min-w-0 flex-1 truncate text-dark-400 group-open:hidden">{imageCaption}</span><span className="shrink-0 text-primary-300 group-open:hidden">بیشتر</span><span className="hidden flex-1 text-dark-400 group-open:block">نمایش کامل توضیحات</span><ChevronDown className="h-3.5 w-3.5 shrink-0 text-dark-500 transition-transform group-open:rotate-180"/></summary><div dir="auto" className="image-description-text mt-2 h-28 overflow-y-auto whitespace-pre-wrap break-words pb-1 text-sm leading-7 text-dark-200"><MarkdownInline content={imageCaption}/></div></details>}
+                        <div className="max-h-[48dvh] shrink-0 overflow-y-auto border-t border-white/[.08] bg-dark-950/85 px-3 py-2 sm:px-5">
+                            {imageCaption && <div key={file.id} className="mb-2 flex items-center gap-2 border-b border-white/[.07] pb-2 md:hidden">
+                                <button type="button" dir="auto" className="image-description-text line-clamp-2 min-w-0 flex-1 whitespace-pre-line text-right text-sm leading-6 text-dark-100 [overflow-wrap:anywhere]" onClick={readPhoto}>{imageCaption}</button>
+                                {photoActions}
+                            </div>}
+                            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+                            <div className="flex items-center justify-center gap-1"><button type="button" onClick={()=>setImageScale(value=>Math.max(1,Number((value-.25).toFixed(2))))} className="btn-icon h-9 w-9" title="کوچک‌نمایی" aria-label="کوچک‌نمایی"><ZoomOut className="h-4 w-4"/></button><button dir="ltr" onClick={()=>setImageScale(1)} title="بازنشانی زوم" className="min-h-10 min-w-12 text-center text-xs tabular-nums text-dark-200">{imageScale.toLocaleString('fa-IR',{style:'percent'})}</button><button type="button" onClick={()=>setImageScale(value=>Math.min(6,Number((value+.25).toFixed(2))))} className="btn-icon h-9 w-9" title="بزرگ‌نمایی" aria-label="بزرگ‌نمایی"><ZoomIn className="h-4 w-4"/></button>{imageCaption&&!imageDescriptionVisible&&<span className="hidden md:inline-flex"><button type="button" onClick={()=>setImageDescriptionVisible(true)} className="btn-icon h-9 w-9" title="نمایش توضیحات عکس" aria-label="نمایش توضیحات عکس"><Eye className="h-4 w-4"/></button></span>}</div>
+                            {imageIndex>=0&&imageItems.length>1&&<div dir="rtl" className="flex items-center gap-1.5 overflow-x-auto p-1" aria-label="عکس‌های نزدیک">{imageItems.slice(Math.max(0,imageIndex-2),imageIndex+3).map(candidate=>{const source=candidate.thumbnail_url||candidate.stream_url;const thumb=source.startsWith('blob:')?source:`${source}${source.includes('?')?'&':'?'}token=${encodeURIComponent(token||'')}`;return <button type="button" key={candidate.id} onClick={()=>showImageAt(imageItems.findIndex(item=>item.id===candidate.id))} className={`h-11 w-11 shrink-0 overflow-hidden rounded-xl border transition ${candidate.id===file.id?'border-primary-300 ring-2 ring-primary-500/30':'border-white/10 opacity-70 hover:opacity-100'}`} title={candidate.file_name} aria-label={`نمایش ${candidate.file_name}`} aria-current={candidate.id===file.id?'true':undefined}><img src={thumb} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover"/></button>})}</div>}
+                            </div>
                         </div>
                         </div>
                         {imageCaption&&imageDescriptionVisible&&<aside dir="rtl" className="relative hidden min-h-0 min-w-60 flex-col border-l border-white/[.08] bg-dark-950/65 md:flex md:shrink-0" style={{width:`min(${imageDescriptionWidth}px, calc(100% - 340px))`}}>
                             <div role="separator" aria-label="تغییر عرض توضیحات عکس" aria-orientation="vertical" aria-valuemin={240} aria-valuemax={maxImageDescriptionWidth()} aria-valuenow={Math.min(imageDescriptionWidth,maxImageDescriptionWidth())} tabIndex={0} className="absolute -left-2 top-0 z-10 flex h-full w-4 cursor-col-resize touch-none select-none items-center justify-center outline-none focus-visible:bg-primary-500/15" onPointerDown={startImageDescriptionResize} onPointerMove={moveImageDescriptionResize} onPointerUp={endImageDescriptionResize} onPointerCancel={endImageDescriptionResize} onLostPointerCapture={()=>{imageDescriptionDrag.current=null}} onDoubleClick={()=>setImageDescriptionWidth(320)} onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();resizeImageDescription(imageDescriptionWidth+(event.key==='ArrowLeft'?24:-24))}else if(event.key==='Home'){event.preventDefault();resizeImageDescription(240)}else if(event.key==='End'){event.preventDefault();resizeImageDescription(maxImageDescriptionWidth())}}}><span className="flex h-12 w-4 items-center justify-center rounded-full border border-white/10 bg-dark-800 text-dark-300 shadow-md hover:border-primary-400/40 hover:text-primary-200"><MoveHorizontal className="h-3 w-3"/></span></div>
                             <div className="flex shrink-0 items-center gap-2 border-b border-white/[.07] px-5 py-3"><h3 className="min-w-0 flex-1 text-sm font-bold text-primary-100">توضیحات عکس</h3><button type="button" onClick={()=>setImageDescriptionVisible(false)} className="btn-icon h-8 w-8 !min-h-8 !min-w-8" title="پنهان کردن توضیحات عکس" aria-label="پنهان کردن توضیحات عکس"><EyeOff className="h-4 w-4"/></button></div>
-                            <div dir="auto" className="image-description-text min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words px-5 py-4 text-sm leading-8 text-dark-200"><MarkdownInline content={imageCaption}/></div>
+                            <div dir="auto" key={file.id} className="image-description-text min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap px-5 py-4 text-[15px] leading-8 text-dark-100 [overflow-wrap:anywhere]"><MarkdownInline content={imageCaption}/></div>
+                            <div className="flex items-center justify-end gap-2 border-t border-white/[.07] p-3">{photoActions}</div>
                         </aside>}
                     </div>
                 ) : (canPreviewText(file) || textFirst) ? (

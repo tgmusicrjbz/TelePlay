@@ -73,7 +73,7 @@ try {
     const apiSource = await readFile(path.resolve(process.cwd(), 'src/lib/api.ts'), 'utf8');
     const mediaPlayerSource = await readFile(path.resolve(process.cwd(), 'src/components/MediaPlayer.tsx'), 'utf8');
     const storeSource = await readFile(path.resolve(process.cwd(), 'src/lib/store.ts'), 'utf8');
-    const stylesSource = await readFile(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const stylesSource = (await Promise.all(['src/index.css','src/components/player-viewport.css'].map(file=>readFile(path.resolve(process.cwd(),file),'utf8')))).join('\n');
     assert.equal(indexSource.includes('data-komod-boot'), false, 'the application shell must not block first paint with a boot splash');
     assert.equal(indexSource.includes('در حال باز کردن کمد…'), false, 'the old cabinet boot message must not be rendered before React');
     assert.equal(bootSource.includes('void recoverApplication(true);'), true, 'stalled startup must attempt bounded automatic recovery');
@@ -104,7 +104,7 @@ try {
     assert.equal(packCardSource.includes('data-pack-menu-actions className="grid grid-cols-2'), true, 'pack actions must use a compact two-column menu');
     assert.equal(packCardSource.includes('max-h-[calc(100dvh-1.25rem)] overflow-hidden'), true, 'pack menus must remain inside the viewport');
     assert.equal(packCardSource.includes('window.innerHeight-desktopMenuHeight-10'), true, 'desktop pack menus must clamp their vertical position to the viewport');
-    assert.equal(playlistSource.includes('menu && createPortal('), true, 'the playlist-detail three-dot menu must escape the page stacking context');
+    assert.equal(playlistSource.includes('createPortal(<SheetPresence>{menu &&'), true, 'the playlist-detail three-dot menu must escape the page stacking context');
     assert.equal(playlistSource.includes('data-playlist-detail-desktop-menu'), true, 'the playlist-detail menu must open beside its trigger on desktop');
     assert.equal(browserSource.includes('aria-label="انتخاب نوع محتوا"'), false, 'the cabinet must not use the redundant files/folders segmented bar');
     assert.equal(browserSource.includes('cabinet-command-bar'), true, 'the cabinet must expose the consolidated command bar');

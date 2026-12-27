@@ -1,3 +1,6 @@
+import './player-viewport.css';
+import { usePlaybackSpeed } from '../lib/playbackSpeed';
+import SheetPresence from './SheetPresence';
 import PasswordInput from './PasswordInput';
 import PlayerSeekIcon from './PlayerSeekIcon';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
@@ -126,11 +129,12 @@ function MediaPreview({ info, streamUrl }: { info: ShareInfo; streamUrl: string 
 export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:string}){
     const mediaRef=useRef<HTMLMediaElement|null>(null),frameRef=useRef<HTMLDivElement|null>(null),hideTimer=useRef<number>();
     const [playing,setPlaying]=useState(false),[current,setCurrent]=useState(0),[duration,setDuration]=useState(0);
-    const [muted,setMuted]=useState(false),[volume,setVolume]=useState(1),[speed,setSpeed]=useState(1),[loop,setLoop]=useState(false);
+    const [muted,setMuted]=useState(false),[volume,setVolume]=useState(1),[loop,setLoop]=useState(false);
     const [controls,setControls]=useState(true),[locked,setLocked]=useState(false),[isFullscreen,setIsFullscreen]=useState(false);
     const [speedOpen,setSpeedOpen]=useState(false),[volumeOpen,setVolumeOpen]=useState(false);
     const [audioOnly,setAudioOnly]=useState(false),[orientation,setOrientation]=useState<'auto'|'landscape'|'portrait'>('auto');
     const video=info.file_type==='video';
+    const [speed,setSpeed]=usePlaybackSpeed(video);
     const displayFileName=withoutFileExtension(info.file_name);
     const safeDuration=Number.isFinite(duration)?Math.max(0,duration):0;
     const safeCurrent=safeDuration>0&&Number.isFinite(current)?Math.max(0,Math.min(current,safeDuration)):0;
@@ -164,7 +168,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
         document.addEventListener('click', dismiss, true);
         return () => document.removeEventListener('click', dismiss, true);
     }, [speedOpen]);
-    const mediaProps={src:streamUrl,preload:'metadata' as const,loop,onTimeUpdate:(event:React.SyntheticEvent<HTMLMediaElement>)=>setCurrent(event.currentTarget.currentTime),onLoadedMetadata:(event:React.SyntheticEvent<HTMLMediaElement>)=>{setDuration(Number.isFinite(event.currentTarget.duration)?event.currentTarget.duration:0);event.currentTarget.defaultPlaybackRate=speed;event.currentTarget.playbackRate=speed},onRateChange:(event:React.SyntheticEvent<HTMLMediaElement>)=>setSpeed(event.currentTarget.playbackRate),onPlay:()=>{setPlaying(true);setControls(true)},onPause:()=>{setPlaying(false);setControls(true)},onEnded:()=>setPlaying(false)};
+    const mediaProps={src:streamUrl,preload:'metadata' as const,loop,onTimeUpdate:(event:React.SyntheticEvent<HTMLMediaElement>)=>setCurrent(event.currentTarget.currentTime),onLoadedMetadata:(event:React.SyntheticEvent<HTMLMediaElement>)=>{setDuration(Number.isFinite(event.currentTarget.duration)?event.currentTarget.duration:0);event.currentTarget.defaultPlaybackRate=speed;event.currentTarget.playbackRate=speed},onPlay:()=>{setPlaying(true);setControls(true)},onPause:()=>{setPlaying(false);setControls(true)},onEnded:()=>setPlaying(false)};
     return <div ref={frameRef} onPointerMove={reveal} onPointerUp={()=>{if(!controls)reveal()}} onDoubleClick={()=>void toggleFullscreen()} className={`video-player relative mx-auto w-full overflow-hidden bg-black shadow-2xl ${isFullscreen?'h-[100dvh] rounded-none border-0':'h-[min(68dvh,34rem)] min-h-[24rem] rounded-[1.6rem] border border-white/10 sm:aspect-video sm:h-auto sm:min-h-0'}`} data-embedded="true" data-media-kind={video?'video':'audio'} data-public-player="true">
         <div className="absolute inset-0 flex items-center justify-center bg-black">
             {video?<><video {...mediaProps} ref={node=>{mediaRef.current=node}} className={`h-full w-full object-contain ${audioOnly?'invisible':''}`} playsInline/>{audioOnly&&<div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-primary-500/20 via-dark-950 to-fuchsia-950"><Headphones className="h-24 w-24 text-primary-300"/><strong dir="auto" className="mt-4 max-w-[75%] truncate text-sm">{displayFileName}</strong><span className="mt-2 text-xs text-dark-400">حالت فقط صدا</span></div>}</>:<><div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-primary-500/20 via-dark-950 to-fuchsia-950"><span className="flex h-28 w-28 items-center justify-center rounded-[2rem] border border-white/10 bg-white/[.06] text-6xl shadow-2xl">🎵</span><strong dir="auto" className="mt-4 max-w-[75%] truncate text-sm">{displayFileName}</strong></div><audio {...mediaProps} ref={node=>{mediaRef.current=node}} className="hidden"/></>}
@@ -182,10 +186,10 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
                 <button onClick={()=>{setLocked(true);setControls(false);setSpeedOpen(false);setVolumeOpen(false)}} className="rounded-xl p-2 text-white/80 hover:bg-white/10" title="قفل لمس"><LockKeyhole className="h-4 w-4 sm:h-5 sm:w-5"/></button>
                 <button onClick={()=>void toggleFullscreen()} className="rounded-xl p-2 text-white/80 hover:bg-white/10" title={isFullscreen?'خروج از تمام‌صفحه':'تمام‌صفحه'}>{isFullscreen?<Minimize className="h-4 w-4 sm:h-5 sm:w-5"/>:<Maximize className="h-4 w-4 sm:h-5 sm:w-5"/>}</button>
             </div>
-            {speedOpen && (
+            <SheetPresence>{speedOpen && (
                 <div data-speed-menu role="menu" aria-label="سرعت پخش" dir="ltr" onPointerUp={event=>event.stopPropagation()}
                     className="public-speed-sheet absolute inset-x-0 bottom-0 z-[80] grid grid-cols-3 gap-1 rounded-t-xl border border-white/10 bg-dark-950 p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] font-player sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-28 sm:w-56 sm:-translate-x-1/2 sm:rounded-xl">
-                    <input type="range" min={0.5} max={2} step={0.05} value={speed} aria-label="تنظیم سرعت پخش"
+                    <input type="range" min={0.25} max={4} step={0.05} value={speed} aria-label="تنظیم سرعت پخش"
                         onChange={event => setPlaybackSpeed(Number(event.target.value), false)}
                         className="col-span-3 mx-auto w-[calc(100%-1rem)] accent-primary-500" />
                     {[.5, 1, 2].map(value => (
@@ -197,7 +201,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
                         </button>
                     ))}
                 </div>
-            )}
+            )}</SheetPresence>
             <div data-player-transport onPointerUp={event=>event.stopPropagation()} dir="ltr" className="absolute left-1/2 top-1/2 z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-3 sm:gap-7"><button onClick={()=>seek(-10)} className="rounded-full bg-black/25 p-3 text-white/80 backdrop-blur-md hover:bg-white/10" title="۱۰ ثانیه عقب"><PlayerSeekIcon backward className="h-6 w-6" /></button><button onClick={toggle} className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-500 text-white shadow-[0_0_45px_rgba(236,72,153,.42)] transition active:scale-95 sm:h-20 sm:w-20">{playing?<Pause className="h-7 w-7 fill-current sm:h-9 sm:w-9"/>:<Play className="ml-1 h-7 w-7 fill-current sm:h-9 sm:w-9"/>}</button><button onClick={()=>seek(10)} className="rounded-full bg-black/25 p-3 text-white/80 backdrop-blur-md hover:bg-white/10" title="۱۰ ثانیه جلو"><PlayerSeekIcon className="h-6 w-6" /></button></div>
             <div data-player-bottom onPointerUp={event=>event.stopPropagation()} dir="ltr" className="absolute bottom-2 left-2 right-2 z-50 rounded-2xl border border-white/10 bg-black/45 px-3 py-3 shadow-2xl backdrop-blur-xl sm:bottom-4 sm:left-5 sm:right-5 sm:px-4"><div className="flex items-center gap-2.5 sm:gap-4"><span className="font-player min-w-[42px] text-center text-[11px] font-semibold text-white/85">{formatTime(safeCurrent)}</span><div className="relative h-2 min-w-0 flex-1 rounded-full bg-white/15"><div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-primary-600 via-primary-500 to-primary-300 shadow-lg shadow-primary-500/30" style={{width:`${progress}%`}}/>{safeDuration>0&&<span className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" style={{left:`clamp(6px, ${progress}%, calc(100% - 6px))`}}/>}<input aria-label="موقعیت پخش" type="range" min="0" max={safeDuration||0} value={safeCurrent} onChange={event=>{if(mediaRef.current){mediaRef.current.currentTime=Number(event.target.value);setCurrent(Number(event.target.value))}}} className="absolute inset-0 h-full w-full cursor-pointer opacity-0"/></div><span className="font-player min-w-[42px] text-center text-[11px] font-semibold text-white/85">{formatTime(safeDuration)}</span></div></div>
         </div>}

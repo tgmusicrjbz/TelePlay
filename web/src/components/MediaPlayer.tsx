@@ -1,15 +1,19 @@
+import './player-viewport.css';
+import SheetPresence, { motionEnabled } from './SheetPresence';
 import { useVisibleCaption } from './TagChips';
+import { usePlaybackSpeed } from '../lib/playbackSpeed';
+import { useCoverSwipe } from './useCoverSwipe';
+import { nextQueueIndex, previousQueueIndex } from '../lib/playerQueue';
 import CoverImage from './CoverImage';
 /**
  * MediaPlayer - full screen video/audio player
  */
 import { useRef, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
-import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, ArrowUpDown, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, GripVertical, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, Save, History, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
-import { PlaylistSummary, TelegramFile, useUpdateProgress, useFile, api, useCreatePlaylist, useAddPlaylistItems, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
+import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
+import { PlaylistSummary, TelegramFile, useUpdateProgress, useFile, api, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
+import { useAppearance } from '../lib/appearance';
 import { useAppStore } from '../lib/store';
-import { closestCenter, DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import PlaybackQueue from './PlaybackQueue';
 import { getOfflineMedia } from '../lib/offline';
 import { useShallow } from 'zustand/react/shallow';
 import './komod-player.css';
@@ -114,7 +118,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const queryClient = useQueryClient();
     const deleteFile = useDeleteFile();
     const removePlaylistItem = useRemovePlaylistItem();
-    const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, reverseQueue, removeQueueItem, moveQueueItem, appendQueueItems, setRepeatMode, setAutoAdvance, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,reverseQueue:state.reverseQueue,removeQueueItem:state.removeQueueItem,moveQueueItem:state.moveQueueItem,appendQueueItems:state.appendQueueItems,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,addToast:state.addToast})));
+    const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, setRepeatMode, setAutoAdvance, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,addToast:state.addToast})));
     const videoRef = useRef<HTMLVideoElement>(null);
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = file.offlineBlob ? `local:${playbackEntryKey}` : `${file.id}:${file.stream_url}`;
@@ -126,6 +130,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const containerRef = useRef<HTMLDivElement>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
+    const manualSeekEntry = useRef<string | null>(null);
+    const seekDrag = useRef<{pointerId:number; rect:DOMRect} | null>(null);
+    const [scrubTime, setScrubTime] = useState<number | null>(null);
     const [duration, setDuration] = useState(0);
     const [volume, setVolume] = useState(1);
     const [isMuted, setIsMuted] = useState(false);
@@ -163,23 +170,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     useEffect(()=>{const sync=()=>setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
-    const [playbackSpeed, setPlaybackSpeed] = useState(() => {
-        const saved = Number(localStorage.getItem('komod-playback-speed') || 1);
-        return Number.isFinite(saved) && saved >= 0.25 && saved <= 4 ? saved : 1;
-    });
+    const [playbackSpeed, setPlaybackSpeed] = usePlaybackSpeed(file.file_type === 'video');
     const [isLoading, setIsLoading] = useState(true);
     const [showLoadingStatus,setShowLoadingStatus]=useState(false);
     useEffect(()=>{if(!isLoading){setShowLoadingStatus(false);return}const timer=window.setTimeout(()=>setShowLoadingStatus(true),450);return()=>window.clearTimeout(timer)},[isLoading]);
     const [error, setError] = useState<PlaybackFailure | null>(null);
     const [streamRetry, setStreamRetry] = useState(0);
-    // Every queue occurrence receives a persistent id in the store. Deriving the
-    // dnd id from its array index made dnd-kit see a new item after every move,
-    // which visually snapped the row back to its old position.
-    const queueRows = useMemo(() => playQueue.map((item, index) => ({
-        item,
-        index,
-        id: (item as TelegramFile & { _queueEntryId?: string })._queueEntryId || `queue-${item.id}-${index}`,
-    })), [playQueue]);
     const hideControlsTimeout = useRef<ReturnType<typeof setTimeout>>();
     const singleTapTimeout = useRef<ReturnType<typeof setTimeout>>();
     const feedbackTimeout = useRef<ReturnType<typeof setTimeout>>();
@@ -191,6 +187,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const lastTap = useRef<{ at: number; side: 'left' | 'right' } | null>(null);
     const lastPointerType = useRef<string>('mouse');
     const [publicUrl, setPublicUrl] = useState<string | null>(null);
+    const ignoreHoldClick = useRef(false);
+    const [quickMenu, setQuickMenu] = useState(false);
     const [showSpeedMenu, setShowSpeedMenu] = useState(false);
     const [showVolumePopover, setShowVolumePopover] = useState(false);
     const [showSleepMenu, setShowSleepMenu] = useState(false);
@@ -211,25 +209,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [thumbnailFailed, setThumbnailFailed] = useState(false);
     const [showQueue, setShowQueue] = useState(false);
     const [playlistTarget, setPlaylistTarget] = useState<TelegramFile | null>(null);
-    const [showHistory, setShowHistory] = useState(false);
-    const [historyItems, setHistoryItems] = useState<TelegramFile[]>([]);
-    const [queueName, setQueueName] = useState('');
-    const [showQueueSave, setShowQueueSave] = useState(false);
-    const [recommendations, setRecommendations] = useState<TelegramFile[]>([]);
-    const [showRecommendations, setShowRecommendations] = useState(false);
-    const createPlaylist = useCreatePlaylist();
-    const addPlaylistItems = useAddPlaylistItems();
     const [showMoreMenu, setShowMoreMenu] = useState(false);
-    const [activeQueueId, setActiveQueueId] = useState<string | null>(null);
     const [playbackSource,setPlaybackSource]=useState<{key:string;offlineUrl:string|null;ready:boolean}>(()=>({key:playbackSourceKey,offlineUrl:null,ready:file.stream_url.startsWith('blob:')}));
     const playbackSourceReady=playbackSource.key===playbackSourceKey&&playbackSource.ready;
     const offlineStreamUrl=playbackSource.key===playbackSourceKey?playbackSource.offlineUrl:null;
-    const queueDropTargetRef = useRef<string | null>(null);
-    const queueSensors = useSensors(
-        useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-        useSensor(TouchSensor, { activationConstraint: { distance: 4 } }),
-        useSensor(KeyboardSensor, {coordinateGetter:sortableKeyboardCoordinates}),
-    );
     const formatPlayerTime = (seconds: number) => {
         const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
         const hours = Math.floor(safe / 3600);
@@ -300,31 +283,44 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const isVideo = file.file_type === 'video';
     const hasQueue = playQueue.length > 0;
     const [landscapeRequested, setLandscapeRequested] = useState(false);
-    const coverSwipe = useRef<{id:number;x:number;y:number;entry:string}|null>(null);
+    const [rotateFallback, setRotateFallback] = useState(false);
+    const actionColor = useAppearance(state => state.prefs.videoActionColor);
     const [showCaption, setShowCaption] = useState(false);
     const [portraitScreen, setPortraitScreen] = useState(() => window.innerHeight > window.innerWidth);
-    const rotateStage = isVideo && landscapeRequested && portraitScreen && !isMinimized;
+    const rotateStage = isVideo && landscapeRequested && rotateFallback && portraitScreen && !isMinimized;
     const bottomSheet = portraitScreen && !rotateStage;
     const portrait = isVideo && bottomSheet && !compactInline && !isMinimized && !audioOnly && !videoHidden;
     const wheelTime = useRef(0);
     const wheelDelta = useRef(0);
     const lastWheel = useRef(0);
-    useEffect(() => setShowCaption(false), [playbackEntryKey, isMinimized]);
+    useEffect(() => {
+        setShowCaption(false);
+        setQuickMenu(false);
+    }, [playbackEntryKey, isMinimized]);
     useEffect(() => {
         if (!isVideo || isMinimized || compactInline) setLandscapeRequested(false);
     }, [isVideo, isMinimized, compactInline]);
 
-    // Native Android can rotate its activity even when WebView denies orientation.lock.
-    // While the viewport remains upright the entire stage uses landscape dimensions.
+    // Let the OS resize the viewport first. A CSS rotation during the native
+    // orientation animation would turn both the picture and controls twice.
     const cap = window.Capacitor;
     const nativeOrientation = cap?.getPlatform?.() === 'android' && cap.nativePromise;
     const shouldLockOrientation = landscapeRequested && (Boolean(nativeOrientation) || isFullscreen || !document.fullscreenEnabled);
+    useLayoutEffect(() => {
+        setRotateFallback(false);
+        if (!landscapeRequested || !portraitScreen) return;
+        // A few WebViews report a successful lock but never resize.
+        const timer = window.setTimeout(() => setRotateFallback(true), 1000);
+        return () => window.clearTimeout(timer);
+    }, [landscapeRequested, portraitScreen]);
     useEffect(() => {
         if (!shouldLockOrientation) return;
         const orientation = screen.orientation as ScreenOrientation & { lock?: (value: 'landscape') => Promise<void> };
         let disposed = false;
         const lockScreen = async () => {
-            try { await orientation?.lock?.('landscape'); } catch { /* use the rotated stage */ }
+            if (!orientation?.lock) { setRotateFallback(true); return; }
+            try { await orientation.lock('landscape'); }
+            catch { if (!disposed) setRotateFallback(true); }
         };
         if (nativeOrientation) {
             void nativeOrientation('PlayerOrientation', 'setLandscape', { enabled: true }).catch(() => {
@@ -353,8 +349,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const navigateVideo = useCallback((step: 1 | -1) => {
         const next=neighbors[step];
         if(next>=0) useAppStore.getState().playQueueItem(next);
-        else addToast(step > 0 ? 'ویدیوی بعدی در صف نیست.' : 'ویدیوی قبلی در صف نیست.', 'info');
-    }, [neighbors,addToast]);
+    }, [neighbors]);
     const RepeatIcon = repeatMode === 'one' ? Repeat1 : repeatMode === 'all' ? Repeat2 : Repeat;
     const [shuffleFlash, setShuffleFlash] = useState(false);
     const shuffleTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -460,31 +455,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
         void removePlaylistItem.mutateAsync({id,itemId}).then(()=>addToast('از پلی‌لیست حذف شد.')).catch(error=>addToast(playerActionError(error, 'حذف از پلی‌لیست انجام نشد.'), 'error'));
     };
-    const saveNamedQueue = async () => {
-        const name = queueName.trim();
-        if (!name || !playQueue.length) return;
-        try {
-            const playlist = await createPlaylist.mutateAsync({name, description:'ذخیره‌شده از صف پخش'});
-            await addPlaylistItems.mutateAsync({id:playlist.id,fileIds:playQueue.map(item=>item.id),allowDuplicates:true});
-            setQueueName(''); setShowQueueSave(false);
-            addToast('صف پخش به‌عنوان پلی‌لیست ذخیره شد 💾');
-        } catch (error) { addToast(playerActionError(error, 'ذخیرهٔ صف انجام نشد.'), 'error'); }
-    };
-    const loadHistory = async () => {
-        setShowHistory(value=>!value);
-        if (!historyItems.length) {
-            try { setHistoryItems((await api.get('/files/play-history',{params:{per_page:50}})).data.files || []); }
-            catch { addToast('تاریخچه پخش بارگذاری نشد.', 'error'); }
-        }
-    };
-    const loadRecommendations = async () => {
-        setShowRecommendations(value=>!value);
-        if (!recommendations.length) {
-            try { setRecommendations((await api.get('/files/recommendations',{params:{after_file_id:file.id,limit:12}})).data||[]); }
-            catch { addToast('پیشنهادهای پخش آماده نشد.', 'error'); }
-        }
-    };
-
     // Public links are created only from the explicit share action. Playback,
     // download and copy use the signed-in URL and never publish a file.
     useEffect(() => {
@@ -497,15 +467,15 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     // progress is intentionally less frequent.
     useEffect(() => {
         const media=videoRef.current;
-        if (!media || completedFiles.current.has(file.id) || queueSource === 'playlist' || media.currentTime >= 1 || currentTime >= 1) return;
+        if (!media || manualSeekEntry.current === playbackEntryKey || seekDrag.current || completedFiles.current.has(file.id) || queueSource === 'playlist' || media.currentTime >= 1 || currentTime >= 1) return;
         const checkpoint=readPlaybackCheckpoint();
-        const resumeAt=Math.max(checkpoint,Number(extendedFile?.last_pos||0));
+        const resumeAt=checkpoint || Number(extendedFile?.last_pos||0);
         const knownDuration=Number(media.duration||extendedFile?.duration||file.duration||0);
         if (resumeAt>0 && knownDuration>0 && resumeAt<knownDuration*.95) {
             media.currentTime=resumeAt;
             setCurrentTime(resumeAt);
         }
-    }, [extendedFile,currentTime,duration,readPlaybackCheckpoint,queueSource,file.id,file.duration]);
+    }, [extendedFile,duration,readPlaybackCheckpoint,queueSource,file.id,file.duration,playbackEntryKey]);
 
     // Save progress periodically
     useEffect(() => {
@@ -585,23 +555,24 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             revealControls();
         }
         if (!document.fullscreenElement) {
-            try { await player.requestFullscreen(); } catch { /* inline fullscreen fallback */ }
+            try { await player.requestFullscreen(); }
+            catch { if (preferLandscape && !nativeOrientation) setRotateFallback(true); }
         }
     };
 
     const [speedSliderPosition, setSpeedSliderPosition] = useState<number | null>(null);
-    const setSpeed = (nextSpeed: number) => {
-        setPlaybackSpeed(nextSpeed);
-        localStorage.setItem('komod-playback-speed', String(nextSpeed));
-        if (videoRef.current) {
-            videoRef.current.playbackRate = nextSpeed;
-        }
-    };
+    useLayoutEffect(() => {
+        const media = videoRef.current;
+        if (!media) return;
+        media.defaultPlaybackRate = playbackSpeed;
+        media.playbackRate = playbackSpeed;
+    }, [playbackEntryKey, playbackSpeed, playbackSourceReady, audioVariantUrl, compatibleVideoUrl, offlineStreamUrl]);
+    useEffect(() => setSpeedSliderPosition(null), [playbackEntryKey]);
 
     const speedPosition = speedSliderPosition ?? mapSpeed(playbackSpeed, 'speed', 'position');
     const selectSpeed = (speed: number) => {
         setSpeedSliderPosition(null);
-        setSpeed(speed);
+        setPlaybackSpeed(speed);
     };
     const speedMenuContent = <div role="group" aria-label="تنظیم سرعت پخش" dir="ltr" className="komod-speed-card">
         <div className="komod-speed-adjust">
@@ -615,7 +586,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         const position = Number(event.target.value);
                         setSpeedSliderPosition(position);
                         const snap = SPEED_STOPS.find(stop => Math.abs(stop.position - position) <= 2.4);
-                        setSpeed(snap?.speed ?? Math.round(mapSpeed(position, 'position', 'speed') * 20) / 20);
+                        setPlaybackSpeed(snap?.speed ?? Math.round(mapSpeed(position, 'position', 'speed') * 20) / 20);
                     }} />
                 <div className="komod-speed-marks" aria-hidden="true">
                     {[.25, 1, 2, 4].map(speed => <span key={speed} style={{left: `${mapSpeed(speed, 'speed', 'position')}%`}}>{playbackSpeedLabel(speed)}</span>)}
@@ -663,8 +634,28 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         return () => observer.disconnect();
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
-    const caption = useVisibleCaption((extendedFile?.id === file.id && extendedFile.description?.trim()) || file.description)?.trim();
+    const caption = useVisibleCaption(extendedFile?.id === file.id ? extendedFile.description : file.description)?.trim();
+    useLayoutEffect(() => {
+        const media = videoRef.current;
+        if (!showCaption || !portrait || !media) return;
+        const fit = () => {
+            const { videoWidth, videoHeight, clientWidth, clientHeight } = media;
+            if (!videoWidth || !videoHeight || !clientHeight) return;
+            const renderedHeight = Math.min(clientHeight, clientWidth * videoHeight / videoWidth);
+            media.style.setProperty('--caption-scale', String(Math.min(.96, .38 * clientHeight / renderedHeight)));
+        };
+        fit();
+        const observer = new ResizeObserver(fit);
+        observer.observe(media);
+        media.addEventListener('loadedmetadata', fit);
+        return () => {
+            observer.disconnect();
+            media.removeEventListener('loadedmetadata', fit);
+        };
+    }, [showCaption, portrait]);
+
     const closePanels = useCallback(() => {
+        setQuickMenu(false);
         setShowVolumePopover(false);
         setShowSpeedMenu(false);
         setShowSleepMenu(false);
@@ -673,7 +664,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setPlaylistTarget(null);
         setShowQueue(false);
     }, []);
-    const openPanel = showCaption && caption ? 'caption' : showSpeedMenu ? 'speed' : showMoreMenu ? 'more' : showSleepMenu ? 'sleep'
+    const openPanel = quickMenu ? 'quick' : showCaption && caption ? 'caption' : showSpeedMenu ? 'speed' : showMoreMenu ? 'more' : showSleepMenu ? 'sleep'
         : playlistTarget ? 'playlist' : showQueue ? 'queue' : null;
 
     useEffect(() => {
@@ -683,6 +674,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const target = event.target;
             if (!player || !(target instanceof Element)) return;
             if (player.contains(target)) {
+                if (ignoreHoldClick.current && target.closest('.portrait-touch')) {
+                    ignoreHoldClick.current = false;
+                    event.stopPropagation();
+                    return;
+                }
                 const panel = target.closest(`[data-player-panel="${openPanel}"], [data-player-panel-trigger="${openPanel}"]`);
                 if (panel) return;
                 // A dismissing tap must not also seek or activate a control behind the panel.
@@ -704,11 +700,41 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setShowVolumePopover(false);
     };
 
+    const minimizing = useRef<Animation>();
+    useLayoutEffect(() => {
+        const player = containerRef.current;
+        if (!isMinimized || !minimizing.current || !player) return;
+        minimizing.current.cancel();
+        minimizing.current = undefined;
+        if (motionEnabled()) player.animate?.([
+            { transform: 'translateY(10px) scale(.96)', opacity: .35 },
+            { transform: 'none', opacity: 1 },
+        ], { duration: 170, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }, [isMinimized]);
+    useLayoutEffect(() => () => {
+        minimizing.current?.cancel();
+        minimizing.current = undefined;
+    }, [playbackEntryKey]);
+
     const minimizePlayer = async () => {
-        // Update the UI first. Fullscreen/orientation APIs are unreliable in some
-        // Telegram WebViews and must never block the minimize action.
-        setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
+        const player = containerRef.current;
+        if (minimizing.current || !player) return;
+        const mode = localStorage.getItem('komod-mini-player-default') === 'bar' ? 'bar' : 'badge';
+        setMiniPlayerMode(mode);
         closePanels();
+        if (player.animate && motionEnabled()) {
+            const {width,height} = player.getBoundingClientRect();
+            const x = mode === 'bar' ? 0 : (badgePosition?.left ?? 10) + (hasMinimizedReader ? 138 : 70) - width/2;
+            const y = mode === 'badge' && badgePosition ? badgePosition.top + 28 - height/2
+                : height/2 - (width < 768 ? 118 : 44);
+            const animation = player.animate([
+                { transform:'none', opacity:1, borderRadius:'0' },
+                { transform:`translate3d(${x}px,${y}px,0) scale(${mode === 'bar' ? .72 : .24})`, opacity:0, borderRadius:'32px' },
+            ], { duration:260, easing:'cubic-bezier(.4,0,.2,1)', fill:'forwards' });
+            minimizing.current = animation;
+            try { await animation.finished; } catch { return; }
+            if (minimizing.current !== animation) return;
+        }
         setMinimized(true);
         setLandscapeRequested(false);
         try { (window as Window & { Telegram?: { WebApp?: { exitFullscreen?: () => void } } }).Telegram?.WebApp?.exitFullscreen?.(); } catch { /* optional API */ }
@@ -724,6 +750,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         if (event.currentTarget !== videoRef.current) return;
         if (videoRef.current) {
             const mediaDuration = Number.isFinite(videoRef.current.duration) ? videoRef.current.duration : 0;
+            if (seekDrag.current || videoRef.current.seeking) return;
             const nextTime = Math.max(0, videoRef.current.currentTime || 0);
             setCurrentTime(mediaDuration > 0 ? Math.min(nextTime, mediaDuration) : nextTime);
             if (mediaDuration && nextTime < mediaDuration*.95) {
@@ -889,12 +916,26 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
     };
 
+    const commitSeek = (time: number) => {
+        const media = videoRef.current;
+        if (!media || !Number.isFinite(time)) return;
+        manualSeekEntry.current = playbackEntryKey;
+        endedEntryRef.current = null;
+        completedFiles.current.delete(file.id);
+        sourceResumePosition.current = 0;
+        media.currentTime = time;
+        setCurrentTime(time);
+        if (time < 1) {
+            localStorage.removeItem(playbackCheckpointKey);
+            if (duration) updateProgress({fileId: file.id, position: 0, duration});
+        } else writePlaybackCheckpoint(time, true);
+    };
+
     const handleSkip = (seconds: number) => {
         if (videoRef.current) {
             const mediaDuration = Number.isFinite(videoRef.current.duration) ? videoRef.current.duration : duration;
             const nextTime = Math.max(0, Math.min(videoRef.current.currentTime + seconds, mediaDuration || videoRef.current.currentTime + Math.max(0, seconds)));
-            videoRef.current.currentTime = nextTime;
-            setCurrentTime(nextTime);
+            commitSeek(nextTime);
         }
     };
 
@@ -968,12 +1009,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, [file.id]);
 
 
-    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (videoRef.current) {
-            const time = parseFloat(e.target.value);
-            videoRef.current.currentTime = time;
-            setCurrentTime(time);
-        }
+    const scrubPosition = (clientX: number, rect: DOMRect) =>
+        Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))) * duration;
+    const finishScrub = (event: React.PointerEvent<HTMLInputElement>) => {
+        const drag = seekDrag.current;
+        if (drag?.pointerId !== event.pointerId) return;
+        seekDrag.current = null;
+        setScrubTime(null);
+        if (event.type === 'pointerup') commitSeek(scrubPosition(event.clientX, drag.rect));
     };
 
     const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1151,6 +1194,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     // files and queue changes still begin playing immediately.
     useEffect(() => {
         setError(null);
+        manualSeekEntry.current = null;
         setCurrentTime(0);
         setDuration(0);
         setIsLoading(true);
@@ -1177,9 +1221,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
     }, [error, playbackEntryKey, playbackSourceReady]); // Re-run for every queue occurrence, including duplicate files.
 
+    useLayoutEffect(() => {
+        seekDrag.current = null;
+        setScrubTime(null);
+    }, [playbackEntryKey, portrait]);
+
     const safeDuration = Number.isFinite(duration) ? Math.max(0, duration) : 0;
     const safeCurrentTime = safeDuration > 0 && Number.isFinite(currentTime)
-        ? Math.max(0, Math.min(currentTime, safeDuration))
+        ? Math.max(0, Math.min(scrubTime ?? currentTime, safeDuration))
         : 0;
     const progressPercent = safeDuration > 0 ? Math.min(100, (safeCurrentTime / safeDuration) * 100) : 0;
     const restoreFromMinimized=()=>{
@@ -1218,9 +1267,24 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const authorizedStreamUrl = isOfflineSource ? relativeStreamUrl : getAbsoluteUrl(relativeStreamUrl);
     const externalUrl = publicUrl || authorizedStreamUrl;
 
-    // Authorized Thumbnail URL
-    const relativeThumbnailUrl = file.thumbnail_url ? `${file.thumbnail_url}${file.thumbnail_url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token || '')}` : null;
-    const authorizedThumbnailUrl = relativeThumbnailUrl ? getAbsoluteUrl(relativeThumbnailUrl) : null;
+    const thumbnailFor = (source?: string | null) => {
+        if (!source || /^(blob:|data:)/.test(source)) return source;
+        if (/[?&]token=/.test(source)) return getAbsoluteUrl(source);
+        return getAbsoluteUrl(source + (source.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token || ''));
+    };
+    const previous = previousQueueIndex(queueLength, queueIndex, repeatMode);
+    const next = nextQueueIndex(queueLength, queueIndex, repeatMode);
+    const coverSwipe = useCoverSwipe(playbackEntryKey,
+        !inline && !isVideo && !controlsLocked && !openPanel && playQueue.length > 1,
+        previous !== null, next !== null, direction => {
+            if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
+            lastTap.current = null;
+            return direction > 0 ? playNext() : playPrevious();
+        });
+    const artwork = !isVideo && !isMinimized && !isOfflineSource && file.id > 0 && navigator.onLine
+        ? thumbnailFor('/api/stream/' + file.id + '/thumbnail?artwork=1&workspace=' + file.user_id)
+        : null;
+    const authorizedThumbnailUrl = thumbnailFor(file.thumbnail_url);
 
     useEffect(() => {
         if (!('mediaSession' in navigator)) return;
@@ -1400,7 +1464,23 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             <div className="progress-track"><div className="progress-fill" style={{width: `${progressPercent}%`}} /></div>
             <span className="progress-thumb" style={{left: `${progressPercent}%`}} />
             <input className="komod-seek-input" type="range" min={0} max={safeDuration || 100} step="any"
-                value={safeCurrentTime} onChange={handleSeek} disabled={controlsLocked || !safeDuration} aria-label="موقعیت پخش" />
+                value={safeCurrentTime} dir="ltr" onChange={event => {
+                    if (!seekDrag.current) commitSeek(event.currentTarget.valueAsNumber);
+                }}
+                onPointerDown={event => {
+                    if (!portrait || !event.isPrimary || event.button !== 0 || !safeDuration || controlsLocked || openPanel) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    seekDrag.current = {pointerId:event.pointerId, rect};
+                    setScrubTime(scrubPosition(event.clientX, rect));
+                }}
+                onPointerMove={event => {
+                    const drag = seekDrag.current;
+                    if (drag?.pointerId === event.pointerId) setScrubTime(scrubPosition(event.clientX, drag.rect));
+                }}
+                onPointerUp={finishScrub} onPointerCancel={finishScrub} onLostPointerCapture={finishScrub}
+                disabled={controlsLocked || !safeDuration} aria-label="موقعیت پخش" />
         </div>
         <span className="time-label total">{formatPersianMetaTime(safeDuration)}</span>
     </div>;
@@ -1474,7 +1554,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         onClick={() => setRepeatMode(repeatMode === 'off' ? (hasQueue ? 'all' : 'one') : repeatMode === 'all' ? 'one' : 'off')}
         title={repeatLabel} aria-label={repeatLabel}>
         <RepeatIcon data-repeat-mode={repeatMode} />
-        {isVideo ? repeatLabel : <span className="repeat-label">{repeatMode === 'one' ? 'یکی' : repeatMode === 'all' ? 'همه' : 'خاموش'}</span>}
+        {isVideo ? repeatLabel : repeatMode !== 'off' && <span className="repeat-label">{repeatMode === 'one' ? 'یکی' : 'همه'}</span>}
     </button>;
 
     const transport = <div dir="ltr" className={isVideo ? 'video-dock-center' : 'audio-dock-center'}>
@@ -1531,15 +1611,35 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         </div>}
     </div>;
 
-    const popover = (showMoreMenu || showSpeedMenu || showSleepMenu) && <div className={bottomSheet ? "komod-popover komod-sheet" : "komod-popover"} ref={showSpeedMenu || (showSleepMenu && !isVideo) ? controlPopover : undefined} data-align={menuAnchor.current}
+    const quickContent = <div className="komod-more-list quick-video-menu" dir="rtl">
+        <div className="komod-menu-group">
+            <button type="button" onClick={() => { setQuickMenu(false); void toggleFullscreen(); }}>
+                {fullscreenActive ? <Minimize/> : <Maximize/>}{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
+            </button>
+            <div className="quick-speed">
+                <button type="button" onClick={() => { setQuickMenu(false); toggleMenu('speed'); }}><FastForward/>سرعت</button>
+                <div role="group" aria-label="سرعت پخش" dir="ltr">
+                    {[.5,1,1.5,2].map(rate => <button type="button" key={rate} aria-pressed={rate === playbackSpeed}
+                        onClick={() => selectSpeed(rate)}>{playbackSpeedLabel(rate)}</button>)}
+                </div>
+            </div>
+            {playQueue.length > 1 && <button type="button" role="switch" aria-checked={autoAdvance} onClick={() => setAutoAdvance(!autoAdvance)}>
+                <ListEnd/>پخش پیوسته<span className="komod-menu-switch" aria-hidden="true"/>
+            </button>}
+            {caption && <button type="button" onClick={() => {setQuickMenu(false); setShowCaption(true);}}><FileText/>توضیحات ویدیو</button>}
+            <button type="button" onClick={() => { setQuickMenu(false); toggleMenu('sleep'); }}><Clock3/>تایمر خواب</button>
+        </div>
+    </div>;
+
+    const popover = (quickMenu || showMoreMenu || showSpeedMenu || showSleepMenu) && <div className={bottomSheet ? "komod-popover komod-sheet" : "komod-popover"} ref={showSpeedMenu || (showSleepMenu && !isVideo) ? controlPopover : undefined} data-align={menuAnchor.current}
         data-menu-kind={openPanel} data-player-panel={openPanel}
         data-player-more-menu data-player-speed-menu data-player-sleep-menu dir="rtl">
-        <header dir="rtl"><strong>{showSpeedMenu && <FastForward aria-hidden="true" />}{showSpeedMenu ? 'سرعت پخش' : showSleepMenu ? 'تایمر خواب' : 'گزینه‌های بیشتر'}</strong>{showSpeedMenu && <output className="komod-speed-current" dir="ltr">{playbackSpeedLabel(playbackSpeed)}</output>}
+        {!quickMenu && <header dir="rtl"><strong>{showSpeedMenu && <FastForward aria-hidden="true" />}{showSpeedMenu ? 'سرعت پخش' : showSleepMenu ? 'تایمر خواب' : 'گزینه‌های بیشتر'}</strong>{showSpeedMenu && <output className="komod-speed-current" dir="ltr">{playbackSpeedLabel(playbackSpeed)}</output>}
             <button className="icon-btn" aria-label="بستن منو" onClick={() => {
                 setShowMoreMenu(false); setShowSpeedMenu(false); setShowSleepMenu(false);
             }}><X /></button>
-        </header>
-        {showSpeedMenu ? speedMenuContent : showSleepMenu ? sleepMenuContent : moreContent}
+        </header>}
+        {quickMenu ? quickContent : showSpeedMenu ? speedMenuContent : showSleepMenu ? sleepMenuContent : moreContent}
     </div>;
 
     // Unified Render
@@ -1556,6 +1656,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             }`}
             data-queue-open={(showQueue || Boolean(playlistTarget)) && !isMinimized}
             data-portrait={portrait || undefined}
+            data-caption-open={openPanel === 'caption' || undefined}
             data-rotated={rotateStage || undefined}
             data-media-kind={isVideo ? 'video' : 'audio'}
             data-inline={compactInline ? 'true' : 'false'}
@@ -1579,6 +1680,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 navigateVideo(wheelDelta.current > 0 ? 1 : -1);
                 wheelDelta.current = 0;
             } : undefined}
+            onPointerDownCapture={() => { ignoreHoldClick.current = false; }}
             onPointerDown={compactMiniPlayer ? handleBadgePointerDown : undefined}
             onPointerMove={compactMiniPlayer ? handleBadgePointerMove : undefined}
             onPointerCancel={compactMiniPlayer ? handleBadgePointerUp : undefined}
@@ -1708,7 +1810,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
             {isMinimized && miniPlayerMode === 'bar' && <div dir="ltr" className="pointer-events-none absolute inset-x-3 bottom-0 z-20 h-[3px] overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-primary-500" style={{ width: `${progressPercent}%` }} /></div>}
 
-            {openPanel && openPanel !== 'caption' && !isMinimized && <div className="komod-panel-shade" aria-hidden="true" />}
+            {!isMinimized && <div className="komod-panel-shade" data-active={Boolean(openPanel && openPanel !== 'caption')} aria-hidden="true" />}
 
             {!error && !isMinimized && (
                 <div data-player-surface className={`komod-player-surface ${isVideo && !showControls && !controlsLocked && !audioOnly && !videoHidden && !showQueue && !playlistTarget && !showMoreMenu && !showSpeedMenu && !showSleepMenu && !showVolumePopover ? 'komod-overlays-hidden' : ''}`} dir="rtl">
@@ -1716,7 +1818,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         {!controlsLocked && <>
                             <PortraitGestures key={playbackEntryKey} video={videoRef} speed={playbackSpeed}
                                 playing={isPlaying} loading={isLoading} blocked={Boolean(openPanel)}
-                                toggle={togglePlay} navigate={navigateVideo} available={step=>neighbors[step]>=0}/>
+                                toggle={togglePlay} onQuickMenu={() => { ignoreHoldClick.current = true; setQuickMenu(true); }} navigate={navigateVideo} available={step=>neighbors[step]>=0}/>
                             {!isPlaying && !isLoading && <button type="button" className="portrait-mute" onClick={toggleMute}
                                 aria-label={isMuted||!volume?'وصل صدا':'قطع صدا'}>{volumeIcon}</button>}
                             <header>
@@ -1724,13 +1826,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 {queueLength > 1 && counter}
                                 {!inline && minimizeButton}
                             </header>
-                            <div className="portrait-actions">
+                            <div className="portrait-actions" style={{color:actionColor || "#fff"}}>
                                 {queueButton}
-                                <button type="button" className="icon-btn" onClick={()=>void toggleFullscreen(true)} aria-label="چرخش صفحه" title="چرخش صفحه"><ScreenRotationIcon/></button>
+                                <button type="button" disabled={landscapeRequested} className="icon-btn" onClick={()=>void toggleFullscreen(true)} aria-label="چرخش صفحه" title="چرخش صفحه"><ScreenRotationIcon/></button>
                                 {fullscreenButton}{lockButton}{moreButton(true)}
                             </div>
                             <footer>
-                                <VideoCaption title={cleanFileName} text={caption} onOpen={() => setShowCaption(true)}/>
+                                {caption && <VideoCaption text={caption} onOpen={() => setShowCaption(true)}/>}
                                 {progress}
                             </footer>
                         </>}
@@ -1795,39 +1897,23 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <div className="audio-body">
                             <div className="audio-cover-stage">
                                 <div data-player-cover className="audio-cover"
-                                    onPointerDown={event=>{
-                                        if (!event.isPrimary || event.button!==0 || controlsLocked || openPanel || playQueue.length<2) return;
-                                        event.currentTarget.setPointerCapture(event.pointerId);
-                                        coverSwipe.current={id:event.pointerId,x:event.clientX,y:event.clientY,entry:playbackEntryKey};
-                                    }}
-                                    onPointerMove={event=>{
-                                        const start=coverSwipe.current;
-                                        if(start?.id!==event.pointerId) return;
-                                        const offset=Math.max(-36,Math.min(36,(event.clientX-start.x)*.35));
-                                        event.currentTarget.style.setProperty('--cover-shift',`${offset}px`);
-                                    }}
-                                    onLostPointerCapture={event=>{
-                                        if(coverSwipe.current?.id===event.pointerId) coverSwipe.current=null;
-                                        event.currentTarget.style.removeProperty('--cover-shift');
-                                    }}
-                                    onPointerUp={event=>{
-                                        const start=coverSwipe.current;
-                                        if(start?.id!==event.pointerId) return;
-                                        coverSwipe.current=null;
-                                        event.currentTarget.style.removeProperty('--cover-shift');
-                                        const dx=event.clientX-start.x, dy=event.clientY-start.y;
-                                        if(Math.hypot(dx,dy)<12) return;
-                                        event.stopPropagation();
-                                        if(controlsLocked || openPanel || start.entry!==playbackEntryKey || playQueue.length<2) return;
-                                        if(Math.abs(dx)<40 || Math.abs(dx)<1.4*Math.abs(dy)) return;
-                                        if(singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
-                                        lastTap.current=null;
-                                        if(dx<0) playNext(); else playPrevious();
-                                    }}>
-                                    <div data-player-cover-art className="komod-cover-art">
-                                        {authorizedThumbnailUrl && !thumbnailFailed
-                                            ? <CoverImage draggable={false} src={authorizedThumbnailUrl} alt="" onError={() => setThumbnailFailed(true)} />
-                                            : <span className="audio-vinyl" aria-hidden="true"/>}
+                                    {...coverSwipe.handlers}>
+                                    <div ref={coverSwipe.rail} className="audio-cover-rail">
+                                        {([-1, 0, 1] as const).map(step => {
+                                            const idx = step < 0 ? previous : step > 0 ? next : queueIndex;
+                                            const track = step ? (idx === null ? null : playQueue[idx]) : file;
+                                            if (!track || (step && (inline || queueLength < 2))) return null;
+                                            const thumb = step ? thumbnailFor(track.thumbnail_url) : authorizedThumbnailUrl;
+                                            return <div key={track.id + ':' + idx + (next === previous && step ? ':' + step : '')}
+                                                data-player-cover-art={step === 0 ? '' : undefined} className="komod-cover-art"
+                                                aria-hidden="true" style={{transform:'translateX(' + step * 100 + '%)'}}>
+                                                <span className="audio-vinyl"/>
+                                                {thumb && (step !== 0 || !thumbnailFailed) && <CoverImage draggable={false}
+                                                    src={thumb} alt="" onError={() => { if (!step) setThumbnailFailed(true); }}/>}
+                                                {!step && artwork && <img key={artwork} draggable={false} alt="" src={artwork}
+                                                    onError={event => {event.currentTarget.hidden = true;}}/>}
+                                            </div>;
+                                        })}
                                     </div>
                                 </div>
                             </div>
@@ -1852,14 +1938,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                             </div>
                         </div>
                     </div>}
-                    {bottomSheet && popover}
+                    <SheetPresence>{bottomSheet && popover}</SheetPresence>
                     {unlock}
                 </div>
             )}
 
-            {!isMinimized && openPanel === 'caption' && caption && <VideoCaptionSheet
-                label={isVideo?'توضیحات ویدیو':'توضیحات آهنگ'} title={cleanFileName} text={caption} onClose={() => setShowCaption(false)} />}
-            {!isMinimized && playlistTarget && (
+            <SheetPresence>{!isMinimized && openPanel === 'caption' && caption && <VideoCaptionSheet
+                label={isVideo?'توضیحات ویدیو':'توضیحات آهنگ'} title={cleanFileName} text={caption} onClose={() => setShowCaption(false)} />}</SheetPresence>
+            <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
                     <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel flex flex-col overflow-hidden border border-white/10 bg-dark-950" onClick={event => event.stopPropagation()}>
                         <header className="flex shrink-0 items-center gap-2.5 border-b border-white/[.08] px-4 py-3">
@@ -1870,33 +1956,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <AddToPlaylistContent files={[playlistTarget]} onClose={() => setPlaylistTarget(null)} />
                     </section>
                 </div>
-            )}
+            )}</SheetPresence>
 
-            {!isMinimized && showQueue && (
-                <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event=>event.stopPropagation()}>
-                    <section dir="rtl" data-player-panel="queue" aria-label="صف پخش" className="komod-queue-panel flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[2rem] border border-white/10 bg-dark-950 shadow-2xl sm:rounded-3xl" onClick={event => event.stopPropagation()}>
-                        <header className="border-b border-white/[.08] px-4 py-4">
-                            <div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><ListMusic className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">{showHistory?'تاریخچه پخش':showRecommendations?'پیشنهاد بعدی':'صف پخش'}</h2><p className="mt-0.5 text-xs text-dark-400">{showHistory?`${historyItems.length.toLocaleString('fa-IR')} مورد اخیر`:showRecommendations?`${recommendations.length.toLocaleString('fa-IR')} پیشنهاد`:`${Math.max(0, playQueue.length-queueIndex-1).toLocaleString('fa-IR')} مورد در ادامه`}</p></div><button className="btn-icon" onClick={()=>setShowQueue(false)} aria-label="بستن صف"><X className="h-5 w-5"/></button></div>
-                            <div className="mt-3 flex items-center gap-1.5 text-xs">
-                                <button type="button" data-contextual-tooltip title="صف پخش" aria-label="صف پخش" onClick={()=>{setShowHistory(false);setShowRecommendations(false)}} className={`btn-icon h-9 w-9 shrink-0 ${!showHistory&&!showRecommendations?'text-primary-200':'text-dark-400'}`}><ListMusic className="h-4 w-4"/></button>
-                                <button type="button" data-contextual-tooltip title="پیشنهادهای پخش" aria-label="پیشنهادهای پخش" onClick={()=>{setShowHistory(false);void loadRecommendations()}} className={`btn-icon h-9 w-9 shrink-0 ${showRecommendations?'text-primary-200':'text-dark-400'}`}><ListPlus className="h-4 w-4"/></button>
-                                <button type="button" data-contextual-tooltip title="تاریخچه پخش" aria-label="تاریخچه پخش" onClick={()=>{setShowRecommendations(false);void loadHistory()}} className={`btn-icon h-9 w-9 shrink-0 ${showHistory?'text-primary-200':'text-dark-400'}`}><History className="h-4 w-4"/></button>
-                                <button type="button" data-contextual-tooltip title={autoAdvance?'پخش پیوسته روشن؛ خاموش کردن':'پخش پیوسته خاموش؛ روشن کردن'} aria-label={autoAdvance?'خاموش کردن پخش پیوسته':'روشن کردن پخش پیوسته'} aria-pressed={autoAdvance} onClick={()=>setAutoAdvance(!autoAdvance)} className={`btn-icon h-9 w-9 shrink-0 ${autoAdvance?'text-primary-200':'text-dark-400'}`}><ListEnd className="h-4 w-4"/></button>
-                                <button type="button" data-contextual-tooltip title="معکوس کردن ترتیب صف" aria-label="معکوس کردن ترتیب صف" onClick={reverseQueue} className="btn-icon h-9 w-9 shrink-0"><ArrowUpDown className="h-4 w-4"/></button>
-                                <button type="button" data-contextual-tooltip title="ذخیره صف به‌عنوان پلی‌لیست" aria-label="ذخیره صف به‌عنوان پلی‌لیست" onClick={()=>setShowQueueSave(value=>!value)} className="btn-icon h-9 w-9 shrink-0"><Save className="h-4 w-4"/></button>
-                            </div>
-                        </header>
-                        {showQueueSave&&<div className="flex gap-2 border-b border-white/[.07] p-3"><input autoFocus value={queueName} onChange={event=>setQueueName(event.target.value)} onKeyDown={event=>{if(event.key==='Enter')void saveNamedQueue()}} className="input min-w-0 flex-1 text-sm" placeholder="نام این صف"/><button disabled={!queueName.trim()||createPlaylist.isPending||addPlaylistItems.isPending} onClick={()=>void saveNamedQueue()} className="btn-primary shrink-0 px-4 text-xs disabled:opacity-40">ذخیره</button></div>}
-                        {showHistory?<div className="min-h-0 overflow-y-auto p-3">{historyItems.map((item,index)=><button key={item.id} onClick={()=>{useAppStore.getState().startQueue(historyItems,index);setShowHistory(false)}} className="mb-1.5 flex w-full items-center gap-3 rounded-2xl bg-white/[.025] p-3 text-right hover:bg-white/[.06]"><History className="h-4 w-4 shrink-0 text-dark-500"/><span dir="auto" className="min-w-0 flex-1 truncate text-sm">{item.file_name.replace(/\.[^.]+$/,'')}</span><span className="text-[10px] text-dark-500">{item.last_pos?`${Math.floor(item.last_pos/60).toLocaleString('fa-IR')} دقیقه`:''}</span></button>)}</div>:showRecommendations?<div className="min-h-0 overflow-y-auto p-3">{recommendations.map(item=><div key={item.id} className="mb-1.5 flex items-center gap-2 rounded-2xl bg-white/[.025] p-2"><button onClick={()=>useAppStore.getState().startQueue([item],0)} dir="auto" className="min-w-0 flex-1 truncate p-1 text-right text-sm">{item.file_name.replace(/\.[^.]+$/,'')}</button><button onClick={()=>{appendQueueItems([item]);setRecommendations(items=>items.filter(value=>value.id!==item.id))}} className="btn-icon h-9 w-9" title="افزودن به صف"><ListPlus className="h-4 w-4"/></button></div>)}</div>:<DndContext sensors={queueSensors} collisionDetection={closestCenter} onDragStart={({active})=>{const id=String(active.id);setActiveQueueId(id);queueDropTargetRef.current=id}} onDragCancel={()=>{setActiveQueueId(null);queueDropTargetRef.current=null}} onDragEnd={({active,over}:DragEndEvent)=>{if(over&&active.id!==over.id){const from=queueRows.findIndex(row=>row.id===String(active.id));const to=queueRows.findIndex(row=>row.id===String(over.id));if(from>=0&&to>=0)moveQueueItem(from,to)}setActiveQueueId(null);queueDropTargetRef.current=null}}>
-                            <SortableContext items={queueRows.map(row=>row.id)} strategy={verticalListSortingStrategy}>
-                                <div className="min-h-0 space-y-2 overflow-y-auto bg-dark-950 p-3 sm:p-4">{queueRows.map(({item,index,id})=><SortableQueueRow key={id} sortableId={id} item={item} index={index} currentIndex={queueIndex} onPlay={()=>{useAppStore.getState().playQueueItem(index);setShowQueue(false)}} onRemove={()=>removeQueueItem(index)}/>)}</div>
-                            </SortableContext>
-                            <DragOverlay dropAnimation={{duration:140,easing:'ease-out'}}>{activeQueueId&&<div className="flex min-h-14 w-[min(26rem,calc(100vw-2rem))] items-center gap-3 rounded-2xl border border-primary-400/30 bg-dark-800 px-3 shadow-2xl"><GripVertical className="h-4 w-4 text-primary-300"/><span dir="auto" className="truncate text-sm">{queueRows.find(row=>row.id===activeQueueId)?.item.file_name.replace(/\.[^.]+$/,'')}</span></div>}</DragOverlay>
-                        </DndContext>}
-                    </section>
-                </div>
-            )}
-
+            <SheetPresence>{!isMinimized && showQueue && <PlaybackQueue
+                key={playbackEntryKey} file={file} readOnly={readOnlyWorkspace} onClose={() => setShowQueue(false)} />}</SheetPresence>
             </div>
         </div>
     );
@@ -1907,14 +1970,4 @@ function ScreenRotationIcon() {
         <rect x="7.5" y="4" width="9" height="16" rx="2" transform="rotate(-45 12 12)" />
         <path d="M13 2a10 10 0 0 1 9 9m0-4v4h-4M11 22a10 10 0 0 1-9-9m0 4v-4h4"/>
     </svg>;
-}
-
-function SortableQueueRow({sortableId,item,index,currentIndex,onPlay,onRemove}:{sortableId:string;item:TelegramFile;index:number;currentIndex:number;onPlay:()=>void;onRemove:()=>void}) {
-    const sortable=useSortable({id:sortableId});
-    const current=index===currentIndex;
-    return <article ref={sortable.setNodeRef} style={{transform:CSS.Transform.toString(sortable.transform),transition:sortable.transition}} className={`flex items-center gap-3 rounded-2xl border px-3 py-2.5 ${current?'border-primary-400/35 bg-primary-500/10':'border-white/[.08] bg-dark-900'} ${sortable.isDragging?'z-20 opacity-70 shadow-2xl':''}`}>
-        <button {...sortable.attributes} {...sortable.listeners} className="flex h-10 w-7 shrink-0 touch-none items-center justify-center rounded-lg text-dark-400 hover:bg-white/[.06] hover:text-white" aria-label="جابه‌جایی در صف"><GripVertical className="h-4 w-4"/></button>
-        <button onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-right"><span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-300">{item.file_type==='video'?<Film className="h-5 w-5"/>:<Headphones className="h-5 w-5"/>}{item.thumbnail_url&&<img src={`${item.thumbnail_url}${item.thumbnail_url.includes('?')?'&':'?'}token=${encodeURIComponent(localStorage.getItem('access_token')||'')}`} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" onError={event=>{event.currentTarget.style.display='none'}}/>}</span><span className="min-w-0"><span dir="auto" className="block truncate text-sm font-semibold">{item.file_name.replace(/\.[^.]+$/,'')}</span><span className="mt-1 block text-[11px] text-dark-400">{current?'در حال پخش':item.file_type==='video'?'ویدیو':'آهنگ'}</span></span></button>
-        {!current&&<button onClick={onRemove} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-dark-400 hover:bg-red-500/10 hover:text-red-300" title="حذف موقت از صف"><Trash2 className="h-4 w-4"/></button>}
-    </article>;
 }

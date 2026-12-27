@@ -7,8 +7,8 @@ import { saveFileOffline } from '../lib/offline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { downloadFileToDevice } from '../lib/deviceDownload';
 
-export default function GlobalContextMenu() {
-    const { activeContextMenu, setActiveContextMenu, setPreviewFile, setContentPreviewFile, setDetailsFile, setAIToolsFile, setMoveItems, setMoveFiles, setDeleteConfirm, setRenameFile, setRenameFolder, setDescriptionItem, selectedFileIds, selectedFiles, setPlaylistFile, setActiveSection, addToast } = useAppStore();
+export default function GlobalContextMenu({activeContextMenu}: {activeContextMenu: NonNullable<ReturnType<typeof useAppStore.getState>['activeContextMenu']>}) {
+    const { setActiveContextMenu, setPreviewFile, setContentPreviewFile, setDetailsFile, setAIToolsFile, setMoveItems, setMoveFiles, setDeleteConfirm, setRenameFile, setRenameFolder, setDescriptionItem, selectedFileIds, selectedFiles, setPlaylistFile, setActiveSection, addToast } = useAppStore();
     const updateFile = useUpdateFile();
     const textFirstMode = useTextFirstMode();
     const queryClient=useQueryClient();
@@ -290,7 +290,7 @@ export default function GlobalContextMenu() {
     return <>
         <div className={`fixed inset-0 z-[99998] ${isMobile ? 'bg-black/60 backdrop-blur-sm' : ''}`} onClick={event => { event.stopPropagation(); setActiveContextMenu(null); }}/>
         <div ref={menuRef} dir="rtl" role="dialog" aria-modal="true" tabIndex={-1} aria-label={file ? 'گزینه‌های فایل' : 'گزینه‌های کشو'}
-            className={`cabinet-context-menu fixed z-[99999] flex max-h-[76dvh] flex-col overflow-hidden text-right outline-none ${isMobile ? 'action-sheet inset-x-0 bottom-0 animate-slide-up rounded-t-[2rem] pb-[env(safe-area-inset-bottom)]' : 'w-[min(340px,calc(100vw-1.25rem))] animate-scale-in rounded-2xl'} motion-reduce:animate-none`}
+            className={`cabinet-context-menu fixed z-[99999] flex max-h-[76dvh] flex-col overflow-hidden text-right outline-none ${isMobile ? 'action-sheet inset-x-0 bottom-0 rounded-t-[2rem] pb-[env(safe-area-inset-bottom)]' : 'w-[min(340px,calc(100vw-1.25rem))] animate-scale-in rounded-2xl'} motion-reduce:animate-none`}
             style={isMobile ? undefined : { ...position, transformOrigin: 'top left' }}
             onClick={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}>
             <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3">
@@ -301,7 +301,9 @@ export default function GlobalContextMenu() {
                 {isMultiSelect ? <div className="space-y-3"><p className="rounded-xl bg-primary-500/10 px-3 py-2 text-sm text-primary-200">{selectedFileIds.size.toLocaleString('fa-IR')} فایل انتخاب شده</p><div className="grid grid-cols-2 gap-2"><ActionTile icon={<Send/>} label="ارسال به تلگرام" onClick={()=>void handleSendToTelegram(selectedFiles)}/>{!readOnlyWorkspace&&<><ActionTile icon={<UploadCloud/>} label="ارسال به گوگل درایو" onClick={()=>handleSendToDrive(selectedFiles)}/><ActionTile icon={<Boxes/>} label="افزودن به جعبه" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-add-to-pack',{detail:{fileIds:[...selectedFileIds]}}));setActiveContextMenu(null)}}/><ActionTile icon={<FolderInput/>} label="جابه‌جایی" onClick={()=>handleAction(()=>setMoveFiles(selectedFiles))}/></>}</div></div> : file ? <>
                     <div className="grid grid-cols-2 gap-2">
                         {playable&&<ActionTile icon={<Play/>} label="پخش" onClick={()=>handleAction(()=>handlePlay(file))}/>}
-                        {previewable&&<ActionTile icon={<Eye/>} label={previewLabel} onClick={()=>handleAction(()=>setContentPreviewFile(file))}/>}
+                        {previewable&&<ActionTile icon={<Eye/>} label={previewLabel} onClick={()=>handleAction(()=>setContentPreviewFile({...file,prefer_text_view:false}))}/>}
+                        {file.description?.trim() && (playable || file.file_type==='image') &&
+                            <ActionTile icon={<BookOpen/>} label="خواندن متن" onClick={()=>handleAction(()=>setContentPreviewFile({...file,prefer_text_view:true}))}/>}
                         <ActionTile icon={<Download/>} label="دانلود" onClick={()=>{void handleDownload(file);setActiveContextMenu(null);}}/>
                         <ActionTile icon={<DownloadCloud/>} label="ذخیره آفلاین" onClick={()=>handleOfflineSave(file)}/>
                         <ActionTile icon={<Send/>} label="ارسال به تلگرام" onClick={()=>void handleSendToTelegram([file])}/>
@@ -311,6 +313,11 @@ export default function GlobalContextMenu() {
                         {!readOnlyWorkspace&&<>
                             <ActionTile icon={<Boxes/>} label={fileMenu?.packId?'افزودن به جعبهٔ دیگر':'افزودن به جعبه'} onClick={()=>{window.dispatchEvent(new CustomEvent('komod-add-to-pack',{detail:{fileIds:[file.id]}}));setActiveContextMenu(null)}}/>
                             <ActionTile icon={<FolderInput/>} label="جابه‌جایی" onClick={()=>handleAction(()=>setMoveItems({files:[file],folders:[]}))}/>
+                            {file.description?.trim() && ['image','video','audio','document'].includes(file.file_type) && <ActionTile
+                                icon={file.prefer_text_view ? <EyeOff/> : <BookOpen/>}
+                                label={file.prefer_text_view ? 'اول فایل باز شود' : 'اول متن باز شود'}
+                                onClick={async()=>{setActiveContextMenu(null);try{await textFirstMode.mutateAsync({id:file.id,enabled:!file.prefer_text_view});addToast(file.prefer_text_view?'از این پس خود فایل باز می‌شود.':'از این پس متن کپشن باز می‌شود.');}catch(error:any){addToast(error?.response?.data?.detail||'تغییر حالت نمایش انجام نشد.','error');}}}
+                            />}
                             <ActionTile icon={<Edit/>} label="تغییر نام" onClick={()=>handleAction(()=>setRenameFile(file))}/>
                         </>}
                     </div>
@@ -319,17 +326,12 @@ export default function GlobalContextMenu() {
                             <div className="grid grid-cols-2 gap-2">
                                 {!readOnlyWorkspace&&<><ActionTile icon={<Heart className={file.is_favorite?'fill-current text-pink-400':''}/>} label={file.is_favorite?'برداشتن نشان':'نشان کردن'} onClick={async()=>{setActiveContextMenu(null);await updateFile.mutateAsync({id:file.id,is_favorite:!file.is_favorite});addToast(file.is_favorite?'نشان برداشته شد.':'فایل نشان شد ⭐');}}/><ActionTile icon={<Pin className={file.is_pinned?'fill-current text-primary-300':''}/>} label={file.is_pinned?'برداشتن پین':'پین بالای کمد'} onClick={async()=>{setActiveContextMenu(null);await updateFile.mutateAsync({id:file.id,is_pinned:!file.is_pinned});addToast(file.is_pinned?'پین برداشته شد.':'فایل پین شد 📌');}}/></>}
                                 <ActionTile icon={<Info/>} label="جزئیات فایل" onClick={()=>handleAction(()=>setDetailsFile(file))}/>
-                                {file.description&&<ActionTile icon={<BookOpen/>} label="پیش‌نمایش توضیحات" onClick={()=>handleAction(()=>setDescriptionItem({type:'file',item:file,mode:'preview'}))}/>}
+                                {file.description&&!playable&&file.file_type!=='image'&&<ActionTile icon={<BookOpen/>} label="پیش‌نمایش توضیحات" onClick={()=>handleAction(()=>setDescriptionItem({type:'file',item:file,mode:'preview'}))}/>}
                                 <ActionTile icon={<Sparkles/>} label="ابزارهای هوش مصنوعی" onClick={()=>handleAction(()=>setAIToolsFile(file))}/>
                                 {!readOnlyWorkspace&&<>
                                     {canPreviewText(file)&&<ActionTile icon={<AudioLines/>} label="تبدیل به صوت" onClick={()=>void handleTextToSpeech(file)}/>}
                                     {playable&&<ActionTile icon={<AudioLines/>} label="تبدیل صدا به متن" onClick={()=>handleSpeechToText(file)}/>}
                                     <ActionTile icon={<AlignLeft/>} label={file.description?'ویرایش توضیحات':'افزودن توضیحات'} onClick={()=>handleAction(()=>setDescriptionItem({type:'file',item:file}))}/>
-                                    {file.description && ['image','video','audio','document'].includes(file.file_type) && <ActionTile
-                                        icon={file.prefer_text_view ? <EyeOff/> : <BookOpen/>}
-                                        label={file.prefer_text_view ? 'نمایش پیش‌فرض فایل' : 'نمایش پیش‌فرض متن'}
-                                        onClick={async()=>{setActiveContextMenu(null);try{await textFirstMode.mutateAsync({id:file.id,enabled:!file.prefer_text_view});addToast(file.prefer_text_view?'از این پس خود فایل باز می‌شود.':'از این پس متن کپشن باز می‌شود.');}catch(error:any){addToast(error?.response?.data?.detail||'تغییر حالت نمایش انجام نشد.','error');}}}
-                                    />}
                                     <ActionTile icon={<Tags/>} label="ویرایش تگ‌ها" onClick={()=>handleAction(()=>setDetailsFile(file))}/>
                                     <ActionTile icon={file.is_blurred?<Eye/>:<EyeOff/>} label={file.is_blurred?'برداشتن محوشدگی':'محو کردن کارت'} onClick={async()=>{setActiveContextMenu(null);await updateFile.mutateAsync({id:file.id,is_blurred:!file.is_blurred});addToast(file.is_blurred?'کارت فایل واضح شد.':'کارت فایل محو شد.');}}/>
                                     <ActionTile icon={file.is_hidden?<Eye/>:<EyeOff/>} label={file.is_hidden?'خروج از گاوصندوق':'مخفی کردن'} onClick={async()=>{setActiveContextMenu(null);try{await updateFile.mutateAsync({id:file.id,is_hidden:!file.is_hidden});addToast(file.is_hidden?'فایل از گاوصندوق بیرون آمد.':'فایل مخفی شد 🔒');}catch(error:any){addToast(error?.response?.data?.detail||'ابتدا برای گاوصندوق رمز تعیین کن.','error');}}}/>
@@ -385,5 +387,10 @@ function FolderAppearanceEditor({folder,pending,onUpdate,onUpload}:{folder:Folde
 }
 
 function ActionTile({icon,label,onClick,danger=false,disabled=false,expanded}:{expanded?:boolean;disabled?:boolean;icon:React.ReactElement;label:string;onClick:()=>void|Promise<void>;danger?:boolean}){
-    return <button disabled={disabled} aria-expanded={expanded} onClick={()=>void onClick()} className={`context-action-tile disabled:opacity-60 flex min-h-14 min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-right text-xs transition-colors ${danger?'border-red-500/20 bg-dark-800/55 text-red-400 hover:bg-red-500/10':'border-primary-400/15 bg-dark-800/55 text-dark-200 hover:border-primary-400/30 hover:bg-primary-500/10'}`}><span className={`context-action-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${danger?'bg-red-500/10':'bg-primary-500/15 text-[rgb(var(--accent-ink,var(--primary-300)))]'} [&>svg]:h-4 [&>svg]:w-4`}>{icon}</span><span className="min-w-0 leading-5">{label}</span></button>;
+    const tone = danger || icon.type === ShieldOff ? 'danger'
+        : [Download, DownloadCloud, HardDriveDownload, Play].includes(icon.type as typeof Play) ? 'green'
+        : [Edit, Boxes, FolderInput, Pin, Tags].includes(icon.type as typeof Play) ? 'gold'
+        : [Heart, Sparkles, AudioLines, Palette].includes(icon.type as typeof Play) ? 'pink'
+        : [Send, Link, Globe, UploadCloud].includes(icon.type as typeof Play) ? 'blue' : 'theme';
+    return <button data-tone={tone} disabled={disabled} aria-expanded={expanded} onClick={()=>void onClick()} className={`context-action-tile disabled:opacity-60 flex min-h-14 min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-right text-xs transition-colors ${danger?'border-red-500/20 bg-dark-800/55 text-red-400 hover:bg-red-500/10':'border-primary-400/15 bg-dark-800/55 text-dark-200 hover:border-primary-400/30 hover:bg-primary-500/10'}`}><span className={`context-action-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${danger?'bg-red-500/10':'bg-primary-500/15 text-[rgb(var(--accent-ink,var(--primary-300)))]'} [&>svg]:h-4 [&>svg]:w-4`}>{icon}</span><span className="min-w-0 leading-5">{label}</span></button>;
 }

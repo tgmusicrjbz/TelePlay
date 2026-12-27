@@ -679,6 +679,10 @@ export const useUpdateFile = () => {
             queryClient.invalidateQueries({ queryKey: ['folderTree'] });
             queryClient.invalidateQueries({ queryKey: ['activity'] });
             queryClient.invalidateQueries({ queryKey: ['tag-settings'] });
+            queryClient.setQueriesData<Pack>({queryKey:['packs','detail']}, pack => {
+                if (!pack?.items.some(item=>item.file.id===updated.id)) return pack;
+                return {...pack,items:pack.items.map(item=>item.file.id===updated.id?{...item,file:updated}:item)};
+            });
             publishLibraryChange({ updatedFiles: [updated] });
         },
     });
@@ -1149,6 +1153,7 @@ export const useTextFirstMode = () => {
                 ...current,files:current.files.map(file=>file.id===variables.id?result.media_file:file),
             }:current);
             queryClient.invalidateQueries({queryKey:['files']});
+            queryClient.invalidateQueries({queryKey:['packs','detail']});
             publishLibraryChange({updatedFiles:[result.media_file]});
         },
     });

@@ -5,6 +5,7 @@ import re
 import asyncio
 import logging
 import mimetypes
+from io import BytesIO
 import shutil
 import tempfile
 from weakref import WeakValueDictionary
@@ -561,14 +562,15 @@ async def get_thumbnail(
     # Get file from database
     file = await accessible_media_file(db, file_id, current_user)
     
-    if not file or not file.thumbnail_file_id:
+    artwork = bool(file and request.query_params.get("artwork") == "1" and file.file_type == "audio")
+    if not file or not (file.thumbnail_file_id or artwork):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     if file.is_hidden:
         require_vault_access(request, current_user)
     
     await release_read(db)
     playlist_cover = request.query_params.get("playlist_cover") == "1" and not file.is_hidden
-    cache_key = (file.id, file.storage_channel_id, file.channel_message_id, file.file_unique_id, file.thumbnail_file_id)
+    cache_key = (file.id, file.storage_channel_id, file.channel_message_id, file.file_unique_id, file.thumbnail_file_id, artwork)
 
     def cover_response(content: bytes, etag: str, media_type: str) -> Response:
         headers = {
@@ -614,11 +616,21 @@ async def get_thumbnail(
 
             # Extract thumbnail object
             thumbnail = None
-            if message.audio and not getattr(message.audio, "thumbs", None):
-                audio_bytes = await telegram.tg_client.download_media(message, in_memory=True)
-                embedded_cover = await asyncio.to_thread(extract_embedded_cover, audio_bytes) if audio_bytes else None
-                if embedded_cover:
-                    return thumbnail_response(embedded_cover)
+            if artwork or (message.audio and not getattr(message.audio, "thumbs", None)):
+                # ID3 and FLAC pictures usually precede the audio. Bound reads
+                # even for multi-hour recordings and let Telegram supply a fallback.
+                try:
+                    size = min(file.file_size or 0, 3 * 1024 * 1024)
+                    if size:
+                        head = BytesIO()
+                        async for chunk in stream_file_generator(telegram.tg_client, message, 0, size - 1):
+                            head.write(chunk)
+                        head.seek(0)
+                        cover = await asyncio.to_thread(extract_embedded_cover, head)
+                        if cover:
+                            return thumbnail_response(cover, "image/png" if cover.startswith(b"\x89PNG") else "image/jpeg")
+                except Exception:
+                    logger.debug("Could not read embedded cover for %s", file.id, exc_info=True)
             if message.video and message.video.thumbs:
                 thumbnail = select_best_thumbnail(message.video.thumbs)
             elif getattr(message, "video_note", None) and message.video_note.thumbs:

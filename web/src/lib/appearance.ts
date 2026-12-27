@@ -17,6 +17,7 @@ type Preferences = {
     palette: keyof typeof palettes;
     mode: Mode;
     scale: number;
+    videoActionColor?: string;
     colors: Partial<Record<Scope, string>>;
 };
 
@@ -46,6 +47,7 @@ export function readAppearance(key: string): Preferences {
         mode: saved.mode === 'system' || saved.mode === 'light' || saved.mode === 'dark' ? saved.mode : mode,
         palette: typeof saved.palette === 'string' && Object.prototype.hasOwnProperty.call(palettes, saved.palette) ? saved.palette : 'midnight',
         scale: typeof saved.scale === 'number' && Number.isFinite(saved.scale) ? Math.max(.85, Math.min(1.5, saved.scale)) : 1,
+        videoActionColor: validColor(saved.videoActionColor) ? saved.videoActionColor : undefined,
         colors,
     };
 }
