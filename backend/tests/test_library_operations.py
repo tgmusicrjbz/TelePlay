@@ -1251,6 +1251,30 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await db.execute(select(File))).scalars().all(), [])
             self.assertEqual((await db.execute(select(WatchProgress))).scalars().all(), [])
 
+    async def test_folder_list_includes_only_active_share_status(self):
+        from app.models import PublicCollectionShare
+
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+
+            async def active():
+                result = await list_folders(parent_id=self.parent_id, db=db, current_user=user)
+                return next(item.has_active_share for item in result if item.id == self.folder_id)
+
+            self.assertFalse(await active())
+            share = PublicCollectionShare(owner_user_id=user.id, resource_type="folder",
+                                          resource_id=self.folder_id, public_hash="test-folder-share")
+            db.add(share)
+            await db.flush()
+            self.assertTrue(await active())
+            share.view_limit = share.view_count = 1
+            await db.flush()
+            self.assertFalse(await active())
+            share.view_limit = None
+            share.expires_at = datetime.utcnow() - timedelta(seconds=1)
+            await db.flush()
+            self.assertFalse(await active())
+
     async def test_root_folder_count_includes_nested_files(self):
         async with async_session() as db:
             user = await db.get(User, self.user_id)

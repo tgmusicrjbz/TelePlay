@@ -1,6 +1,7 @@
 """
 Folder management API endpoints.
 """
+from datetime import datetime
 from typing import Optional, List
 import json
 import logging
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update, delete, text, asc, desc
 
 from ..database import get_db
-from ..models import Folder, File, User, WatchProgress, Pack, PackItem
+from ..models import Folder, File, User, WatchProgress, Pack, PackItem, PublicCollectionShare
 from ..schemas import FolderResponse, FolderCreate, FolderUpdate, FolderWithChildren
 from ..auth import get_current_user, has_vault_access, require_vault_access, workspace_scope
 from ..telegram import delete_from_storage_channel
@@ -230,7 +231,17 @@ async def list_folders(
         stmt = stmt.where(Folder.parent_id.is_(None))
     if favorite_only:
         stmt = stmt.where(Folder.is_favorite.is_(True))
-    folders = (await db.execute(stmt)).scalars().all()
+    share = PublicCollectionShare
+    active_share = select(share.id).where(
+        share.owner_user_id == current_user.id,
+        share.resource_type == "folder",
+        share.resource_id == Folder.id,
+        share.expires_at.is_(None) | (share.expires_at > datetime.utcnow()),
+        share.view_limit.is_(None) | (share.view_limit == 0) | (share.view_count < share.view_limit),
+    ).exists()
+    rows = (await db.execute(stmt.add_columns(active_share))).all()
+    folders = [folder for folder, _ in rows]
+    shared_ids = {folder.id for folder, active in rows if active}
     if not folders:
         return []
     counts = await get_all_folder_counts(db, current_user.id, include_hidden)
@@ -246,6 +257,7 @@ async def list_folders(
         folders.sort(key=lambda folder, selected=field: key_for(folder, selected), reverse=reverse)
     folders.sort(key=lambda folder: not folder.is_pinned)
     return [FolderResponse(
+        has_active_share=folder.id in shared_ids,
         id=folder.id, name=folder.name, description=folder.description,
         parent_id=folder.parent_id, user_id=folder.user_id,
         created_at=folder.created_at, updated_at=folder.updated_at,

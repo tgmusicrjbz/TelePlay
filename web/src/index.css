@@ -1196,7 +1196,9 @@ a,
   box-shadow: inset 0 0 0 1px rgb(var(--primary-400) / .32);
 }
 
-.cabinet-context-menu {
+.cabinet-context-menu,
+.playlist-menu,
+.komod-player .audio-layout .komod-popover {
   color: rgb(var(--dark-100));
   border: 1px solid rgb(var(--primary-400) / .24);
   background:
@@ -1206,11 +1208,46 @@ a,
   box-shadow: 0 24px 70px rgb(0 0 0 / .36);
 }
 
-.playlist-menu {
-  color: rgb(var(--dark-200));
-  border: 1px solid rgb(var(--app-white) / .12);
-  background: rgb(var(--dark-900));
-  box-shadow: 0 18px 48px rgb(0 0 0 / .24);
+/* Keep the hit areas larger than the visible file type pills. */
+.file-type-pill { --type-color: rgb(var(--accent-ink, var(--primary-300))); }
+.file-type-pill[data-filter="playlist"] { --type-color: #c4a4ff; }
+.file-type-pill[data-filter="audio"] { --type-color: #fa95c0; }
+.file-type-pill[data-filter="video"] { --type-color: #ffa484; }
+.file-type-pill[data-filter="image"] { --type-color: #59ddbb; }
+.file-type-pill[data-filter="text"] { --type-color: #84caff; }
+.file-type-pill[data-filter="document"] { --type-color: #f7cc69; }
+.file-type-pill > span {
+  color: color-mix(in srgb, var(--type-color) 85%, rgb(var(--dark-50)));
+  background: color-mix(in srgb, var(--type-color) 11%, transparent);
+}
+:root.light .file-type-pill > span {
+  color: color-mix(in srgb, var(--type-color) 35%, rgb(var(--dark-50)));
+}
+.file-type-pill:hover > span,
+.file-type-pill[aria-pressed="true"] > span {
+  background: color-mix(in srgb, var(--type-color) 24%, transparent);
+}
+.file-type-pill[aria-pressed="true"] > span {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.file-type-pill[aria-pressed="true"] svg { stroke-width: 2.5; }
+
+.context-footer > :only-child,
+.context-footer > :first-child:nth-last-child(3) { grid-column: 1 / -1; }
+
+.playlist-menu .context-menu-item {
+  min-height: 40px;
+  padding: 6px 10px;
+  gap: 9px;
+  font-size: .8125rem;
+  transition: background-color .15s, color .15s;
+}
+.playlist-menu .context-menu-item svg { width: 17px; height: 17px; flex: none; }
+.playlist-menu .context-menu-item:not(.text-red-300) svg { color: rgb(var(--accent-ink, var(--primary-300))); }
+.playlist-menu .context-menu-item:disabled { opacity: .5; }
+:root.light :is(.playlist-menu .text-red-300, .context-action-tile.text-red-400) { color: #b91c1c; }
+@media (pointer: coarse) {
+  .playlist-menu .context-menu-item { min-height: 44px; }
 }
 
 .font-player {

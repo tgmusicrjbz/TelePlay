@@ -42,6 +42,30 @@ describe('player store', () => {
         expect(state.playQueue[0].id).toBe(2);
     });
 
+    it('restores the original order without changing the current occurrence', () => {
+        const actions = useAppStore.getState();
+        actions.startQueue([media(1), media(2), media(1)], 1);
+        const original = useAppStore.getState().playQueue;
+        actions.shuffleQueue();
+        actions.playNext();
+        const current = useAppStore.getState().previewFile;
+        actions.shuffleQueue();
+        const state = useAppStore.getState();
+        expect(state.originalQueue).toBeNull();
+        expect(state.playQueue).toEqual(original);
+        expect(state.playQueue[state.queueIndex]).toBe(current);
+    });
+
+    it('discards the shuffle snapshot after a queue edit', () => {
+        const actions = useAppStore.getState();
+        actions.startQueue([media(1), media(2), media(3)]);
+        actions.shuffleQueue();
+        actions.removeQueueItem(1);
+        expect(useAppStore.getState().originalQueue).toBeNull();
+        actions.shuffleQueue();
+        expect(useAppStore.getState().playQueue).toHaveLength(2);
+    });
+
     it('retains playlist origin separately from temporary queues', () => {
         useAppStore.getState().startQueue([media(1), media(2)], 0, 'playlist');
         expect(useAppStore.getState().queueSource).toBe('playlist');

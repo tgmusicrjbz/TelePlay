@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function CabinetPopover({ anchor, label, onClose, children, above = false, focusKey }: {
+export default function CabinetPopover({ anchor, label, onClose, children, above = false, compact = false, focusKey }: {
     anchor: HTMLElement | { left: number; right: number; top: number; bottom: number };
     label: string;
     onClose: () => void;
     children: ReactNode;
     above?: boolean;
+    compact?: boolean;
     focusKey?: string;
 }) {
     const ref = useRef<HTMLDivElement>(null);
@@ -23,14 +24,19 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
             const rect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor;
             const { offsetWidth: width, offsetHeight: height } = panel;
             const edge = 8;
+            if (compact && (rect.bottom <= 0 || rect.top >= innerHeight)) {
+                closeRef.current();
+                return;
+            }
+            const beside = compact && rect.right + edge + width <= innerWidth - edge;
             const below = rect.bottom + edge;
             const upper = rect.top - height - edge;
             const preferred = above ? upper : below;
             const alternate = above ? below : upper;
             const fits = (top: number) => top >= edge && top + height <= innerHeight - edge;
             setPosition({
-                left: Math.max(edge, Math.min(rect.right - width, innerWidth - width - edge)),
-                top: Math.max(edge, Math.min(fits(preferred) ? preferred : fits(alternate) ? alternate : preferred, innerHeight - height - edge)),
+                left: beside ? rect.right + edge : Math.max(edge, Math.min(rect.right - width, innerWidth - width - edge)),
+                top: Math.max(edge, Math.min(beside ? (rect.top + rect.bottom - height) / 2 : fits(preferred) ? preferred : fits(alternate) ? alternate : preferred, innerHeight - height - edge)),
             });
         };
         const observer = new ResizeObserver(place);
@@ -57,13 +63,16 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
             window.removeEventListener('scroll', place, true);
             if (panel.contains(document.activeElement)) previous?.focus({ preventScroll: true });
         };
-    }, [anchor, above]);
+    }, [anchor, above, compact]);
     useLayoutEffect(() => {
         if (positioned) ref.current?.focus({ preventScroll: true });
     }, [anchor, focusKey, positioned]);
 
     return createPortal(<div ref={ref} dir="rtl" role="dialog" aria-label={label} tabIndex={-1}
-        className="black-glass-menu fixed z-[310] max-h-[calc(100dvh-1rem)] w-[min(18rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-2xl border border-white/[.08] p-1.5 text-right shadow-2xl outline-none"
+        className={`fixed max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl text-right outline-none ${compact
+            ? 'playlist-menu z-[2147483000] w-[min(12rem,calc(100vw-1rem))] p-1'
+            : 'black-glass-menu z-[310] w-[min(18rem,calc(100vw-1rem))] border border-white/[.08] p-1.5 shadow-2xl'}`}
+        onPointerDown={event => event.stopPropagation()}
         style={position ?? { visibility: 'hidden', left: 0, top: 0 }}
         onClick={event => event.stopPropagation()}>
         {children}

@@ -64,6 +64,7 @@ class FolderUpdate(BaseModel):
 
 
 class FolderResponse(FolderBase):
+    has_active_share: Optional[bool] = None
     id: int
     user_id: int
     created_at: datetime

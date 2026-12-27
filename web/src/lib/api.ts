@@ -82,6 +82,7 @@ export interface TTSJobStatus { id: string; state: 'queued'|'paused'|'synthesizi
 export interface STTJobStatus { id:string; source_file_id:number; title:string; output_mode?:'temporary'|'save'; model?:string; state:'queued'|'downloading'|'transcribing'|'saving'|'done'|'error'|'cancelled'; message:string; progress:number; content?:string; file_id?:number; created_at:string; finished_at?:string; }
 
 export interface Folder {
+    has_active_share?: boolean | null;
     id: number;
     name: string;
     description: string | null;

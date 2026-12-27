@@ -48,14 +48,20 @@ export default function GlobalContextMenu() {
     }, [activeContextMenu]);
     const readOnlyWorkspace = Boolean(localStorage.getItem('komod-active-workspace')) && localStorage.getItem('komod-active-workspace-permission') === 'read';
     const folderId = activeContextMenu?.type === 'folder' ? activeContextMenu.item.id : null;
+    const listedShare = activeContextMenu?.type === 'folder' ? activeContextMenu.item.has_active_share : null;
     const folderShare = useQuery({
         queryKey: ['folder-share-status', folderId],
         queryFn: async () => (await api.get<{ active: boolean }>(`/shares/folder/${folderId}/status`)).data,
-        enabled: folderId !== null && !readOnlyWorkspace,
-        staleTime: 0,
+        enabled: folderId !== null && !readOnlyWorkspace && listedShare == null,
+        staleTime: 30_000,
+        retry: false,
     });
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [showMore, setShowMore] = useState(false);
+    const extraActions = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        if (showMore) extraActions.current?.scrollIntoView({ block: 'nearest' });
+    }, [showMore]);
     const [showFolderAppearance, setShowFolderAppearance] = useState(false);
     const [showShareSettings, setShowShareSettings] = useState(false);
     const savedShareDefaults = (() => {
@@ -173,15 +179,35 @@ export default function GlobalContextMenu() {
         } catch(error:any) { addToast(error?.response?.data?.detail||'ساخت پیوند موقت انجام نشد.','error'); }
     };
 
-    const shareCollection = async (kind:'folder', id:number) => {
+    const changeFolderShare = async (id: number, revoke: boolean) => {
+        if (sharing) return;
+        setSharing(true);
         try {
-            const {data}=await api.post<{url:string}>(`/shares/${kind}/${id}`,{expires_in_hours:168,allow_download:true});
-            await queryClient.invalidateQueries({ queryKey: ['folder-share-status', id] });
-            await navigator.clipboard.writeText(`${window.location.origin}${data.url}`);
-            setActiveContextMenu(null); addToast('پیوند عمومی ساخته و کپی شد.');
-        } catch(error:any) { addToast(error?.response?.data?.detail||'ساخت پیوند عمومی انجام نشد.','error'); }
+            const path = `/shares/folder/${id}`;
+            // A POST rotates the public URL. Recheck stale listings before creating one.
+            const alreadyShared = !revoke && (await api.get<{ active: boolean }>(`${path}/status`)).data.active;
+            if (alreadyShared) {
+                addToast('این کشو از قبل پیوند فعال دارد.', 'info');
+            } else if (revoke) {
+                const { data } = await api.delete<{ revoked: boolean }>(path);
+                addToast(data.revoked ? 'پیوند عمومی لغو شد.' : 'پیوند فعالی برای این کشو نبود.', 'info');
+            } else {
+                const { data } = await api.post<{ url: string }>(path, { expires_in_hours: 168, allow_download: true });
+                try {
+                    await navigator.clipboard.writeText(`${window.location.origin}${data.url}`);
+                    addToast('پیوند عمومی ساخته و کپی شد.');
+                } catch { addToast('پیوند ساخته شد ولی کپی نشد.', 'error'); }
+            }
+            queryClient.setQueryData(['folder-share-status', id], { active: !revoke });
+            queryClient.setQueriesData<Folder[]>({ queryKey: ['folders'] }, items =>
+                items?.map(item => item.id === id ? { ...item, has_active_share: !revoke } : item));
+            void queryClient.invalidateQueries({ queryKey: ['folders'] });
+            void queryClient.invalidateQueries({ queryKey: ['public-shares'] });
+            if (useAppStore.getState().activeContextMenu === activeContextMenu) setActiveContextMenu(null);
+        } catch (error: any) {
+            addToast(error?.response?.data?.detail || 'تغییر پیوند کشو انجام نشد.', 'error');
+        } finally { setSharing(false); }
     };
-    const revokeCollection=async(kind:'folder',id:number)=>{try{const {data}=await api.delete<{revoked:boolean}>(`/shares/${kind}/${id}`);await queryClient.invalidateQueries({queryKey:['folder-share-status',id]});setActiveContextMenu(null);addToast(data.revoked?'پیوند عمومی لغو شد.':'پیوند فعالی برای این کشو نبود.','info')}catch(error:any){addToast(error?.response?.data?.detail||'لغو پیوند انجام نشد.','error')}};
 
     const handleDownload = async (file: TelegramFile) => {
         setActiveContextMenu(null);
@@ -246,19 +272,21 @@ export default function GlobalContextMenu() {
                                 <label className="mt-2 flex cursor-pointer items-center gap-2 rounded-xl bg-dark-800/70 px-3 py-2 text-xs"><input type="checkbox" checked={shareAllowDownload} onChange={event=>setShareAllowDownload(event.target.checked)} className="accent-primary-500"/><span>اجازه دانلود فایل</span></label>
                                 <div className="mt-3 grid grid-cols-2 gap-2"><button onClick={()=>setShowShareSettings(false)} className="btn-secondary min-h-10 text-xs">انصراف</button><button disabled={sharing} onClick={()=>void handleShare(file)} className="btn-primary min-h-10 text-xs disabled:opacity-50">{sharing?'در حال ساخت…':'ساخت و کپی'}</button></div>
     </div>;
-    const folderShareAction = folder && (folderShare.isFetching
-        ? <p className="px-3 py-2 text-xs text-dark-400" role="status">در حال بررسی پیوند…</p>
-        : folderShare.isError
-            ? <button className="context-menu-item rounded-xl" onClick={() => void folderShare.refetch()}>تلاش دوباره برای بررسی پیوند</button>
-            : folderShare.data?.active
-                ? <ActionTile danger icon={<ShieldOff/>} label="لغو پیوند کشو" onClick={() => revokeCollection('folder', folder.id)}/>
-                : <ActionTile icon={<Globe/>} label="ساخت پیوند کشو" onClick={() => shareCollection('folder', folder.id)}/>);
-    const deletion = !readOnlyWorkspace && (file || folder) && <div className="mt-1 border-t border-white/[.08] pt-1">
-        <ActionTile danger icon={<Trash2/>} label={folder ? 'حذف کشو' : isMultiSelect ? 'حذف فایل‌های انتخاب‌شده' : 'حذف فایل'} onClick={() => handleAction(() => {
+    const shareActive = folder && (listedShare ?? folderShare.data?.active);
+    const folderShareAction = folder && <ActionTile disabled={sharing}
+        icon={shareActive ? <ShieldOff/> : <Globe/>} danger={Boolean(shareActive)}
+        label={shareActive ? 'لغو پیوند کشو' : shareActive === false ? 'ساخت پیوند کشو' : 'پیوند کشو'}
+        onClick={() => {
+            if (shareActive == null) {
+                void folderShare.refetch().then(result => {
+                    if (result.isError) addToast('وضعیت پیوند در دسترس نیست. دوباره تلاش کن.', 'error');
+                });
+            } else void changeFolderShare(folder.id, shareActive);
+        }}/>;
+    const deletion = !readOnlyWorkspace && (file || folder) && <ActionTile danger icon={<Trash2/>} label={folder ? 'حذف کشو' : isMultiSelect ? 'حذف فایل‌های انتخاب‌شده' : 'حذف فایل'} onClick={() => handleAction(() => {
             if (folder) setDeleteConfirm({ type: 'folder', items: [folder] });
             else if (file) setDeleteConfirm({ type: 'file', items: isMultiSelect ? selectedFiles : [file] });
-        })}/>
-    </div>;
+        })}/>;
     return <>
         <div className={`fixed inset-0 z-[99998] ${isMobile ? 'bg-black/60 backdrop-blur-sm' : ''}`} onClick={event => { event.stopPropagation(); setActiveContextMenu(null); }}/>
         <div ref={menuRef} dir="rtl" role="dialog" aria-modal="true" tabIndex={-1} aria-label={file ? 'گزینه‌های فایل' : 'گزینه‌های کشو'}
@@ -287,8 +315,8 @@ export default function GlobalContextMenu() {
                             <ActionTile icon={<Edit/>} label="تغییر نام" onClick={()=>handleAction(()=>setRenameFile(file))}/>
                         </>}
                     </div>
-                    <button className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/[.07] bg-white/[.035] text-sm text-dark-300 transition hover:bg-white/[.07]" onClick={()=>setShowMore(value=>!value)}>{showMore?<ChevronUp className="h-4 w-4"/>:<ChevronDown className="h-4 w-4"/>}{showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'}</button>
-                    {showMore&&<div className="mt-3 space-y-3 border-t border-white/[.07] pt-3">
+
+                    {showMore&&<div ref={extraActions} className="mt-3 space-y-3 border-t border-white/[.07] pt-3">
                             <div className="grid grid-cols-2 gap-2">
                                 {!readOnlyWorkspace&&<><ActionTile icon={<Heart className={file.is_favorite?'fill-current text-pink-400':''}/>} label={file.is_favorite?'برداشتن نشان':'نشان کردن'} onClick={async()=>{setActiveContextMenu(null);await updateFile.mutateAsync({id:file.id,is_favorite:!file.is_favorite});addToast(file.is_favorite?'نشان برداشته شد.':'فایل نشان شد ⭐');}}/><ActionTile icon={<Pin className={file.is_pinned?'fill-current text-primary-300':''}/>} label={file.is_pinned?'برداشتن پین':'پین بالای کمد'} onClick={async()=>{setActiveContextMenu(null);await updateFile.mutateAsync({id:file.id,is_pinned:!file.is_pinned});addToast(file.is_pinned?'پین برداشته شد.':'فایل پین شد 📌');}}/></>}
                                 <ActionTile icon={<Info/>} label="جزئیات فایل" onClick={()=>handleAction(()=>setDetailsFile(file))}/>
@@ -325,20 +353,25 @@ export default function GlobalContextMenu() {
                 </> : folder ? <>
                     {readOnlyWorkspace?<p className="rounded-xl bg-amber-500/[.08] px-3 py-3 text-sm text-amber-200">این کمد با دسترسی فقط مشاهده باز شده است.</p>:<>
                         <div className="grid grid-cols-2 gap-2">
-                            {!folderShare.data?.active && folderShareAction}
+                            {!shareActive && folderShareAction}
                             <ActionTile icon={<Heart className={folder.is_favorite?'fill-current text-pink-400':''}/>} label={folder.is_favorite?'برداشتن نشان':'نشان کردن'} onClick={async()=>{setActiveContextMenu(null);await updateFolder.mutateAsync({id:folder.id,is_favorite:!folder.is_favorite});addToast(folder.is_favorite?'نشان برداشته شد.':'کشو نشان شد ⭐');}}/>
                             <ActionTile icon={<Pin className={folder.is_pinned?'fill-current text-primary-300':''}/>} label={folder.is_pinned?'برداشتن پین':'پین بالای کمد'} onClick={async()=>{setActiveContextMenu(null);await updateFolder.mutateAsync({id:folder.id,is_pinned:!folder.is_pinned});addToast(folder.is_pinned?'پین برداشته شد.':'کشو پین شد 📌');}}/>
                             <ActionTile icon={<Edit/>} label="تغییر نام" onClick={()=>handleAction(()=>setRenameFolder(folder))}/>
                             <ActionTile icon={<FolderInput/>} label="جابه‌جایی" onClick={()=>handleAction(()=>setMoveItems({files:[],folders:[folder]}))}/>
                             {folder.description&&<ActionTile icon={<BookOpen/>} label="پیش‌نمایش توضیحات" onClick={()=>handleAction(()=>setDescriptionItem({type:'folder',item:folder,mode:'preview'}))}/>}
                         </div>
-                        <button className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/[.07] bg-white/[.035] text-sm text-dark-300" onClick={()=>setShowMore(value=>!value)}>{showMore?<ChevronUp className="h-4 w-4"/>:<ChevronDown className="h-4 w-4"/>}{showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'}</button>
-                        {showMore&&<div className="mt-3 border-t border-white/[.07] pt-3"><div className="grid grid-cols-2 gap-2"><ActionTile icon={<Palette/>} label="ظاهر کشو" onClick={()=>setShowFolderAppearance(value=>!value)}/><ActionTile icon={<AlignLeft/>} label={folder.description?'ویرایش توضیحات':'افزودن توضیحات'} onClick={()=>handleAction(()=>setDescriptionItem({type:'folder',item:folder}))}/><ActionTile icon={folder.is_blurred?<Eye/>:<EyeOff/>} label={folder.is_blurred?'برداشتن محوشدگی':'محو کردن کارت'} onClick={async()=>{setActiveContextMenu(null);await updateFolder.mutateAsync({id:folder.id,is_blurred:!folder.is_blurred});addToast(folder.is_blurred?'کارت کشو واضح شد.':'کارت کشو محو شد.');}}/><ActionTile icon={folder.is_hidden?<Eye/>:<EyeOff/>} label={folder.is_hidden?'خروج از گاوصندوق':'مخفی کردن'} onClick={async()=>{setActiveContextMenu(null);try{await updateFolder.mutateAsync({id:folder.id,is_hidden:!folder.is_hidden});addToast(folder.is_hidden?'کشو از گاوصندوق بیرون آمد.':'کشو مخفی شد 🔒');}catch(error:any){addToast(error?.response?.data?.detail||'ابتدا برای گاوصندوق رمز تعیین کن.','error');}}}/></div>{showFolderAppearance&&<FolderAppearanceEditor folder={folder} pending={updateFolder.isPending||uploadFile.isPending} onUpdate={async data=>{await updateFolder.mutateAsync({id:folder.id,...data});addToast('ظاهر کشو ذخیره شد.');}} onUpload={async file=>{const uploaded=await uploadFile.mutateAsync({file,folderId:null});await updateFolder.mutateAsync({id:folder.id,cover_file_id:uploaded.id});addToast('کاور کشو عوض شد.');}}/>}</div>}
+
+                        {showMore&&<div ref={extraActions} className="mt-3 border-t border-white/[.07] pt-3"><div className="grid grid-cols-2 gap-2"><ActionTile icon={<Palette/>} label="ظاهر کشو" onClick={()=>setShowFolderAppearance(value=>!value)}/><ActionTile icon={<AlignLeft/>} label={folder.description?'ویرایش توضیحات':'افزودن توضیحات'} onClick={()=>handleAction(()=>setDescriptionItem({type:'folder',item:folder}))}/><ActionTile icon={folder.is_blurred?<Eye/>:<EyeOff/>} label={folder.is_blurred?'برداشتن محوشدگی':'محو کردن کارت'} onClick={async()=>{setActiveContextMenu(null);await updateFolder.mutateAsync({id:folder.id,is_blurred:!folder.is_blurred});addToast(folder.is_blurred?'کارت کشو واضح شد.':'کارت کشو محو شد.');}}/><ActionTile icon={folder.is_hidden?<Eye/>:<EyeOff/>} label={folder.is_hidden?'خروج از گاوصندوق':'مخفی کردن'} onClick={async()=>{setActiveContextMenu(null);try{await updateFolder.mutateAsync({id:folder.id,is_hidden:!folder.is_hidden});addToast(folder.is_hidden?'کشو از گاوصندوق بیرون آمد.':'کشو مخفی شد 🔒');}catch(error:any){addToast(error?.response?.data?.detail||'ابتدا برای گاوصندوق رمز تعیین کن.','error');}}}/></div>{showFolderAppearance&&<FolderAppearanceEditor folder={folder} pending={updateFolder.isPending||uploadFile.isPending} onUpdate={async data=>{await updateFolder.mutateAsync({id:folder.id,...data});addToast('ظاهر کشو ذخیره شد.');}} onUpload={async file=>{const uploaded=await uploadFile.mutateAsync({file,folderId:null});await updateFolder.mutateAsync({id:folder.id,cover_file_id:uploaded.id});addToast('کاور کشو عوض شد.');}}/>}</div>}
                     </>}
                 </> : null}
-                {folderShare.data?.active && !readOnlyWorkspace && <div className="mt-2 border-t border-white/[.08] pt-2">{folderShareAction}</div>}
-                {deletion}
             </div>
+            {(!readOnlyWorkspace || (file && !isMultiSelect)) && <div className="context-footer grid shrink-0 grid-cols-2 gap-2 border-t border-white/[.08] p-3">
+                    {!isMultiSelect && <ActionTile icon={showMore ? <ChevronUp/> : <ChevronDown/>}
+                        label={showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'} expanded={showMore}
+                        onClick={() => setShowMore(value => !value)}/>}
+                    {shareActive && folderShareAction}
+                    {deletion}
+            </div>}
         </div>
     </>;
 }
@@ -352,6 +385,6 @@ function FolderAppearanceEditor({folder,pending,onUpdate,onUpload}:{folder:Folde
     return <div className="mt-3 space-y-3 rounded-2xl border border-white/[.07] bg-dark-950/55 p-3"><div className="flex items-center justify-between"><p className="text-xs font-medium text-dark-300">آیکون کشو</p>{folder.icon&&<button disabled={pending} onClick={()=>{setCustomIcon('');void onUpdate({icon:null})}} className="text-[10px] text-red-300">حذف آیکون</button>}</div><div className="grid grid-cols-8 gap-1.5">{drawerIconChoices.map(({value:icon,label,Icon})=><button key={icon} aria-label={`آیکون ${label}`} aria-pressed={folder.icon===icon} disabled={pending} onClick={()=>{setCustomIcon(icon);void onUpdate({icon})}} className={`flex aspect-square items-center justify-center rounded-xl border text-lg ${folder.icon===icon?'border-primary-400 bg-primary-500/15':'border-white/[.06] bg-white/[.03]'}`}><Icon aria-hidden="true" className="h-4 w-4"/></button>)}</div><div className="flex items-center gap-2"><input value={customIcon} onChange={event=>setCustomIcon(Array.from(event.target.value).slice(0,4).join(''))} className="input h-10 min-w-0 flex-1 text-center text-lg" inputMode="text" placeholder="ایموجی دلخواه" aria-label="ایموجی دلخواه کشو"/><button disabled={pending||!customIcon.trim()||customIcon.trim()===folder.icon} onClick={()=>void onUpdate({icon:customIcon.trim()})} className="h-10 shrink-0 rounded-xl bg-primary-500/15 px-3 text-xs text-primary-200 disabled:opacity-40">ثبت</button></div><div className="flex items-center justify-between"><p className="text-xs font-medium text-dark-300">رنگ کشو</p>{folder.color&&<button disabled={pending} onClick={()=>void onUpdate({color:null})} className="text-[10px] text-red-300">حذف رنگ</button>}</div><div className="flex flex-wrap items-center gap-2">{colors.map(color=><button key={color} disabled={pending} aria-label={`رنگ ${color}`} onClick={()=>void onUpdate({color})} className={`h-8 w-8 rounded-full border-2 ${folder.color===color?'border-white ring-2 ring-primary-400/40':'border-white/20'}`} style={{backgroundColor:color}}/>)}<input dir="ltr" type="color" value={customColor} disabled={pending} onChange={event=>setCustomColor(event.target.value)} className="h-8 w-10 cursor-pointer rounded-lg border-0 bg-transparent p-0" title="رنگ دلخواه"/><button disabled={pending||customColor===folder.color} onClick={()=>void onUpdate({color:customColor})} className="h-9 rounded-xl bg-primary-500/15 px-3 text-[11px] text-primary-200 disabled:opacity-40">ثبت رنگ</button></div><div className="grid grid-cols-2 gap-2"><label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-500/10 text-xs text-primary-200"><ImageIcon className="h-4 w-4"/>انتخاب کاور<input type="file" accept="image/*" className="hidden" disabled={pending} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void onUpload(file)}}/></label><button disabled={pending||!folder.cover_file_id} onClick={()=>void onUpdate({cover_file_id:null})} className="min-h-11 rounded-xl bg-white/[.04] text-xs text-dark-300 disabled:opacity-40">حذف کاور</button></div><button disabled={pending} onClick={()=>{setCustomIcon('');setCustomColor('#8B5CF6');void onUpdate({icon:null,color:null,cover_file_id:null})}} className="w-full text-center text-[11px] text-dark-500 hover:text-white">بازگشت کامل به ظاهر پیش‌فرض</button></div>;
 }
 
-function ActionTile({icon,label,onClick,danger=false}:{icon:React.ReactElement;label:string;onClick:()=>void|Promise<void>;danger?:boolean}){
-    return <button onClick={()=>void onClick()} className={`context-action-tile flex min-h-14 min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-right text-xs transition active:scale-[.98] ${danger?'border-red-500/15 bg-red-500/[.07] text-red-300 hover:bg-red-500/12':'border-primary-400/15 bg-dark-800/55 text-dark-200 hover:border-primary-400/30 hover:bg-primary-500/10'}`}><span className={`context-action-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${danger?'bg-red-500/10':'bg-primary-500/15 text-[rgb(var(--accent-ink,var(--primary-300)))]'} [&>svg]:h-4 [&>svg]:w-4`}>{icon}</span><span className="min-w-0 leading-5">{label}</span></button>;
+function ActionTile({icon,label,onClick,danger=false,disabled=false,expanded}:{expanded?:boolean;disabled?:boolean;icon:React.ReactElement;label:string;onClick:()=>void|Promise<void>;danger?:boolean}){
+    return <button disabled={disabled} aria-expanded={expanded} onClick={()=>void onClick()} className={`context-action-tile disabled:opacity-60 flex min-h-14 min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-right text-xs transition-colors ${danger?'border-red-500/20 bg-dark-800/55 text-red-400 hover:bg-red-500/10':'border-primary-400/15 bg-dark-800/55 text-dark-200 hover:border-primary-400/30 hover:bg-primary-500/10'}`}><span className={`context-action-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${danger?'bg-red-500/10':'bg-primary-500/15 text-[rgb(var(--accent-ink,var(--primary-300)))]'} [&>svg]:h-4 [&>svg]:w-4`}>{icon}</span><span className="min-w-0 leading-5">{label}</span></button>;
 }

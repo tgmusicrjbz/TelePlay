@@ -1,3 +1,4 @@
+import FileTypePill from './FileTypePill';
 import ModalShell from './ModalShell';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { switchWorkspace } from '../lib/workspaces';
@@ -1943,21 +1944,14 @@ export default function FileBrowser() {
                                 </div>
                                 {selectionHint&&!selectionMode&&createPortal(<div role="tooltip" className="pointer-events-none fixed z-[350] max-w-[min(16rem,calc(100vw-1rem))] -translate-x-1/2 -translate-y-full rounded-xl border border-primary-400/25 bg-dark-800 px-3 py-2 text-center text-xs text-white shadow-xl" style={selectionHintStyle}>{selectionHint.text}</div>,document.body)}
                             </div>
-                            {contentScope !== 'folders' && <div role="group" aria-label="نوع فایل" className="grid min-w-0 grid-cols-3 gap-1.5 pb-1 sm:flex sm:items-center sm:overflow-x-auto">
+                            {contentScope !== 'folders' && <div role="group" aria-label="نوع فایل" className="grid min-w-0 grid-cols-6 gap-1 pb-1 md:flex md:gap-1.5">
                                 {([
-                                    ['همه', null, Grid, 'bg-primary-500/20 text-[rgb(var(--accent-ink,var(--primary-200)))]'],
-                                    ['ویدیو', 'video', Film, 'bg-violet-500/20 text-violet-800 dark:text-violet-300'],
-                                    ['صدا', 'audio', Music, 'bg-fuchsia-500/20 text-fuchsia-800 dark:text-fuchsia-300'],
-                                    ['عکس', 'image', ImageIcon, 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'],
-                                    ['متن', 'text', StickyNote, 'bg-sky-500/20 text-sky-800 dark:text-sky-300'],
-                                    ['فایل', 'document', FileText, 'bg-amber-500/20 text-amber-800 dark:text-amber-300'],
-                                ] as const).map(([label, type, Icon, iconColors]) => {
-                                    const active = type ? fileTypeFilter.includes(type) : fileTypeFilter.length === 0;
-                                    return <button key={label} type="button" aria-pressed={active} onClick={() => toggleFileType(type)}
-                                        className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs transition-colors sm:shrink-0 sm:justify-start md:[@media(pointer:fine)]:min-h-9 ${active ? 'app-control-selected border-primary-400/20' : 'border-white/[.08] bg-dark-900/55 text-dark-200 hover:border-primary-400/25 hover:bg-primary-500/[.08]'}`}>
-                                        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg ${iconColors}`}><Icon aria-hidden="true" className="h-3.5 w-3.5"/></span>{label}
-                                    </button>;
-                                })}
+                                    ['همه', null, Grid], ['ویدیو', 'video', Film], ['صدا', 'audio', Music],
+                                    ['عکس', 'image', ImageIcon], ['متن', 'text', StickyNote], ['فایل', 'document', FileText],
+                                ] as const).map(([label, type, icon]) =>
+                                    <FileTypePill key={label} value={type ?? 'all'} label={label} icon={icon}
+                                        active={type ? fileTypeFilter.includes(type) : fileTypeFilter.length === 0}
+                                        onClick={() => toggleFileType(type)}/>)}
                             </div>}
                             {showSort && sortButtonRef.current && <CabinetPopover anchor={sortButtonRef.current} label="گزینه‌های مرتب‌سازی" onClose={() => setShowSort(false)}>
                                 <div role="group" aria-label="معیار مرتب‌سازی" className="grid gap-0.5">
