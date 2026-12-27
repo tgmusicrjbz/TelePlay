@@ -5,14 +5,23 @@ from unittest.mock import AsyncMock
 
 from fastapi import Request
 from mutagen.id3 import ID3, APIC
+from PIL import Image
 
+from app.media_metadata import read_stream_cover
 from app.routers import streaming
+
+
+def picture(size, **options):
+    data = BytesIO()
+    Image.new("RGB", (size, size), "blue").save(data, format="PNG", **options)
+    return data.getvalue()
 
 
 def test_player_prefers_embedded_front_cover_to_cached_thumbnail(monkeypatch):
     tags = ID3()
-    front = b"\x89PNG\r\n\x1a\nfront"
-    tags.add(APIC(mime="image/png", type=4, desc="back", data=front + b" cover"))
+    front = picture(1200)
+    tags.add(APIC(mime="image/png", type=4, desc="back", data=picture(1400)))
+    tags.add(APIC(mime="image/png", type=3, desc="preview", data=picture(160, compress_level=0)))
     tags.add(APIC(mime="image/png", type=3, desc="front", data=front))
     head = BytesIO()
     tags.save(head)
@@ -43,8 +52,72 @@ def test_player_prefers_embedded_front_cover_to_cached_thumbnail(monkeypatch):
         assert response.body == front
         assert response.media_type == "image/png"
         assert (await get(b"artwork=1")).body == front
-        assert ranges == [(0, 3 * 1024 * 1024 - 1)]
+        assert ranges == [(0, 1024 * 1024 - 1)]
         file.thumbnail_file_id = None
         assert (await get(b"artwork=1")).body == front
+
+    asyncio.run(scenario())
+
+
+def test_large_id3_cover_reads_only_tag_chunks():
+    front = picture(1100, compress_level=0)
+    tags = ID3()
+    tags.add(APIC(mime="image/png", type=3, data=front))
+    data = BytesIO()
+    tags.save(data)
+    source = data.getvalue()
+    assert len(source) > 3 * 1024 * 1024
+    read = AsyncMock(side_effect=lambda start, end: source[start:end + 1])
+    assert asyncio.run(read_stream_cover(10**9, read)) == front
+    assert read.await_count == 4
+
+
+def test_m4a_can_seek_to_cover_after_audio_without_downloading_middle():
+    def atom(name, content):
+        return (len(content) + 8).to_bytes(4, "big") + name + content
+
+    front = picture(1024)
+    cover = atom(b"covr", atom(b"data", b"\0\0\0\x0e" + bytes(4) + front))
+    meta = atom(b"meta", bytes(4) + atom(b"ilst", cover))
+    tail = atom(b"moov", atom(b"udta", meta))
+    offset = 64 * 1024 * 1024
+    ftyp = atom(b"ftyp", b"M4A " + bytes(4))
+    head = ftyp + (offset - len(ftyp)).to_bytes(4, "big") + b"mdat"
+    ranges = []
+
+    async def read(start, end):
+        ranges.append((start, end))
+        return tail if start == offset else head.ljust(end + 1 - start, b"\0")
+
+    assert asyncio.run(read_stream_cover(offset + len(tail), read)) == front
+    assert ranges == [(0, 1024 * 1024 - 1), (offset, offset + len(tail) - 1)]
+
+
+def test_oversized_tag_does_not_download_recording():
+    read = AsyncMock(return_value=b"ID3\x04\x00\x00\x7f\x7f\x7f\x7f")
+    assert asyncio.run(read_stream_cover(10**9, read)) is None
+    assert read.await_count == 1
+
+
+def test_failed_artwork_read_does_not_cache_telegram_preview(monkeypatch):
+    file = SimpleNamespace(id=11, file_type="audio", file_size=100000, is_hidden=False,
+                           storage_channel_id=1, channel_message_id=2, file_unique_id="retry", thumbnail_file_id="thumb")
+    message = SimpleNamespace(video=None, document=None, audio=SimpleNamespace(thumbs=[SimpleNamespace(file_id="thumb")]))
+    download = AsyncMock(return_value=BytesIO(b"preview"))
+    front = picture(1024)
+    read = AsyncMock(side_effect=[None, front])
+    monkeypatch.setattr(streaming, "_playlist_cover_cache", streaming.OrderedDict())
+    monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=message))
+    monkeypatch.setattr(streaming.telegram, "tg_client", SimpleNamespace(download_media=download))
+    monkeypatch.setattr(streaming, "read_stream_cover", read)
+    request = Request({"type": "http", "headers": [], "query_string": b"artwork=1"})
+
+    async def scenario():
+        fallback = await streaming.get_thumbnail(file.id, request, None, None)
+        assert fallback.body == b"preview"
+        assert "no-store" in fallback.headers["cache-control"]
+        assert (await streaming.get_thumbnail(file.id, request, None, None)).body == front
+        assert download.await_count == 1
 
     asyncio.run(scenario())

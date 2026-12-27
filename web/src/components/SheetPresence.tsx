@@ -41,7 +41,7 @@ export default function SheetPresence({ children }: { children: ReactNode }) {
         if (!root) return;
         root.inert = !open;
         const panel = root.querySelector<HTMLElement>(sheetSelector);
-        const desktop = panel?.matches('.public-speed-sheet, [data-mobile-sheet=""]') && window.innerWidth >= 640;
+        const desktop = panel?.matches('.public-speed-sheet, [data-mobile-sheet]:not([data-mobile-sheet="always"])') && window.innerWidth >= 640;
         if (!panel?.getClientRects().length || desktop) {
             motion.current?.cancel();
             motion.current = undefined;

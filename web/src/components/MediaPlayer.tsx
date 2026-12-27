@@ -10,7 +10,7 @@ import CoverImage from './CoverImage';
  */
 import { useRef, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
 import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
-import { PlaylistSummary, TelegramFile, useUpdateProgress, useFile, api, useDeleteFile, useRemovePlaylistItem } from '../lib/api';
+import { PlaylistSummary, TelegramFile, useUpdateProgress, useFile, api, useDeleteFile, useRemovePlaylistItem, resolveServerUrl } from '../lib/api';
 import { useAppearance } from '../lib/appearance';
 import { useAppStore } from '../lib/store';
 import PlaybackQueue from './PlaybackQueue';
@@ -729,8 +729,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         minimizing.current.cancel();
         minimizing.current = undefined;
         if (motionEnabled()) player.animate?.([
-            { transform: 'scale(.95)', opacity: .55 },
-            { transform: 'none', opacity: 1 },
+            { opacity: .55 },
+            { opacity: 1 },
         ], { duration: 140, easing: 'cubic-bezier(.23,1,.32,1)' });
     }, [isMinimized]);
     useLayoutEffect(() => () => {
@@ -1306,10 +1306,23 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             lastTap.current = null;
             return direction > 0 ? playNext() : playPrevious();
         });
-    const artwork = !isVideo && !isMinimized && !isOfflineSource && file.id > 0 && navigator.onLine
-        ? thumbnailFor('/api/stream/' + file.id + '/thumbnail?artwork=1&workspace=' + file.user_id)
-        : null;
+    // A local audio blob can still have server artwork or a cached PWA cover.
+    // In Capacitor the WebView origin is different from the media server.
+    const artwork = useMemo(() => {
+        if (isVideo || file.id <= 0) return null;
+        const url = new URL(resolveServerUrl(`/api/stream/${file.id}/thumbnail?artwork=1&v=2`));
+        if (file.user_id) url.searchParams.set('workspace', String(file.user_id));
+        const vault = file.is_hidden && sessionStorage.getItem('komod-vault-token');
+        if (vault) url.searchParams.set('vault_token', vault);
+        if (token) url.searchParams.set('token', token);
+        return url.href;
+    }, [isVideo, file.id, file.user_id, file.is_hidden, token]);
     const authorizedThumbnailUrl = thumbnailFor(file.thumbnail_url);
+    const [loadedArt, setLoadedArt] = useState<{url:string; size:number}>();
+    const [loadedThumb, setLoadedThumb] = useState<{url:string; size:number}>();
+    const thumbSize = loadedThumb?.url === authorizedThumbnailUrl ? loadedThumb?.size || 0 : 0;
+    const showArt = loadedArt && loadedArt.url === artwork && loadedArt.size >= thumbSize;
+    const playerCover = showArt ? artwork : authorizedThumbnailUrl;
 
     useEffect(() => {
         if (!('mediaSession' in navigator)) return;
@@ -1322,7 +1335,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             title: notificationTitle,
             artist: usefulDescription,
             album: hasQueue ? `قطعه ${queuePosition.toLocaleString('fa-IR')} از ${queueLength.toLocaleString('fa-IR')}` : '',
-            artwork: authorizedThumbnailUrl ? [96, 128, 192, 256, 384, 512].map(size => ({ src: authorizedThumbnailUrl, sizes: `${size}x${size}` })) : undefined,
+            artwork: playerCover ? [{ src: playerCover }] : undefined,
         });
         const actions: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = [
             ['play', async () => { backgroundPlaybackRequested.current = true; const media = videoRef.current; if (media?.paused) await media.play(); }],
@@ -1338,7 +1351,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         return () => actions.forEach(([action]) => {
             try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ }
         });
-    }, [file.id, file.description, cleanFileName, authorizedThumbnailUrl, hasQueue, queuePosition, queueLength, isPlaying]);
+    }, [file.id, file.description, cleanFileName, playerCover, hasQueue, queuePosition, queueLength, isPlaying]);
 
     useEffect(() => {
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
@@ -1650,7 +1663,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 </div>
             </div>
             {playQueue.length > 1 && <button type="button" role="switch" aria-checked={autoAdvance} onClick={() => setAutoAdvance(!autoAdvance)}>
-                <ListEnd/>پخش پیوسته<span className="komod-menu-switch" aria-hidden="true"/>
+                <Repeat2/>پخش پیوسته<span className="komod-menu-switch" aria-hidden="true"/>
             </button>}
             {caption && <button type="button" onClick={() => {setQuickMenu(false); setShowCaption(true);}}><FileText/>توضیحات ویدیو</button>}
             {!inline && hasQueue && <button type="button" onClick={() => { setQuickMenu(false); setShowQueue(true); }}><ListMusic/>صف پخش</button>}
@@ -1937,9 +1950,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                                 aria-hidden="true" style={{transform:'translateX(' + step * 100 + '%)'}}>
                                                 <span className="audio-vinyl"/>
                                                 {thumb && (step !== 0 || !thumbnailFailed) && <CoverImage draggable={false}
-                                                    src={thumb} alt="" onError={() => { if (!step) setThumbnailFailed(true); }}/>}
+                                                    src={thumb} alt="" onError={() => { if (!step) setThumbnailFailed(true); }}
+                                                    onLoad={({currentTarget: img}) => {
+                                                        if (!step) setLoadedThumb({url:thumb, size:Math.min(img.naturalWidth, img.naturalHeight)});
+                                                    }}/>}
                                                 {!step && artwork && <img key={artwork} draggable={false} alt="" src={artwork}
-                                                    onError={event => {event.currentTarget.hidden = true;}}/>}
+                                                    style={{opacity:showArt ? 1 : 0}}
+                                                    onLoad={({currentTarget: img}) => setLoadedArt({url:artwork, size:Math.min(img.naturalWidth, img.naturalHeight)})}
+                                                    onError={() => setLoadedArt(undefined)}/>}
                                             </div>;
                                         })}
                                     </div>

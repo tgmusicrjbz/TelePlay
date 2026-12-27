@@ -154,7 +154,7 @@ self.addEventListener('fetch', event => {
   // belong to the explicit offline-download store instead of the shell cache.
   const isCoverRequest = request.destination === 'image' && /^\/api\/stream\/\d+\/thumbnail$/.test(url.pathname);
   // Playlist covers use authenticated HTTP revalidation and the server-side thumbnail cache.
-  if (isCoverRequest && !url.searchParams.has('playlist_cover')) {
+  if (isCoverRequest && !url.searchParams.has('playlist_cover') && !url.searchParams.has('vault_token')) {
     event.respondWith(
       caches.open(COVER_CACHE).then(async cache => {
         // Access tokens rotate. Cache by resource/workspace instead of the token,
@@ -166,9 +166,14 @@ self.addEventListener('fetch', event => {
         const stamp = Date.parse(cached?.headers.get('date') || '');
         if (cached && Date.now() >= stamp && Date.now() - stamp < 60000) return cached;
         const network = fetch(request).then(async response => {
-          if (response.ok) {
-            await cache.put(cacheKey, response.clone());
-            await trimCache(COVER_CACHE, MAX_COVER_ENTRIES);
+          const size = Number(response.headers.get('content-length'));
+          const canStore = !/no-store/i.test(response.headers.get('cache-control') || '');
+          if (response.ok && canStore && (!url.searchParams.has('artwork') || (size > 0 && size <= 2 * 1024 * 1024))) {
+            // A full offline cache should never discard a successful download.
+            try {
+              await cache.put(cacheKey, response.clone());
+              await trimCache(COVER_CACHE, MAX_COVER_ENTRIES);
+            } catch { /* The image can still be displayed. */ }
           }
           return response;
         }).catch(() => cached);

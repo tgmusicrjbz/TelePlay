@@ -645,9 +645,11 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 </div>
             </details>
         </Card>}
+        {view === 'appearance' && <Card id="appearance-video-actions" icon={<Palette/>} title="رنگ دکمه‌های ویدیو" subtitle="برای دکمه‌های سمت راست در نمای عمودی">
+            <VideoActionColorSettings/>
+        </Card>}
         {view === 'appearance' && <Card id="appearance-display" icon={<FileStack/>} title="نمایش و چیدمان">
             <section className="mt-4"><h3 className="mb-3 text-sm font-bold">اطلاعات فایل‌ها و کشوها</h3><SettingsLazy><CardDisplaySettings><TagDisplaySettingsPanel/></CardDisplaySettings></SettingsLazy></section>
-            <VideoActionColorSettings/>
             <section className="mt-5 border-t border-white/[.07] pt-5"><h3 className="text-sm font-bold">پخش‌کنندهٔ کوچک</h3><div className="mt-3 grid grid-cols-2 gap-2">{([{value:'badge',label:'نشان کوچک'},{value:'bar',label:'نوار یک‌سطری'}] as const).map(item=><button type="button" key={item.value} aria-pressed={miniPlayerDefault===item.value} onClick={()=>{setMiniPlayerDefault(item.value);localStorage.setItem('komod-mini-player-default',item.value);window.dispatchEvent(new Event('komod-mini-player-default-changed'))}} className={`min-h-11 rounded-xl border px-3 text-xs ${miniPlayerDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></section>
             <section className="mt-5 border-t border-white/[.07] pt-5"><h3 className="text-sm font-bold">وضعیت انتقال‌ها</h3><div className="mt-3 grid grid-cols-2 gap-2">{([{value:'open',label:'با جزئیات'},{value:'row',label:'تک‌سطری'}] as const).map(item=><button type="button" key={item.value} aria-pressed={transferPanelDefault===item.value} onClick={()=>{setTransferPanelDefaultState(item.value);setTransferPanelDefault(item.value)}} className={`min-h-11 rounded-xl border px-2 text-xs ${transferPanelDefault===item.value?'border-primary-400/40 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-950/30 text-dark-300'}`}>{item.label}</button>)}</div></section>
         </Card>}
@@ -729,23 +731,20 @@ function VideoActionColorSettings() {
         ['#ffffff', 'سفید'], ['#ffbd59', 'کهربایی'], ['#ff7898', 'صورتی'],
         ['#bc9cff', 'یاسی'], ['#66c9ff', 'آبی'], ['#65e6c0', 'نعنایی'],
     ];
-    return <section className="mt-5 border-t border-white/[.07] pt-5">
-        <h3 className="text-sm font-bold">رنگ دکمه‌های سمت راست ویدیوی عمودی</h3>
-        <div className="mt-3 flex flex-wrap items-center gap-1" role="group" aria-label="رنگ دکمه‌های ویدیو">
-            {choices.map(([hex, title]) => <button key={hex} type="button" className="grid h-11 w-11 place-items-center rounded-full"
-                aria-pressed={color === hex} title={title} aria-label={title} onClick={() => updateAppearance({ videoActionColor: hex })}>
-                <span className="grid h-8 w-8 place-items-center rounded-full border border-black/10 text-slate-950" style={{backgroundColor:hex}}>
-                    {color === hex && <Check size={18}/>}
-                </span>
-            </button>)}
-            <label className="relative flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white/[.06] px-3 text-xs">
-                <span className="h-5 w-5 rounded-full border border-white/20" style={{backgroundColor:color}}/>
-                رنگ دلخواه
-                <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={color}
-                    onChange={event => updateAppearance({ videoActionColor: event.currentTarget.value })} />
-            </label>
-        </div>
-    </section>;
+    return <div className="mt-4 grid max-w-sm grid-cols-6 items-center gap-y-2" role="group" aria-label="رنگ دکمه‌های ویدیو">
+        {choices.map(([hex, title]) => <button key={hex} type="button" className="grid h-11 w-full place-items-center rounded-full"
+            aria-pressed={color === hex} title={title} aria-label={title} onClick={() => updateAppearance({ videoActionColor: hex })}>
+            <span className="grid h-8 w-8 place-items-center rounded-full border border-black/10 text-slate-950" style={{backgroundColor:hex}}>
+                {color === hex && <Check size={18}/>}
+            </span>
+        </button>)}
+        <label className="relative col-span-full flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-white/[.06] px-3 text-xs">
+            <span className="h-5 w-5 rounded-full border border-white/20" style={{backgroundColor:color}}/>
+            رنگ دلخواه
+            <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={color}
+                onChange={event => updateAppearance({ videoActionColor: event.currentTarget.value })} />
+        </label>
+    </div>;
 }
 
 function viewTitle(view: SettingsView) { return ({ home:'تنظیمات', accounts:'حساب‌ها', security:'ورود و امنیت', sessions:'مدیریت نشست‌ها', access:'دسترسی و اشتراک‌گذاری', storage:'فضای ذخیره‌سازی', files:'فایل‌ها و مقصدها', links:'لینک‌ها و پایش', appearance:'ظاهر برنامه', markdown:'مطالعه و Markdown', shortcuts:'میان‌برهای صفحه‌کلید', admin:'گزارش و سلامت', 'admin-users':'مدیریت کاربران', 'admin-groups':'مدیریت گروه‌ها', 'admin-messages':'پیام‌های ربات', 'admin-captions':'متن خروجی فایل‌ها', 'admin-ai-models':'مدل‌های هوش مصنوعی', 'admin-instagram':'دریافت از اینستاگرام', tags:'مدیریت تگ‌ها', transfers:'مرکز انتقال‌ها', tts:'متن و صدا', studio:'استودیوی رسانه', help:'راهنمای کمد' })[view]; }
@@ -835,7 +834,7 @@ function settingsSectionLinks(view:SettingsView,canUseMonitors=false,admin=false
         files:desktop?[{id:'files-storage',label:'مقصدهای ذخیره'},{id:'files-destinations',label:'مقصدهای ارسال'}]:[{id:'files-root',label:'نمایش فایل‌ها'},{id:'files-incoming',label:'فایل‌های تازه'},{id:'files-bot-drawer',label:'محل ذخیرهٔ ربات'},{id:'files-links',label:'مقصد لینک‌ها'},{id:'files-destinations',label:'مقصدهای ارسال'}],
         links:[{id:'links-caption',label:'توضیحات لینک'},{id:'links-history',label:'گزارش افزودن'},...(admin?[{id:'links-automation',label:'دریافت و خودکارسازی'}]:[]),...(canUseMonitors?[{id:'links-monitors',label:'پایش منابع'}]:[])],
         storage:[{id:'storage-overview',label:'نمای کلی'},{id:'storage-channel',label:'فضای شخصی'},...(!desktop?[{id:'storage-delete',label:'حذف فایل'}]:[]) ],
-        appearance:[{id:'appearance-surface',label:'پوسته برنامه'},{id:'appearance-color',label:'رنگ کمد'},{id:'appearance-quick',label:'دسترسی سریع'},{id:'appearance-display',label:'نمایش و چیدمان'}],
+        appearance:[{id:'appearance-surface',label:'پوسته برنامه'},{id:'appearance-color',label:'رنگ کمد'},{id:'appearance-quick',label:'دسترسی سریع'},{id:'appearance-display',label:'نمایش و چیدمان'},{id:'appearance-video-actions',label:'رنگ دکمه‌های ویدیو'}],
         tags:[{id:'tags-library',label:'تگ‌های من'},{id:'tags-discovered',label:'شناسایی‌شده'},{id:'tags-captions',label:'تگ‌های توضیحات'},{id:'tags-exclusions',label:'استثناهای خودکار'}],
         admin:[{id:'admin-summary',label:'گزارش کلی'},{id:'admin-health',label:'سلامت سرویس‌ها'}],
         'admin-users':[{id:'admin-users-pending',label:'درخواست‌ها'},{id:'admin-users-active',label:'فعال‌ها'},{id:'admin-users-disabled',label:'غیرفعال‌ها'},{id:'admin-activity',label:'مصرف و دانلودها'},{id:'admin-add',label:'افزودن کاربر'}],
@@ -903,9 +902,16 @@ function revealSettingsTab(tab:HTMLElement|null) {
 }
 function SectionJumpNav({items,active,onChange,neutral=false}:{items:Array<{id:string;label:string}>;active:string|null;onChange:(id:string)=>void;neutral?:boolean}){
     const nav = useRef<HTMLElement>(null);
-    useEffect(()=>{
-        const tab=nav.current?.querySelector<HTMLElement>('[aria-current]');
-        if(tab) revealSettingsTab(tab);
+    useLayoutEffect(()=>{
+        const row = nav.current;
+        const tab = row?.querySelector<HTMLElement>('[aria-current]');
+        if (!row || !tab) return;
+        revealSettingsTab(tab);
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(() => revealSettingsTab(tab));
+        observer.observe(row);
+        observer.observe(tab);
+        return () => observer.disconnect();
     },[active]);
     return <nav ref={nav} className="settings-tabs sticky top-0 z-10 mb-5 flex gap-1 overflow-x-auto border-b border-white/10 bg-dark-950" aria-label="بخش‌های همین صفحه">
         {items.map(item=><button key={item.id} type="button" aria-current={active===item.id?'page':undefined}

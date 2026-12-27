@@ -5,7 +5,6 @@ import re
 import asyncio
 import logging
 import mimetypes
-from io import BytesIO
 import shutil
 import tempfile
 from weakref import WeakValueDictionary
@@ -32,7 +31,7 @@ from ..telegram import get_message_from_channel
 from ..streaming import playable_message_media, stream_file as stream_file_generator
 from ..services import select_best_thumbnail, telegram_text_with_links
 from ..storage_sync import purge_deleted_storage_messages
-from ..media_metadata import extract_embedded_cover
+from ..media_metadata import read_stream_cover
 from ..config import get_settings
 
 # Logger for internal debugging (not exposed to users)
@@ -548,6 +547,7 @@ async def stream_file(
 _PLAYLIST_COVER_TTL = 24 * 60 * 60
 _PLAYLIST_COVER_MAX_ENTRIES = 128
 _PLAYLIST_COVER_MAX_BYTES = 256 * 1024
+_artwork_slots = asyncio.Semaphore(2)
 _playlist_cover_cache: OrderedDict[tuple, tuple[float, bytes, str, str]] = OrderedDict()
 
 
@@ -590,7 +590,11 @@ async def get_thumbnail(
             })
         return cover_response(content, etag, media_type)
 
-    def thumbnail_response(content: bytes, media_type: str = "image/jpeg") -> Response:
+    def thumbnail_response(content: bytes, media_type: str = "image/jpeg", *, embedded=False) -> Response:
+        # A temporary Telegram read failure must not pin a thumbnail as full
+        # artwork in either the server cache or the client's HTTP cache.
+        if artwork and (not embedded or file.is_hidden):
+            return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, no-store"})
         etag = f'"{sha256(content).hexdigest()}"'
         if not file.is_hidden and content and len(content) <= _PLAYLIST_COVER_MAX_BYTES:
             _playlist_cover_cache[cache_key] = (monotonic() + _PLAYLIST_COVER_TTL, content, etag, media_type)
@@ -610,25 +614,28 @@ async def get_thumbnail(
 
         try:
             # Get the message and download thumbnail
-            message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
+            message = await storage_message(file)
             if not message:
                 raise HTTPException(status_code=404, detail="Message not found")
 
             # Extract thumbnail object
             thumbnail = None
             if artwork or (message.audio and not getattr(message.audio, "thumbs", None)):
-                # ID3 and FLAC pictures usually precede the audio. Bound reads
-                # even for multi-hour recordings and let Telegram supply a fallback.
+                async def read_range(start, end):
+                    return b"".join([chunk async for chunk in stream_file_generator(
+                        telegram.tg_client, message, start, end
+                    )])
+
                 try:
-                    size = min(file.file_size or 0, 3 * 1024 * 1024)
+                    size = file.file_size or getattr(playable_message_media(message), "file_size", 0)
                     if size:
-                        head = BytesIO()
-                        async for chunk in stream_file_generator(telegram.tg_client, message, 0, size - 1):
-                            head.write(chunk)
-                        head.seek(0)
-                        cover = await asyncio.to_thread(extract_embedded_cover, head)
+                        async with _artwork_slots:
+                            cover = await read_stream_cover(size, read_range)
                         if cover:
-                            return thumbnail_response(cover, "image/png" if cover.startswith(b"\x89PNG") else "image/jpeg")
+                            mime = "image/png" if cover.startswith(b"\x89PNG") else (
+                                "image/webp" if cover.startswith(b"RIFF") else "image/jpeg"
+                            )
+                            return thumbnail_response(cover, mime, embedded=True)
                 except Exception:
                     logger.debug("Could not read embedded cover for %s", file.id, exc_info=True)
             if message.video and message.video.thumbs:

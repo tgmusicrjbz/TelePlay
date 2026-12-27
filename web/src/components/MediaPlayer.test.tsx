@@ -12,26 +12,75 @@ vi.mock('../lib/api', async importOriginal => ({
 const save = vi.fn();
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     localStorage.clear();
     useAppStore.getState().clearQueue();
 });
 
-function renderPortraitPlayer(description: string | null = null, type='video') {
+function renderPortraitPlayer(description: string | null = null, type='video', firstTrack: Partial<TelegramFile> = {}) {
     vi.stubGlobal('innerWidth', 390);
     vi.stubGlobal('innerHeight', 844);
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    let resizePlayer!: (width: number, height: number) => void;
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(private callback: (entries: Pick<ResizeObserverEntry, 'contentRect'>[]) => void) {}
+        observe(target: Element) {
+            if (target.matches('.komod-player')) {
+                resizePlayer = (width, height) => this.callback([{ contentRect: new DOMRect(0, 0, width, height) }]);
+            }
+        }
+        disconnect() {}
+    });
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(()=>{});
     const queue = [1,2].map(id=>({
         id, stream_url:'blob:test-'+id, file_type:type, file_name:'test-'+id+(type==='video'?'.mp4':'.mp3'),
         width:1280, height:720, duration:60, description: id === 1 ? description : null,
+        ...(id === 1 ? firstTrack : {}),
     } as TelegramFile));
     const store=useAppStore.getState();
     store.startQueue(queue,0);
-    return render(<QueryClientProvider client={new QueryClient()}><MediaPlayer/></QueryClientProvider>);
+    const view = render(<QueryClientProvider client={new QueryClient()}><MediaPlayer/></QueryClientProvider>);
+    return { ...view, resizePlayer };
 }
+
+it('loads full artwork from the configured server for downloaded audio and keeps the sharper cover', () => {
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true });
+    localStorage.setItem('komod-server-origin', 'https://media.example.test');
+    localStorage.setItem('access_token', 'access+token');
+    sessionStorage.setItem('komod-vault-token', 'vault+token');
+    const view = renderPortraitPlayer(null, 'audio', {
+        user_id: 42, is_hidden: true, thumbnail_url: 'https://media.example.test/api/stream/1/thumbnail?quality=best',
+    });
+    sessionStorage.removeItem('komod-vault-token');
+    const [thumb, art] = view.container.querySelectorAll<HTMLImageElement>('[data-player-cover-art] img');
+    const url = new URL(art.src);
+    expect(url.origin).toBe('https://media.example.test');
+    expect(url.pathname).toBe('/api/stream/1/thumbnail');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        artwork:'1', workspace:'42', token:'access+token', vault_token:'vault+token',
+    });
+    function load(img: HTMLImageElement, size: number) {
+        Object.defineProperties(img, {
+            naturalWidth:{value:size, configurable:true}, naturalHeight:{value:size, configurable:true},
+        });
+        fireEvent.load(img);
+    }
+    load(thumb, 320);
+    load(art, 96);
+    expect(art.style.opacity).toBe('0');
+    load(art, 1400);
+    expect(art.style.opacity).toBe('1');
+    fireEvent.error(art);
+    expect(art.style.opacity).toBe('0');
+    expect(thumb.style.opacity).toBe('1');
+    act(() => useAppStore.getState().playNext());
+    const next = view.container.querySelector<HTMLImageElement>('[data-player-cover-art] img')!;
+    expect(next.src).toContain('/api/stream/2/thumbnail?artwork=1');
+    expect(next.style.opacity).toBe('0');
+    view.unmount();
+});
 
 it('replays a finished landscape video from zero when returning in portrait', () => {
     const { container, unmount } = renderPortraitPlayer();
@@ -99,7 +148,10 @@ it('waits for native rotation before using the landscape fallback, then restores
     vi.stubGlobal('Capacitor', { getPlatform: () => 'android', nativePromise });
     const player = renderPortraitPlayer('توضیح کوتاه');
     const video = player.container.querySelector('video');
+    const fullscreen = vi.fn().mockResolvedValue(undefined);
+    player.container.querySelector<HTMLElement>('.komod-player')!.requestFullscreen = fullscreen;
     fireEvent.click(player.getByRole('button', { name: 'چرخش صفحه' }));
+    expect(fullscreen).not.toHaveBeenCalled();
     expect(nativePromise).toHaveBeenCalledWith('PlayerOrientation', 'setLandscape', { enabled: true });
     expect(player.container.querySelector('[data-rotated]')).toBeNull();
     act(() => vi.advanceTimersByTime(1100));
@@ -113,6 +165,27 @@ it('waits for native rotation before using the landscape fallback, then restores
     expect(nativePromise).toHaveBeenLastCalledWith('PlayerOrientation', 'setLandscape', { enabled: false });
     expect(player.container.querySelector('.portrait-touch')).toBeTruthy();
     player.unmount();
+});
+
+it('keeps the same video and skips CSS rotation when Android resizes the player', () => {
+    vi.useFakeTimers();
+    const nativePromise = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('Capacitor', { getPlatform: () => 'android', nativePromise });
+    const view = renderPortraitPlayer();
+    const media = view.container.querySelector('video')!;
+    const play = vi.mocked(media.play).mockClear();
+    fireEvent.click(view.getByLabelText('چرخش صفحه'));
+    act(() => view.resizePlayer(844, 390));
+    act(() => vi.advanceTimersByTime(1200));
+    expect(view.container.querySelector('.video-layout')).toBeTruthy();
+    expect(view.container.querySelector('[data-rotated]')).toBeNull();
+    fireEvent.click(view.getByLabelText('بازگشت به نمای عمودی'));
+    act(() => view.resizePlayer(390, 844));
+    expect(view.container.querySelector('.portrait-touch')).toBeTruthy();
+    expect(view.container.querySelector('video')).toBe(media);
+    expect(play).not.toHaveBeenCalled();
+    expect(nativePromise.mock.calls.map(([, , args]) => args.enabled)).toEqual([true, false]);
+    view.unmount();
 });
 
 it('shows the audio caption and only changes tracks on horizontal cover swipes',()=>{
@@ -179,11 +252,75 @@ it('does not reapply the saved checkpoint after returning to zero', () => {
 it('shows only relevant queue controls, and never labels the off repeat icon', () => {
     const player = renderPortraitPlayer(null, 'audio');
     expect(player.container.querySelector('.repeat-label')).toBeNull();
+    expect(player.getByLabelText('تکرار')).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(player.getAllByLabelText('صف پخش')[0]);
+    fireEvent.click(player.getByLabelText('مکث test-1'));
+    expect(player.getByLabelText('پخش test-1')).toBeInTheDocument();
+    expect(player.getByRole('dialog')).toBeInTheDocument();
     expect(player.getByLabelText('معکوس کردن ترتیب صف')).toBeTruthy();
     fireEvent.click(player.getByTitle('برداشتن از صف'));
     expect(player.queryByLabelText('معکوس کردن ترتیب صف')).toBeNull();
     expect(player.queryByLabelText('جابه‌جایی در صف')).toBeNull();
+    expect(player.queryByLabelText('ذخیره صف به‌عنوان پلی‌لیست')).toBeNull();
     expect(player.queryByTitle('برداشتن از صف')).toBeNull();
+    player.unmount();
+});
+
+it('commits a portrait scrub once, ignores stale playback ticks and cancels interrupted drags', () => {
+    const player = renderPortraitPlayer();
+    const media = player.container.querySelector('video')!;
+    Object.defineProperty(media, 'duration', {value:60});
+    fireEvent.loadedMetadata(media);
+    const input = player.getByLabelText('موقعیت پخش') as HTMLInputElement;
+    const rail = input.parentElement!;
+    rail.setPointerCapture = vi.fn();
+    rail.getBoundingClientRect = () => new DOMRect(40, 700, 300, 44);
+    const pointer = (type:string, x:number, pointerId=1) => {
+        const event = new MouseEvent(type,{bubbles:true,clientX:x,cancelable:true});
+        Object.assign(event,{pointerId,isPrimary:true,pointerType:'touch'});
+        fireEvent(rail,event);
+    };
+    media.currentTime = 12;
+    fireEvent.timeUpdate(media);
+    pointer('pointerdown',100);
+    pointer('pointermove',265);
+    fireEvent.timeUpdate(media);
+    pointer('pointerup',110,2);
+    expect(input.valueAsNumber).toBe(45);
+    expect(media.currentTime).toBe(12);
+    pointer('pointerup',265);
+    pointer('lostpointercapture',0);
+    expect(media.currentTime).toBe(45);
+    pointer('pointerdown',190);
+    pointer('pointercancel',0);
+    expect(input.valueAsNumber).toBe(45);
+    pointer('pointerdown',50);
+    pointer('pointerup',10);
+    sessionStorage.setItem('komod-player-resume-1','45');
+    fireEvent.loadedMetadata(media);
+    expect(media.currentTime).toBe(0);
+    player.unmount();
+});
+
+it('keeps the quick sheet open on release, changes speed and opens the queue', () => {
+    vi.useFakeTimers();
+    const player = renderPortraitPlayer('سفر');
+    const touch = player.container.querySelector<HTMLElement>('.portrait-touch')!;
+    touch.getBoundingClientRect = () => new DOMRect(0,0,390,844);
+    touch.setPointerCapture = vi.fn();
+    for (const type of ['pointerdown','pointerup']) {
+        const event = new MouseEvent(type,{bubbles:true,clientX:195,clientY:400});
+        Object.assign(event,{pointerId:1,pointerType:'touch'});
+        fireEvent(touch,event);
+        if (type === 'pointerdown') act(() => vi.advanceTimersByTime(480));
+    }
+    fireEvent.click(touch,{detail:1});
+    const menu = player.getByRole('dialog',{name:'کنترل‌های سریع ویدیو'});
+    fireEvent.click(menu.querySelectorAll('.quick-speed [aria-pressed]')[3]);
+    expect(player.container.querySelector('video')!.playbackRate).toBe(2);
+    fireEvent.click(player.getByRole('switch'));
+    expect(useAppStore.getState().autoAdvance).toBe(false);
+    fireEvent.click(player.getByText('صف پخش'));
+    expect(player.getByRole('dialog',{name:'صف پخش'})).toBeInTheDocument();
     player.unmount();
 });
