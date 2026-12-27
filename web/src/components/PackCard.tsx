@@ -1,8 +1,9 @@
+import ActionTile from './ActionTile';
 import SheetPresence from './SheetPresence';
 import { Check } from './Checks';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, ChevronLeft, DownloadCloud, ExternalLink, Eye, EyeOff, Globe, Loader2, MoreVertical, Pencil, Send, Trash2, X } from 'lucide-react';
+import { Boxes, ChevronLeft, DownloadCloud, ExternalLink, Eye, EyeOff, Globe, MoreVertical, Pencil, Send, Trash2, X } from 'lucide-react';
 import { api, Pack, sendFilesToTelegram, type PackSummary, useDeletePack, useUpdatePack } from '../lib/api';
 import { savePackOffline } from '../lib/offline';
 import { useAppStore } from '../lib/store';
@@ -58,25 +59,27 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
     useEffect(()=>{if(!menuOpen&&!confirmDelete)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape'){setMenuOpen(false);setConfirmDelete(false)}};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close)},[confirmDelete,menuOpen]);
     const isMobile=window.innerWidth<640;
     const desktopMenuWidth=Math.min(448,window.innerWidth-20);
-    const desktopMenuHeight=286;
+    const desktopMenuHeight=324;
     const desktopMenuStyle=menuAnchor&&!isMobile?{
         width:desktopMenuWidth,
         left:Math.min(Math.max(10,menuAnchor.left-desktopMenuWidth/2),Math.max(10,window.innerWidth-desktopMenuWidth-10)),
         top:Math.min(Math.max(10,menuAnchor.bottom+8),Math.max(10,window.innerHeight-desktopMenuHeight-10)),
     }:undefined;
     const menuActions=<div data-pack-menu-actions className="grid grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain">
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" onClick={()=>{setMenuOpen(false);onOpen()}}><ExternalLink className="h-5 w-5"/> بازکردن</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" onClick={openEdit}><Pencil className="h-5 w-5"/> ویرایش جعبه</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" disabled={sending} onClick={()=>void sendToTelegram()}>{sending?<Loader2 className="h-5 w-5 animate-spin"/>:<Send className="h-5 w-5"/>} ارسال به تلگرام</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" onClick={()=>void sharePublic()}><Globe className="h-5 w-5"/> پیوند عمومی</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" onClick={()=>void revokePublic()}><X className="h-5 w-5"/> لغو پیوند عمومی</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" disabled={saving} onClick={()=>void saveOffline()}>{saving?<Loader2 className="h-5 w-5 animate-spin"/>:<DownloadCloud className="h-5 w-5"/>} ذخیره آفلاین</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-white/[.025]" disabled={update.isPending} onClick={()=>void toggleBlur()}>{pack.is_blurred?<Eye className="h-5 w-5"/>:<EyeOff className="h-5 w-5"/>} {pack.is_blurred?'واضح کردن':'محو کردن'}</button>
-        <button className="context-menu-item min-h-12 w-full rounded-xl bg-red-500/[.06] text-red-300" onClick={()=>{setMenuOpen(false);setConfirmDelete(true)}}><Trash2 className="h-5 w-5"/> حذف جعبه</button>
+        <ActionTile icon={<ExternalLink/>} label="باز کردن" onClick={()=>{setMenuOpen(false);onOpen()}}/>
+        <ActionTile icon={<Pencil/>} label="ویرایش جعبه" onClick={openEdit}/>
+        <ActionTile icon={<Send/>} label="ارسال به تلگرام" disabled={sending} onClick={sendToTelegram}/>
+        <ActionTile icon={<DownloadCloud/>} label="ذخیره آفلاین" disabled={saving} onClick={saveOffline}/>
+        <ActionTile icon={<Globe/>} label="پیوند عمومی" onClick={sharePublic}/>
+        <ActionTile icon={pack.is_blurred?<Eye/>:<EyeOff/>} label={pack.is_blurred?'واضح کردن':'محو کردن'} disabled={update.isPending} onClick={toggleBlur}/>
+        <div className="col-span-2 mt-1 grid grid-cols-2 gap-1 border-t border-white/10 pt-2">
+            <ActionTile icon={<X/>} label="لغو پیوند عمومی" danger onClick={revokePublic}/>
+            <ActionTile icon={<Trash2/>} label="حذف جعبه" danger onClick={()=>{setMenuOpen(false);setConfirmDelete(true)}}/>
+        </div>
     </div>;
     const menu=createPortal(<SheetPresence>{menuOpen && <>
         <button type="button" aria-label="بستن منوی جعبه" className="fixed inset-0 z-[279] bg-black/65 backdrop-blur-sm sm:bg-black/25" onClick={()=>setMenuOpen(false)}/>
-        <section dir="rtl" data-pack-context-menu className={`black-glass-menu fixed z-[280] max-h-[calc(100dvh-1.25rem)] overflow-hidden text-right ${isMobile?'action-sheet inset-x-0 bottom-0 rounded-t-[2rem] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]':'rounded-2xl p-2 animate-scale-in'}`} style={desktopMenuStyle} onClick={event=>event.stopPropagation()}>
+        <section dir="rtl" data-pack-context-menu role="dialog" aria-label="گزینه‌های جعبه" className={`cabinet-context-menu fixed z-[280] flex flex-col max-h-[calc(100dvh-1.25rem)] overflow-hidden text-right ${isMobile?'action-sheet inset-x-0 bottom-0 rounded-t-[2rem] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]':'rounded-2xl p-2 animate-scale-in'}`} style={desktopMenuStyle} onClick={event=>event.stopPropagation()}>
             <header className={`flex items-center gap-3 ${isMobile?'mb-4 px-1':'border-b border-white/[.07] px-2 pb-2 pt-1'}`}>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-500/12 text-primary-200"><Boxes className="h-5 w-5"/></span>
                 <span className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm">{pack.name}</strong><small className="mt-0.5 block text-[10px] text-dark-500">{meta}</small></span>

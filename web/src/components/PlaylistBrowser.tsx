@@ -1,3 +1,4 @@
+import {chatUrl} from './ChatThumbnail';
 import SheetPresence from './SheetPresence';
 import { Check } from './Checks';
 import CoverImage from './CoverImage';
@@ -9,8 +10,8 @@ import { createPortal } from 'react-dom';
 import { DndContext, DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, rectSortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDownUp, ChevronDown, ChevronRight, DownloadCloud, Film, GripVertical, Grid3X3, AudioLines, Loader2, LayoutGrid, List, ListMusic, MoreVertical, Music, Pencil, Play, Plus, Save, Search, Share2, Shuffle, Trash2, Upload, X } from 'lucide-react';
-import { api, playlistQuery, formatDuration, formatFileSize, Playlist, PlaylistItem, PlaylistSummary, useAddPlaylistItems, useCreatePlaylist, useDeleteFiles, useDeletePlaylist, useFiles, useFolders, usePlaylist, usePlaylists, useRemovePlaylistItem, useReorderPlaylist, useReorderPlaylistCatalog, useUpdatePlaylist, useUploadFile } from '../lib/api';
+import { ArrowDown, ArrowUp, Settings2, ArrowDownUp, ChevronDown, ChevronRight, DownloadCloud, Film, GripVertical, Grid3X3, AudioLines, Loader2, LayoutGrid, List, ListMusic, MoreVertical, Music, Pencil, Play, Plus, Save, Search, Share2, Shuffle, Trash2, Upload, X } from 'lucide-react';
+import { api, playlistQuery, formatDuration, formatFileSize, Playlist, PlaylistItem, PlaylistSummary, useAddPlaylistItems, useCreatePlaylist, useDeleteFiles, useDeletePlaylist, useFiles, useFolderTree, Folder, usePlaylist, usePlaylists, useRemovePlaylistItem, useReorderPlaylist, useReorderPlaylistCatalog, useUpdatePlaylist, useUploadFile } from '../lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../lib/store';
 import { shuffleItems } from '../lib/playerQueue';
@@ -117,8 +118,17 @@ function PlaylistIndex() {
             if (request === playRequest.current) setPending(null);
         }
     };
-    const recent = useMemo(() => playlists.filter(p => p.item_count > 0)
-        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3), [playlists]);
+    const featuredKey=['komod-playlist-covers',localStorage.getItem('komod-current-account'),localStorage.getItem('komod-active-workspace')].join(':');
+    const [featured,setFeatured]=useState<number[]|null>(()=>{
+        try{
+            const ids=JSON.parse(localStorage.getItem(featuredKey)||'null');
+            return Array.isArray(ids)?ids.filter(Number.isSafeInteger).slice(0,3):null;
+        }catch{return null}
+    });
+    const [picking,setPicking]=useState(false);
+    const automatic=useMemo(()=>playlists.filter(p=>p.item_count>0)
+        .sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).slice(0,3),[playlists]);
+    const recent=featured?featured.flatMap(id=>playlists.filter(p=>p.id===id&&p.item_count>0)):automatic;
     const showRecent = !reorderMode && kind === 'all' && !query.trim() && recent.length > 0;
     const visible = useMemo(() => playlists.filter(p => {
         if (kind !== 'all' && (kind === 'audio' ? p.audio_count <= 0 : p.video_count <= 0)) return false;
@@ -166,11 +176,16 @@ function PlaylistIndex() {
     const revokeShareFromMenu=async(playlist:PlaylistSummary)=>{setMenuPlaylist(null);try{const {data}=await api.delete<{revoked:boolean}>(`/shares/playlist/${playlist.id}`);addToast(data.revoked?'پیوند عمومی پلی‌لیست لغو شد.':'پیوند فعالی برای این پلی‌لیست نبود.','info')}catch(error:any){addToast(error?.response?.data?.detail||'لغو پیوند انجام نشد.','error')}};
     return <div className="app-section playlist-redesigned playlist-typography mx-auto w-full max-w-7xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8">
         <header className="mb-3 flex min-h-11 items-center justify-between gap-2">
-            <h1 className="text-xl font-black sm:text-2xl">{showRecent ? 'تازه‌ها' : 'پلی‌لیست‌ها'}</h1>
+            <h1 className="text-xl font-black sm:text-2xl">{showRecent ? featured?'منتخب‌ها':'تازه‌ها' : 'پلی‌لیست‌ها'}</h1>
+            {playlists.length>0&&<button className="btn-icon ml-auto" aria-label="انتخاب و ترتیب کاورها" title="انتخاب و ترتیب کاورها" onClick={()=>setPicking(true)}><Settings2 size={19}/></button>}
             {!readOnlyWorkspace && <button type="button" onClick={() => setCreating(true)} className="flex min-h-11 items-center gap-1.5 rounded-full bg-primary-500/15 px-4 text-sm font-bold text-primary-200 hover:bg-primary-500/25">
                 <Plus aria-hidden="true" className="h-4 w-4"/>ساخت پلی‌لیست
             </button>}
         </header>
+        {picking&&<FeaturedPicker playlists={playlists} initial={recent.map(item=>item.id)} close={()=>setPicking(false)} save={ids=>{
+            if(ids)localStorage.setItem(featuredKey,JSON.stringify(ids));else localStorage.removeItem(featuredKey);
+            setFeatured(ids);setPicking(false);
+        }}/>}
         {showRecent && <RecentPlaylists playlists={recent} play={quickPlay} pending={pending}/>}
         <section>
             <div className="playlist-filter-pills mb-4 flex flex-wrap gap-2" role="group" aria-label="نوع پلی‌لیست">{([['all','همه'],['audio','آهنگ'],['video','ویدیو']] as [Kind,string][]).map(([id,label]) => <button key={id} onClick={() => setKind(id)} aria-pressed={kind === id} className={`flex min-h-9 items-center justify-center gap-2 rounded-full border border-white/[.08] px-4 text-sm font-semibold transition ${kind === id ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>{id==='all'?<ListMusic className="h-4 w-4"/>:id==='audio'?<Music className="h-4 w-4"/>:<Film className="h-4 w-4"/>}{label}</button>)}</div>
@@ -370,16 +385,99 @@ function TrackRow({ item, index, current, manage, selected, reorderDisabled, onT
     </div>;
 }
 
-function BulkAdd({ playlist, onClose }: { playlist: Playlist; onClose: () => void }) {
-    const [query,setQuery] = useState(''); const [folder,setFolder] = useState<number|null>(null); const [kind,setKind] = useState<Kind>('all'); const [selected,setSelected] = useState<Set<number>>(new Set());
-    const { data } = useFiles(folder, kind === 'all' ? 'audio,video' : kind, query || undefined, 1, 'name:asc'); const { data: folders=[] } = useFolders(null); const add = useAddPlaylistItems(); const {addToast}=useAppStore();
-    const existing = useMemo(() => new Set(playlist.items.map(x => x.file.id)), [playlist]);
-    const submit = () => { const ids=[...selected]; const duplicates=ids.filter(fileId => existing.has(fileId)); const run=(allowDuplicates:boolean)=>{onClose();addToast('افزودن فایل‌ها در پس‌زمینه شروع شد.','info');void add.mutateAsync({id:playlist.id,fileIds:ids,allowDuplicates}).then(()=>addToast('فایل‌ها به پلی‌لیست اضافه شدند.')).catch((error:any)=>addToast(error?.response?.data?.detail||'افزودن فایل‌ها انجام نشد.','error'))}; if (!duplicates.length) return run(false); const message='بعضی فایل‌ها قبلاً اضافه شده‌اند؛ دوباره هم اضافه شوند؟'; if(telegram()?.showConfirm) telegram().showConfirm(message,(yes:boolean)=>{if(yes)run(true)}); else if(confirm(message))run(true); };
-    const visibleFiles = data?.files || [];
-    const selectableFiles = visibleFiles.filter(file => !existing.has(file.id));
-    const allVisibleSelected = selectableFiles.length > 0 && selectableFiles.every(file => selected.has(file.id));
-    const toggleAll = () => setSelected(previous => { const next = new Set(previous); visibleFiles.filter(file => !existing.has(file.id)).forEach(file => allVisibleSelected ? next.delete(file.id) : next.add(file.id)); return next; });
-    return <div className="fixed inset-0 z-[150] flex items-end bg-black/70 backdrop-blur-sm" onClick={onClose}><div data-mobile-sheet="always" className="mx-auto flex max-h-[88vh] w-full max-w-2xl flex-col rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={e=>e.stopPropagation()}><div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20"/><div className="flex items-center justify-between"><div><h2 className="text-lg font-bold">افزودن فایل‌ها</h2><p className="mt-1 text-xs text-dark-500">فایل‌های صدا و ویدیو را انتخاب کن.</p></div><button className="btn-icon" onClick={onClose}><X className="h-5 w-5"/></button></div><div className="relative mt-4"><Search className="absolute right-3 top-3 h-4 w-4 text-dark-500"/><input className="input w-full pr-9" placeholder="جست‌وجوی آهنگ یا ویدیو…" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="mt-3 grid grid-cols-3 rounded-xl border border-white/[.07] bg-dark-800/70 p-1">{([['all','همه',ListMusic],['audio','آهنگ',Music],['video','ویدیو',Film]] as const).map(([value,label,Icon]) => <button key={value} onClick={() => setKind(value)} className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs ${kind === value ? 'app-control-selected' : 'text-dark-400'}`}><Icon aria-hidden="true" className="h-4 w-4"/>{label}</button>)}</div><CustomSelect className="mt-3" label="کشوی فایل‌ها" value={folder ?? 0} onChange={value => setFolder(value === 0 ? null : Number(value))} options={[{ value: 0, label: 'فایل‌های بیرون از کشو' }, ...folders.map(item => ({ value: item.id, label: item.name }))]}/><div className="mt-3 flex items-center justify-between border-b border-white/[.06] pb-2"><span className="text-xs text-dark-400">{selected.size.toLocaleString('fa-IR')} مورد انتخاب شده</span><button className="rounded-lg px-2 py-1 text-xs text-primary-300 hover:bg-primary-500/10" onClick={toggleAll}>{allVisibleSelected ? 'لغو انتخاب همه' : 'انتخاب همه'}</button></div><div className="min-h-0 flex-1 space-y-1 overflow-y-auto">{visibleFiles.map(file=><button key={file.id} disabled={existing.has(file.id)} onClick={()=>setSelected(prev=>{if(existing.has(file.id)) return prev; const n=new Set(prev);n.has(file.id)?n.delete(file.id):n.add(file.id);return n})} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-right disabled:cursor-not-allowed disabled:opacity-55 ${selected.has(file.id)?'border-primary-500/40 bg-primary-500/10':'border-transparent hover:bg-white/[.04]'}`}><span className={`h-5 w-5 rounded border ${selected.has(file.id)?'border-primary-400 bg-primary-500':'border-white/20'}`}/><span>{file.file_type==='video'?<Film className="h-4 w-4"/>:<Music className="h-4 w-4"/>}</span><span className="min-w-0 flex-1 truncate text-sm">{file.file_name}</span>{existing.has(file.id)&&<span className="text-[10px] text-amber-300">قبلاً افزوده شده</span>}</button>)}</div><button disabled={!selected.size||add.isPending} className="btn-primary mt-4" onClick={submit}>افزودن ({selected.size.toLocaleString('fa-IR')})</button></div></div>;
+function FeaturedPicker({playlists,initial,close,save}:{playlists:PlaylistSummary[];initial:number[];close:()=>void;save:(ids:number[]|null)=>void}){
+    const [ids,setIds]=useState(initial);
+    const ordered=[...ids.map(id=>playlists.find(item=>item.id===id)!),...playlists.filter(item=>!ids.includes(item.id)&&item.item_count)];
+    return <ModalShell title="کاورهای بالای پلی‌لیست‌ها" subtitle="تا سه مورد برای این دستگاه انتخاب کن. با برداشتن همه، این بخش پنهان می‌شود." onClose={close} zIndex={320}
+        footer={<><button className="btn-primary" onClick={()=>save(ids)}>ذخیره</button><button className="btn-secondary" onClick={()=>save(null)}>تازه‌ترین‌ها</button></>}>
+        {ordered.map((item,index)=>{
+            const selected=ids.includes(item.id);
+            return <div key={item.id} className="flex items-center gap-2 border-b border-white/[.06] py-2">
+                <label className="flex min-w-0 flex-1 items-center gap-3">
+                    <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary-500" checked={selected} disabled={!selected&&ids.length===3}
+                        onChange={()=>setIds(selected?ids.filter(id=>id!==item.id):[...ids,item.id])}/>
+                    <span className="h-11 w-11 shrink-0 overflow-hidden rounded-lg"><PlaylistCollage square urls={item.cover_urls} customUrl={item.cover_file_id?item.cover_url:null}/></span>
+                    <bdi className="truncate text-sm">{item.name}</bdi>
+                </label>
+                {selected&&<>
+                    <button className="btn-icon disabled:opacity-25" aria-label={'بالا بردن '+item.name} disabled={!index} onClick={()=>setIds(arrayMove(ids,index,index-1))}><ArrowUp size={17}/></button>
+                    <button className="btn-icon disabled:opacity-25" aria-label={'پایین بردن '+item.name} disabled={index===ids.length-1} onClick={()=>setIds(arrayMove(ids,index,index+1))}><ArrowDown size={17}/></button>
+                </>}
+            </div>;
+        })}
+    </ModalShell>;
+}
+
+function BulkAdd({playlist,onClose}:{playlist:Playlist;onClose:()=>void}){
+    const [query,setQuery]=useState('');
+    const [folder,setFolder]=useState<number|null>(null);
+    const [kind,setKind]=useState<Kind>('all');
+    const [page,setPage]=useState(1);
+    const [selected,setSelected]=useState<Set<number>>(new Set());
+    const {data,isLoading,isError,refetch}=useFiles(folder??undefined,kind==='all'?'audio,video':kind,query.trim()||undefined,page,'name:asc',false,false,false,false,folder===null);
+    const {data:folders=[]}=useFolderTree();
+    const options=useMemo(()=>{
+        const result:Array<{value:number|null;label:string}>=[{value:null,label:'همهٔ کشوها'}];
+        function visit(items:Folder[],prefix=''){
+            items.forEach(item=>{
+                result.push({value:item.id,label:prefix+item.name});
+                if(item.children)visit(item.children,prefix+item.name+' / ');
+            });
+        }
+        visit(folders);
+        return result;
+    },[folders]);
+    const add=useAddPlaylistItems();
+    const existing=new Set(playlist.items.map(item=>item.file.id));
+    const visible=data?.files||[];
+    const available=visible.filter(file=>!existing.has(file.id));
+    const all=available.length>0&&available.every(file=>selected.has(file.id));
+    const pages=data?Math.ceil(data.total/data.per_page):0;
+    const toggle=(ids:number[],remove:boolean)=>setSelected(previous=>{
+        const next=new Set(previous);
+        ids.forEach(id=>remove?next.delete(id):next.add(id));
+        return next;
+    });
+    return <ModalShell title="افزودن به پلی‌لیست" subtitle={playlist.name} zIndex={320} width="lg" fitVisualViewport onClose={onClose}
+        footer={<button className="btn-primary w-full" disabled={!selected.size||add.isPending} onClick={()=>{
+            add.mutate({id:playlist.id,fileIds:[...selected],allowDuplicates:false},{onSuccess:()=>{
+                useAppStore.getState().addToast('فایل‌ها به پلی‌لیست اضافه شدند.');onClose();
+            }});
+        }}>{add.isPending?'در حال افزودن…':'افزودن '+selected.size.toLocaleString('fa-IR')+' مورد'}</button>}>
+        <div className="flex flex-col gap-2 sm:flex-row">
+            <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-dark-800 px-3 focus-within:ring-1 focus-within:ring-primary-400">
+                <Search size={17} className="text-dark-300"/>
+                <input type="search" className="chat-input min-w-0 flex-1 text-sm" aria-label="جست‌وجوی فایل" placeholder="جست‌وجوی آهنگ یا ویدیو…" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/>
+            </label>
+            <CustomSelect searchable className="min-w-0 sm:w-52" ariaLabel="کشوی فایل‌ها" value={folder} options={options} onChange={id=>{setFolder(id);setPage(1)}}/>
+        </div>
+        <div className="mt-3 flex items-center gap-1 border-b border-white/10 pb-2 text-sm">
+            {([['all','همه'],['audio','صدا'],['video','ویدیو']] as const).map(([value,label])=>
+                <button key={value} aria-pressed={kind===value} className="min-h-10 rounded-xl px-3 aria-pressed:bg-primary-500/15 aria-pressed:text-primary-200" onClick={()=>{setKind(value);setPage(1)}}>{label}</button>)}
+            <button className="mr-auto text-xs text-primary-200 disabled:opacity-40" disabled={!available.length} onClick={()=>toggle(available.map(file=>file.id),all)}>{all?'لغو انتخاب صفحه':'انتخاب صفحه'}</button>
+        </div>
+        {add.isError&&<p role="alert" className="py-2 text-sm text-red-300">افزودن انجام نشد. دوباره تلاش کن.</p>}
+        {isLoading?<LoadingState/>:isError?<button className="btn-secondary mt-3" onClick={()=>void refetch()}>تلاش دوباره</button>:!visible.length?<p className="py-8 text-center text-sm text-dark-300">فایلی پیدا نشد.</p>:
+            visible.map(file=>{
+                const added=existing.has(file.id),checked=selected.has(file.id);
+                const Icon=file.file_type==='video'?Film:Music;
+                return <label key={file.id} className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl px-2 has-[:checked]:bg-primary-500/10 has-[:disabled]:opacity-60">
+                    <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary-500" disabled={added||add.isPending} checked={checked} onChange={()=>toggle([file.id],checked)}/>
+                    <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-dark-800 text-primary-200">
+                        {file.thumbnail_url?<PlaylistCoverTile className="h-full w-full" src={chatUrl(file.thumbnail_url)!}/>:<Icon size={20}/>}
+                    </span>
+                    <span className="min-w-0 flex-1"><bdi className="block truncate text-right text-sm">{file.file_name}</bdi>
+                        <small className="text-dark-300">{added?'قبلاً افزوده شده':file.artist||formatFileSize(file.file_size)}</small>
+                    </span>
+                    <bdi dir="ltr" className="text-xs text-dark-300">{formatDuration(file.duration)}</bdi>
+                </label>;
+            })}
+        {pages>1&&<div className="flex items-center justify-center gap-4 py-3 text-sm">
+            <button className="btn-secondary" disabled={page===1} onClick={()=>setPage(page-1)}>قبلی</button>
+            {page.toLocaleString('fa-IR')} از {pages.toLocaleString('fa-IR')}
+            <button className="btn-secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>بعدی</button>
+        </div>}
+    </ModalShell>;
 }
 
 function PlaylistCoverChoices({ selectedId, onChoose }: { selectedId: number | null; onChoose: (id: number, url: string) => void }) {
@@ -420,7 +518,13 @@ function PlaylistEditor({ title, initialName='', initialDescription='', playlist
         {playlist&&<section className="mt-5 rounded-2xl border border-white/[.07] bg-dark-950/40 p-3 sm:p-4">
             <div className="flex items-center gap-3"><span className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-dark-800">{coverId!==null&&coverPreview?<img src={coverPreview} className="h-full w-full object-cover" alt="کاور تکی"/>:<PlaylistCollage urls={collageUrls} square/>}</span><div className="min-w-0 flex-1"><strong className="block text-sm">کاور پلی‌لیست</strong><p className="mt-1 text-xs leading-5 text-dark-400">چهار کاور دلخواه از آهنگ‌ها و ویدیوهای این پلی‌لیست انتخاب کن. ترتیب پخش روی کاور اثر نمی‌گذارد.</p></div></div>
             <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={useAutomaticCovers} className={`min-h-10 rounded-xl border px-3 text-xs ${!manualCovers&&coverId===null?'border-primary-400/50 bg-primary-500/15 text-primary-200':'border-white/10 text-dark-300'}`}>انتخاب خودکار</button><button type="button" onClick={()=>{setManualCovers(true);setCoverSelectionTouched(true);setCoverId(null);if(!coverMediaIds.length)setCoverMediaIds(coverItems.slice(0,4).map(file=>file.id))}} className={`min-h-10 rounded-xl border px-3 text-xs ${manualCovers&&coverId===null?'border-primary-400/50 bg-primary-500/15 text-primary-200':'border-white/10 text-dark-300'}`}>انتخاب دستی کاورها</button></div>
-            {manualCovers&&<div className="mt-3"><p className="mb-2 text-xs text-dark-400">{coverMediaIds.length.toLocaleString('fa-IR')} از ۴ کاور انتخاب شده؛ برای تغییر ترتیب، کاورها را بردار و به ترتیب دلخواه انتخاب کن.</p><div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">{coverItems.map(file=>{const number=coverMediaIds.indexOf(file.id);return <button type="button" key={file.id} onClick={()=>toggleMediaCover(file.id)} disabled={number<0&&coverMediaIds.length>=4} className={`relative overflow-hidden rounded-xl border text-right disabled:opacity-40 ${number>=0?'border-primary-400 ring-2 ring-primary-500/25':'border-white/10'}`}><img src={auth(file.thumbnail_url!)} alt="" loading="lazy" className="aspect-square w-full object-cover"/><span dir="auto" className="block truncate px-1.5 py-1 text-[10px]">{file.file_name}</span>{number>=0&&<span className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">{(number+1).toLocaleString('fa-IR')}</span>}</button>})}</div>{!coverItems.length&&<p className="py-4 text-center text-xs text-dark-500">کاور فایل‌های پلی‌لیست در حال بارگذاری است یا هنوز فایلی با کاور ندارد.</p>}</div>}
+            {manualCovers&&<div className="mt-3"><p className="mb-2 text-xs text-dark-400">{coverMediaIds.length.toLocaleString('fa-IR')} از ۴ کاور انتخاب شده</p>
+                {coverMediaIds.map((id,index)=><div className="flex items-center gap-2 py-1" key={id}>
+                    <span className="text-sm text-primary-200">{(index+1).toLocaleString('fa-IR')}</span>
+                    <bdi className="min-w-0 flex-1 truncate text-sm">{coverItems.find(f=>f.id===id)?.file_name}</bdi>
+                    {([-1,1] as const).map(step=><button key={step} type="button" className="btn-icon disabled:opacity-25" disabled={index+step<0||index+step>=coverMediaIds.length} aria-label={step===1?'کاور بعدی':'کاور قبلی'} onClick={()=>{setCoverSelectionTouched(true);setCoverMediaIds(arrayMove(coverMediaIds,index,index+step))}}>{step===1?<ArrowDown size={16}/>:<ArrowUp size={16}/>}</button>)}
+                </div>)}
+                <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">{coverItems.map(file=>{const number=coverMediaIds.indexOf(file.id);return <button type="button" key={file.id} onClick={()=>toggleMediaCover(file.id)} disabled={number<0&&coverMediaIds.length>=4} className={`relative overflow-hidden rounded-xl border text-right disabled:opacity-40 ${number>=0?'border-primary-400 ring-2 ring-primary-500/25':'border-white/10'}`}><img src={auth(file.thumbnail_url!)} alt="" loading="lazy" className="aspect-square w-full object-cover"/><span dir="auto" className="block truncate px-1.5 py-1 text-[10px]">{file.file_name}</span>{number>=0&&<span className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">{(number+1).toLocaleString('fa-IR')}</span>}</button>})}</div>{!coverItems.length&&<p className="py-4 text-center text-xs text-dark-500">کاور فایل‌های پلی‌لیست در حال بارگذاری است یا هنوز فایلی با کاور ندارد.</p>}</div>}
             <div className="mt-4 border-t border-white/[.07] pt-3"><p className="text-xs font-semibold text-dark-300">یا یک عکس تکی بگذار</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={()=>setShowCovers(value=>!value)}>{showCovers?'بستن عکس‌ها':'انتخاب از کمد'}</button><label className="btn-secondary flex cursor-pointer items-center gap-1 px-3 py-2 text-xs"><Upload className="h-4 w-4"/>{upload.isPending?'در حال آپلود…':'آپلود عکس'}<input type="file" accept="image/*" className="hidden" disabled={upload.isPending} onChange={event=>void uploadCover(event)}/></label>{coverId!==null&&<button type="button" className="rounded-xl px-3 py-2 text-xs text-dark-400 hover:bg-white/[.05]" onClick={()=>{setCoverId(null);setCoverPreview('')}}>حذف عکس تکی</button>}</div>{showCovers&&<PlaylistCoverChoices selectedId={coverId} onChoose={(id,url)=>{setCoverId(id);setCoverPreview(url);setShowCovers(false)}}/>}</div>
         </section>}
         <label className="mt-5 block text-xs font-semibold text-dark-300">نام پلی‌لیست<input autoFocus maxLength={255} className="input mt-2 w-full" placeholder="نام پلی‌لیست" value={name} onChange={e=>setName(e.target.value)}/></label><label className="mt-4 block text-xs font-semibold text-dark-300">توضیحات<textarea maxLength={1024} className="input mt-2 min-h-24 w-full" placeholder="توضیحات (اختیاری)" value={description} onChange={e=>setDescription(e.target.value)}/></label><button disabled={saving||upload.isPending||!name.trim()||coverId===null&&manualCovers&&coverSelectionTouched&&!coverMediaIds.length} className="btn-primary mt-5 flex w-full items-center justify-center gap-2 disabled:opacity-50"><Save className="h-4 w-4"/>{saving?'در حال ذخیره…':'ذخیره تغییرات'}</button>

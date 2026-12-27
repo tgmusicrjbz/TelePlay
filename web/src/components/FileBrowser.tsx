@@ -6,7 +6,7 @@ import FileTypePill from './FileTypePill';
 import ModalShell from './ModalShell';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { switchWorkspace } from '../lib/workspaces';
-import { UsersRound } from 'lucide-react';
+import { MessageCircle as ChatIcon, UsersRound } from 'lucide-react';
 import PasswordInput from './PasswordInput';
 import CabinetPopover from './CabinetPopover';
 /**
@@ -56,6 +56,7 @@ const PlaylistBrowser = lazy(() => import('./PlaylistBrowser'));
 const DownloadsPage = lazy(() => import('./DownloadsPage'));
 const RoomsPage = lazy(() => import('./RoomsPage'));
 const CreatePackModal = lazy(() => import('./PackModal').then(module => ({ default: module.CreatePackModal })));
+const DrawerChat = lazy(()=>import('./DrawerChat'));
 const PackViewer = lazy(() => import('./PackModal').then(module => ({ default: module.PackViewer })));
 const DescriptionModal = lazy(() => import('./DescriptionModal'));
 
@@ -222,6 +223,7 @@ export default function FileBrowser() {
     const [combineSeparator,setCombineSeparator]=useState<'line'|'blank'|'none'>('line');
     const [combineIncludeNames,setCombineIncludeNames]=useState(true);
     const [packFileIds,setPackFileIds]=useState<number[]>([]);
+    const [drawerChat,setDrawerChat]=useState(false);
     const [openPackId, setOpenPackId] = useState<number|null>(null);
     const [restorePackFileId,setRestorePackFileId]=useState<number|null>(null);
     const [selectionMode, setSelectionMode] = useState(false);
@@ -513,6 +515,17 @@ export default function FileBrowser() {
         walk(folderTree);
         return result;
     },[folderTree]);
+    const currentDrawer=useMemo(()=>{
+        const find=(folders:Folder[]):Folder|undefined=>{
+            for(const folder of folders){
+                if(folder.id===currentFolderId)return folder;
+                const nested=find(folder.children||[]);
+                if(nested)return nested;
+            }
+        };
+        return currentFolderId?find(folderTree||[]):undefined;
+    },[currentFolderId,folderTree]);
+    useEffect(()=>setDrawerChat(false),[currentFolderId,activeSection]);
     const hiddenFolderRoots = useMemo(() => {
         const result:Folder[]=[];
         const walk=(items:Folder[]|undefined,parentHidden=false)=>items?.forEach(folder=>{
@@ -929,7 +942,7 @@ export default function FileBrowser() {
         const backButton = (window as Window & { Telegram?: { WebApp?: { BackButton?: { show: () => void; hide: () => void; onClick: (handler: () => void) => void; offClick: (handler: () => void) => void } } } }).Telegram?.WebApp?.BackButton;
         if (!backButton) return;
         const canGoBack = activeSection === 'files' && breadcrumbs.length > 1;
-        const goBack = navigateToParentFolder;
+        const goBack = drawerChat?()=>setDrawerChat(false):navigateToParentFolder;
         if (canGoBack) {
             backButton.show();
             backButton.onClick(goBack);
@@ -939,7 +952,7 @@ export default function FileBrowser() {
         return () => {
             if (canGoBack) backButton.offClick(goBack);
         };
-    }, [activeSection, breadcrumbs.length, navigateToParentFolder]);
+    }, [activeSection, breadcrumbs.length, navigateToParentFolder,drawerChat]);
 
     // Handle delete confirmation
     const handleDeleteConfirm = async (deleteContents: boolean) => {
@@ -1072,7 +1085,7 @@ export default function FileBrowser() {
         if (file.prefer_text_view && file.description?.trim()) {
             setContentPreviewFile(file);
         } else if (file.file_type === 'video' || file.file_type === 'audio') {
-            const queue = (displayFiles || []).filter(item => item.file_type === 'video' || item.file_type === 'audio');
+            const queue = (displayFiles || []).filter(item => item.file_type === file.file_type);
             const index = queue.findIndex(item => item.id === file.id);
             startQueue(index >= 0 ? queue : [file], index >= 0 ? index : 0);
         } else if (file.file_type === 'image' || file.file_type === 'document' || canPreviewText(file)) {
@@ -1971,6 +1984,7 @@ export default function FileBrowser() {
                                             {allVisibleSelected ? <CheckSquare className="h-4 w-4" /> : someVisibleSelected ? <Minus className="h-4 w-4" /> : <Square className="h-4 w-4" />}
                                         </button>}
                                     </div>
+                                    {currentDrawer&&<button className="btn-icon h-10 w-10 shrink-0 text-primary-200" aria-label="نمای چت کشو" title="نمای چت کشو" onClick={()=>setDrawerChat(true)}><ChatIcon size={20}/></button>}
                                     <div className="relative shrink-0 sm:hidden"><button type="button" aria-haspopup="menu" aria-expanded={showViewDropdown} aria-label="انتخاب نما" title="انتخاب نما" onClick={()=>setShowViewDropdown(value=>!value)} className={`flex h-10 w-10 items-center justify-center rounded-xl border border-white/[.07] bg-dark-950/55 transition ${showViewDropdown?'text-white ring-1 ring-primary-400/40':'text-primary-200'}`}>{viewMode==='grid'?<Grid className="h-4 w-4"/>:viewMode==='dense'?<LayoutGrid className="h-4 w-4"/>:viewMode==='compact'?<Grid3X3 className="h-4 w-4"/>:<List className="h-4 w-4"/>}</button>{showViewDropdown&&<div role="menu" aria-label="نماهای کمد" className="absolute left-0 top-full z-[90] mt-2 flex w-44 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-hidden rounded-2xl border border-white/10 bg-dark-900 p-1.5 shadow-2xl shadow-black/50 backdrop-blur-xl">{([['grid','نمای کارتی بزرگ',Grid],['dense','نمای فشرده',LayoutGrid],['compact','نمای خیلی کوچک',Grid3X3],['list','نمای فهرست',List]] as const).map(([mode,label,Icon])=><button key={mode} type="button" role="menuitemradio" aria-checked={viewMode===mode} onClick={()=>{setViewMode(mode);setShowViewDropdown(false)}} className={`flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-right text-xs transition ${viewMode===mode?'app-control-selected':'text-dark-300 hover:bg-white/[.07] hover:text-white'}`}><Icon className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1 whitespace-nowrap">{label}</span></button>)}</div>}</div>
                                     <div className="hidden shrink-0 items-center rounded-2xl border border-white/[.07] bg-dark-950/55 p-1 sm:flex" aria-label="انتخاب نما"><button title="نمای کارتی بزرگ" aria-label="نمای کارتی بزرگ" onClick={()=>setViewMode('grid')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='grid'?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><Grid className="h-4 w-4"/></button><button title="نمای متراکم" aria-label="نمای فشرده" onClick={()=>setViewMode('dense')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${(viewMode==='dense'||viewMode==='compact')?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><LayoutGrid className="h-4 w-4"/></button><button title="نمای خیلی کوچک" aria-label="نمای خیلی کوچک" onClick={()=>setViewMode('compact')} className={`md:hidden flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='compact'?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><Grid3X3 className="h-4 w-4"/></button><button title="نمای فهرست" aria-label="نمای فهرست" onClick={()=>setViewMode('list')} className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${viewMode==='list'?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><List className="h-4 w-4"/></button></div>
                                 </div>
@@ -2204,6 +2218,7 @@ export default function FileBrowser() {
             <SheetPresence>{showCombineTexts&&<div className="fixed inset-0 z-[260] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowCombineTexts(false)}><section data-mobile-sheet dir="rtl" className="w-full max-w-md rounded-t-3xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl sm:rounded-3xl" onClick={event=>event.stopPropagation()}><header className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><Combine className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ترکیب متن‌ها</h2><p className="mt-1 text-xs text-dark-400">{selectedTextFilesForActions.length.toLocaleString('fa-IR')} متن، به ترتیب نمایش فعلی</p></div><button className="btn-icon" onClick={()=>setShowCombineTexts(false)}><X className="h-5 w-5"/></button></header><label className="mt-4 block text-xs text-dark-400">نام فایل تازه<input value={combineTitle} onChange={event=>setCombineTitle(event.target.value)} className="input mt-1.5 w-full text-right" maxLength={180}/></label><div className="mt-4"><p className="mb-2 text-xs text-dark-400">جداکننده متن‌ها</p><div className="grid grid-cols-3 gap-1 rounded-2xl border border-white/[.07] bg-dark-950/40 p-1">{([{value:'line',label:'خط جداکننده'},{value:'blank',label:'فاصله خالی'},{value:'none',label:'بدون فاصله'}] as const).map(option=><button key={option.value} onClick={()=>setCombineSeparator(option.value)} className={`min-h-10 rounded-xl px-2 text-[11px] ${combineSeparator===option.value?'bg-primary-500 text-white':'text-dark-400'}`}>{option.label}</button>)}</div></div><label className="mt-4 flex min-h-12 items-center gap-3 rounded-2xl bg-white/[.035] px-3"><input type="checkbox" checked={combineIncludeNames} onChange={event=>setCombineIncludeNames(event.target.checked)} className="h-5 w-5 accent-primary-500"/><span className="text-sm">نام هر فایل بالای متنش نوشته شود</span></label><div className="mt-5 grid grid-cols-2 gap-2"><button onClick={combineSelectedTexts} className="btn-primary min-h-11">ساخت فایل</button><button className="btn-secondary" onClick={()=>setShowCombineTexts(false)}>لغو</button></div></section></div>}</SheetPresence>
             <Suspense fallback={null}>
                 <SheetPresence>{showCreatePack && <CreatePackModal fileIds={packFileIds.length?packFileIds:selectedFilesForActions.map(file=>file.id)} parentFolderId={effectiveFolderId} packs={packs} onClose={()=>{setShowCreatePack(false);setPackFileIds([])}} onCreated={pack=>{setShowCreatePack(false);setPackFileIds([]);cancelSelection();setOpenPackId(pack.id);addToast('جعبه به‌روز شد 📦','success')}}/>}</SheetPresence>
+                {drawerChat&&currentDrawer&&<DrawerChat key={currentDrawer.id} folder={currentDrawer} close={()=>setDrawerChat(false)}/>}
                 {openPackId!==null&&<PackViewer packId={openPackId} initialFileId={restorePackFileId} onClose={()=>{setOpenPackId(null);setRestorePackFileId(null)}} onOpenFile={handleFileOpen}/>}
             </Suspense>
             <SheetPresence>{showVaultPrompt && <div className="fixed inset-0 z-[190] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowVaultPrompt(false)}><div data-mobile-sheet className="w-full max-w-sm rounded-t-3xl border border-white/10 bg-dark-900 p-5 sm:rounded-3xl" onClick={event=>event.stopPropagation()}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><EyeOff className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">گاوصندوق</h2><p className="text-xs text-dark-400">موارد مخفی را کنار بقیهٔ فایل‌ها ببین.</p></div><button className="btn-icon" onClick={()=>setShowVaultPrompt(false)}><X className="h-5 w-5"/></button></div>{!sessionStorage.getItem('komod-vault-token')&&<PasswordInput autoFocus value={vaultPassword} onChange={event=>setVaultPassword(event.target.value)} className="input mt-4 w-full" placeholder="رمز گاوصندوق"/>}<div className="mt-4 grid gap-2"><button disabled={unlockVault.isPending||(!sessionStorage.getItem('komod-vault-token')&&!vaultPassword)} onClick={()=>void showVaultItems()} className="btn-primary min-h-11 disabled:opacity-40">نمایش موارد مخفی</button>{showHidden&&<button onClick={closeVaultItems} className="min-h-10 rounded-xl text-sm text-red-300 hover:bg-red-500/10">بستن گاوصندوق</button>}</div></div></div>}</SheetPresence>

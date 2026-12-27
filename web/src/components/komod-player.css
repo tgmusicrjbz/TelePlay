@@ -1156,7 +1156,7 @@
 }
 .komod-player .komod-popover[data-menu-kind="speed"][data-align] { --komod-speed-width: 300px; }
 
-.komod-speed-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
+.komod-speed-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3rem; }
 .komod-speed-presets button {
   min-height: 32px;
   padding: 0;
@@ -1874,3 +1874,19 @@
 .quick-speed { flex-wrap: wrap; }
 .komod-player .komod-player-surface:has(.komod-sheet):not(:has([data-sheet-exiting])) > :is(.audio-layout,.portrait-video) { opacity: .54; }
 .komod-player .komod-player-surface > :is(.audio-layout,.portrait-video) { transition: opacity 220ms ease-out; }
+
+.komod-player .portrait-actions[data-palette="true"] .icon-btn:has(.lucide-message-circle) { color: #ffb3ca; }
+.komod-player .portrait-actions[data-palette="true"] [data-player-queue-toggle] { color: #80e5c2; }
+.komod-player .portrait-actions[data-palette="true"] button[aria-label="چرخش صفحه"] { color: #fdd58e; }
+.komod-player .portrait-actions[data-palette="true"] .video-fs-btn { color: #a9d9ff; }
+.komod-player .quick-speed > div button[aria-pressed="true"] {
+  background: rgb(var(--komod-accent-rgb) / .35);
+  color: var(--komod-accent-soft);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.komod-player .quick-speed > button { gap: 6px; }
+.komod-player .quick-speed > button bdi { color: var(--komod-accent-soft); }
+@container (max-height: 460px) {
+  .komod-player .portrait-actions { gap: 0; bottom: 36px; }
+  .komod-player .portrait-video .portrait-actions .icon-btn { height: 38px; }
+}

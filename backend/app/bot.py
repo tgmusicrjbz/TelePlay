@@ -4032,6 +4032,7 @@ async def import_personal_channel_post(message: Message) -> None:
                 tags_json=json.dumps(caption_meta.get("tags") or [], ensure_ascii=False),
                 file_size=getattr(media, "file_size", 0) or 0, mime_type=mime, file_type=file_type,
                 duration=getattr(media, "duration", None), width=getattr(media, "width", None), height=getattr(media, "height", None),
+                artist=(getattr(media, "performer", None) or "").strip()[:512] or None,
                 thumbnail_file_id=media.file_id if is_photo else (select_best_thumbnail(getattr(media, "thumbs", None)).file_id if select_best_thumbnail(getattr(media, "thumbs", None)) else None),
             )
         db.add(record)

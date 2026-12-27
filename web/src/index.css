@@ -1183,7 +1183,7 @@ a,
   min-height: 46px;
   padding: 6px;
   gap: 7px;
-  font-size: 12px;
+  font-size: clamp(14px, 3.8vw, 16px);
   line-height: 1.55;
   border-radius: 12px;
   overflow-wrap: anywhere;
@@ -1509,3 +1509,21 @@ bdi {
   position: relative;
 }
 [data-selection-action-menu] .context-menu-item svg { width: 20px; height: 20px; flex: none; }
+
+:root .chat-input:is(input,textarea) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.chat-message {
+  background-image: linear-gradient(rgb(var(--primary-500) / .105), rgb(var(--primary-500) / .105));
+}
+.chat-history[data-paper="sea"] { background-image: linear-gradient(145deg,#142f42,#0d473d); }
+.chat-history[data-paper="plum"] { background-image: linear-gradient(145deg,#33213e,#402530); }
+.chat-history[data-paper="sand"] { background-image: linear-gradient(145deg,#453327,#312b28); }
+.chat-history[data-paper="custom"] { background-blend-mode: soft-light; background-color: #575757; }
+:root button.photo-zoom { font-family: "Vazirmatn", sans-serif !important; }
+:root .cabinet-context-menu .context-action-tile { font-size: clamp(14px, 3.8vw, 16px); }
+:root .cabinet-context-menu .context-action-tile[data-tone="danger"] { color: rgb(var(--tone)); }
+

@@ -1,3 +1,7 @@
+import { createPortal } from 'react-dom';
+import { useChatMedia, stepChatMedia, openChatMedia } from '../lib/chatMedia';
+import { Loader2, MessageCircle, Pencil } from 'lucide-react';
+import { useUpdateFile } from '../lib/api';
 import './player-viewport.css';
 import SheetPresence, { motionEnabled } from './SheetPresence';
 import { useVisibleCaption } from './TagChips';
@@ -65,6 +69,7 @@ function mapSpeed(value: number, from: 'position' | 'speed', to: 'position' | 's
     return start[to] + (value - start[from]) / (end[from] - start[from]) * (end[to] - start[to]);
 }
 
+const speedPresets=[.5,1,1.5,2];
 const speedNumber = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
 const playbackSpeedLabel = (speed: number) => `${speedNumber.format(speed)}×`;
 
@@ -104,21 +109,35 @@ interface MediaPlayerContentProps {
     restored?: boolean;
     setMinimized: (minimized: boolean) => void;
     inline?: boolean;
+    localQueue?:TelegramFile[];
+    move?:(id:number)=>void;
     inlineExpanded?: boolean;
     minimizedReader?: TelegramFile | null;
     onRestoreReader?: () => void;
     onCloseReader?: () => void;
 }
 
-export function InlineMediaPlayer({ file, expanded = false }: { file: TelegramFile; expanded?: boolean }) {
-    return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline inlineExpanded={expanded} />;
+export function InlineMediaPlayer({ file, expanded = false, queue, move }: { file: TelegramFile; expanded?: boolean; queue?:TelegramFile[];move?:(id:number)=>void }) {
+    return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline localQueue={queue} move={move} inlineExpanded={expanded} />;
 }
 
-function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setMinimized, inline = false, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
+function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setMinimized, inline = false, localQueue, move, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
     const deleteFile = useDeleteFile();
     const removePlaylistItem = useRemovePlaylistItem();
-    const { playQueue, queueIndex, queueSource, repeatMode, autoAdvance, playNext, playPrevious, shuffleQueue, setRepeatMode, setAutoAdvance, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,addToast:state.addToast})));
+    const { playQueue:globalQueue, queueIndex:globalIndex, queueSource, repeatMode, autoAdvance, playNext:globalNext, playPrevious:globalPrevious, shuffleQueue, setRepeatMode, setAutoAdvance, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,addToast:state.addToast})));
+    const playQueue=localQueue??globalQueue;
+    const queueIndex=localQueue?localQueue.findIndex(f=>f.id===file.id):globalIndex;
+    const pickLocal=useCallback((next:number|null)=>{
+        if(next===null||!move||!localQueue?.[next])return false;
+        move(localQueue[next].id);
+        return true;
+    },[localQueue,move]);
+    const playNext=useCallback(()=>localQueue?pickLocal(nextQueueIndex(localQueue.length,queueIndex,repeatMode)):globalNext(),[localQueue,pickLocal,queueIndex,repeatMode,globalNext]);
+    const playPrevious=useCallback(()=>localQueue?pickLocal(previousQueueIndex(localQueue.length,queueIndex,repeatMode)):globalPrevious(),[localQueue,pickLocal,queueIndex,repeatMode,globalPrevious]);
+    const chatDock=useChatMedia(state=>inline?null:state.dock);
+    const gallery=useChatMedia(state=>state.files);
+    const chatIndex=chatDock?gallery.findIndex(f=>f.id===file.id):-1;
     const videoRef = useRef<HTMLVideoElement>(null);
     const playbackEntryKey = (file as TelegramFile & { _queueEntryId?: string })._queueEntryId || `file-${file.id}`;
     const playbackSourceKey = file.offlineBlob ? `local:${playbackEntryKey}` : `${file.id}:${file.stream_url}`;
@@ -281,7 +300,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const { mutate: updateProgress } = useUpdateProgress();
 
     const isVideo = file.file_type === 'video';
-    const hasQueue = playQueue.length > 0;
+    const hasQueue = playQueue.length > (inline?1:0);
     const [landscapeRequested, setLandscapeRequested] = useState(false);
     const [rotateFallback, setRotateFallback] = useState(false);
     const actionColor = useAppearance(state => state.prefs.videoActionColor);
@@ -343,6 +362,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const neighbors = useMemo(()=>{
         const find = (step: 1 | -1) => {
             if (!portrait || queueIndex < 0) return -1;
+            if(chatIndex>=0)return gallery[chatIndex-step]?chatIndex-step:-1;
             for (let offset=1; offset<playQueue.length; offset++) {
                 const raw=queueIndex+step*offset;
                 if ((raw<0 || raw>=playQueue.length) && repeatMode!=='all') break;
@@ -352,11 +372,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             return -1;
         };
         return {1:find(1), '-1':find(-1)};
-    },[portrait,playQueue,queueIndex,repeatMode]);
+    },[portrait,playQueue,queueIndex,repeatMode,chatIndex,gallery]);
     const navigateVideo = useCallback((step: 1 | -1) => {
         const next=neighbors[step];
         if (next >= 0) {
-            useAppStore.getState().playQueueItem(next);
+            if(chatIndex>=0)openChatMedia(gallery[next]);
+            else if(localQueue)pickLocal(next);
+            else useAppStore.getState().playQueueItem(next);
         } else if (motionEnabled()) {
             const plane = videoRef.current?.closest('.komod-media-plane');
             if (!plane?.animate || plane.getAnimations?.().some(animation => animation.playState === 'running')) return;
@@ -366,13 +388,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 { transform: 'translateY(0)' },
             ], { duration: 280, easing: 'ease-out' });
         }
-    }, [neighbors]);
+    }, [neighbors,chatIndex,gallery,localQueue,pickLocal]);
     const RepeatIcon = repeatMode === 'one' ? Repeat1 : repeatMode === 'all' ? Repeat2 : Repeat;
     const [shuffleFlash, setShuffleFlash] = useState(false);
     const shuffleTimer = useRef<ReturnType<typeof setTimeout>>();
     useEffect(() => () => clearTimeout(shuffleTimer.current), []);
     const repeatLabel = repeatMode === 'one' ? 'تکرار همین مورد' : repeatMode === 'all' ? 'تکرار صف' : isVideo ? 'تکرار خاموش' : 'تکرار';
-    const canShuffle = playQueue.length > 1;
+    const canShuffle = !localQueue && playQueue.length > 1;
     const shuffleAndContinue = () => {
         if (playQueue.length < 2) return;
         shuffleQueue();
@@ -616,7 +638,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 onClick={() => selectSpeed(Math.min(4, Math.round((playbackSpeed + .25) * 100) / 100))}><Plus /></button>
         </div>
         <div className="komod-speed-presets">
-            {[.5, 1, 1.5, 2, 3, 4].map(speed => (
+            {speedPresets.map(speed => (
                 <button type="button" key={speed} aria-pressed={speed === playbackSpeed} onClick={() => selectSpeed(speed)}>
                     {bottomSheet && <FastForward aria-hidden="true"/>}<bdi dir="ltr">{playbackSpeedLabel(speed)}</bdi>
                 </button>
@@ -654,9 +676,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         return () => observer.disconnect();
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
-    const caption = useVisibleCaption(extendedFile?.id === file.id ? extendedFile.description : file.description)?.trim();
+    const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
     const { data: audioInfo } = useAudioInfo(file);
-    const artist = audioInfo?.artist?.trim();
+    const artist = (extendedFile?.id===file.id?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
+    const changeArtist=useUpdateFile();
+    const [artistDraft,setArtistDraft]=useState<string|null>(null);
+    useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
+
     const lyrics = audioInfo?.lyrics?.trim();
     const hasText = Boolean(caption || lyrics);
     const textLabel = isVideo ? 'توضیحات ویدیو' : lyrics ? (caption && caption !== lyrics ? 'متن آهنگ و کپشن' : 'متن آهنگ') : 'توضیحات آهنگ';
@@ -739,42 +765,58 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setShowVolumePopover(false);
     };
 
-    const minimizing = useRef<Animation>();
-    useLayoutEffect(() => {
-        const player = containerRef.current;
-        if (!isMinimized || !minimizing.current || !player) return;
-        minimizing.current.cancel();
-        minimizing.current = undefined;
-        if (motionEnabled()) player.animate?.([
-            { opacity: .55 },
-            { opacity: 1 },
-        ], { duration: 140, easing: 'cubic-bezier(.23,1,.32,1)' });
-    }, [isMinimized]);
-    useLayoutEffect(() => () => {
-        minimizing.current?.cancel();
-        minimizing.current = undefined;
-    }, [playbackEntryKey]);
-
+    const hasMinimizedReader = Boolean(minimizedReader);
+    const badgeClass = `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17.25rem]' : 'w-[8.75rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`;
+    const flight=useRef<Animation>();
+    const restoreBounds=useRef<DOMRect>();
+    const minimizeBounds=useRef<DOMRect>();
+    const frameAt=(full:DOMRect,small:DOMRect)=>{
+        const dx=small.x+small.width/2-full.x-full.width/2;
+        const dy=small.y+small.height/2-full.y-full.height/2;
+        const scale=Math.min(.92,small.width/Math.max(1,full.width),Math.sqrt(small.height/Math.max(1,full.height)));
+        return {transform:`translate3d(${dx}px,${dy}px,0) scale(${scale})`,opacity:.08};
+    };
+    useLayoutEffect(()=>{
+        const player=containerRef.current;
+        if(!player)return;
+        flight.current?.cancel();
+        flight.current=undefined;
+        if(!isMinimized&&restoreBounds.current){
+            const bounds=restoreBounds.current;
+            restoreBounds.current=undefined;
+            if(motionEnabled())flight.current=player.animate?.([
+                frameAt(player.getBoundingClientRect(),bounds),{transform:'none',opacity:1}
+            ],{duration:260,easing:'cubic-bezier(.23,1,.32,1)'});
+        }else if(isMinimized&&minimizeBounds.current){
+            minimizeBounds.current=undefined;
+            const target=chatDock?.firstElementChild??player;
+            if(motionEnabled())target.animate?.([{opacity:.35},{opacity:1}],{duration:120,easing:'cubic-bezier(.23,1,.32,1)'});
+        }
+        return ()=>{flight.current?.cancel();flight.current=undefined};
+    },[isMinimized,playbackEntryKey,chatDock]);
     const minimizePlayer = async () => {
-        const player = containerRef.current;
-        if (minimizing.current || !player) return;
-        const mode = localStorage.getItem('komod-mini-player-default') === 'bar' ? 'bar' : 'badge';
+        const player=containerRef.current;
+        if (!player || minimizeBounds.current) return;
+        const mode=localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge';
         setMiniPlayerMode(mode);
         closePanels();
-        if (player.animate && motionEnabled()) {
-            const {width,height} = player.getBoundingClientRect();
-            const x = mode === 'bar' ? 0 : (badgePosition?.left ?? 10) + (hasMinimizedReader ? 138 : 70) - width/2;
-            const y = mode === 'badge' && badgePosition ? badgePosition.top + 28 - height/2
-                : height/2 - (width < 768 ? 118 : 44);
-            const scale = mode === 'bar' ? .84 : Math.min(.6, (hasMinimizedReader ? 276 : 140) / width);
-            const animation = player.animate([
-                { transform:'translate3d(0,0,0) scale(1)', opacity:1 },
-                { opacity:.9, offset:.55 },
-                { transform:`translate3d(${x}px,${y}px,0) scale(${scale})`, opacity:.12 },
-            ], { duration:280, easing:'cubic-bezier(.32,0,.2,1)', fill:'forwards' });
-            minimizing.current = animation;
-            try { await animation.finished; } catch { return; }
-            if (minimizing.current !== animation) return;
+        if(player.animate&&motionEnabled()){
+            const start={transform:getComputedStyle(player).transform,opacity:getComputedStyle(player).opacity};
+            flight.current?.cancel();
+            const full=player.getBoundingClientRect();
+            // Measure with the same responsive CSS as the destination, including safe areas.
+            const probe=document.createElement('div');
+            probe.className=chatDock?'h-14 w-full':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
+            probe.style.visibility='hidden';
+            if(!chatDock&&mode==='badge'&&badgePosition)Object.assign(probe.style,{left:badgePosition.left+'px',top:badgePosition.top+'px',bottom:'auto'});
+            (chatDock??player.parentElement??document.body).appendChild(probe);
+            const bounds=probe.getBoundingClientRect();
+            probe.remove();
+            minimizeBounds.current=bounds;
+            const animation=player.animate([start,frameAt(full,bounds)],{duration:220,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'});
+            flight.current=animation;
+            try{await animation.finished}catch{minimizeBounds.current=undefined;return}
+            if(flight.current!==animation)return;
         }
         setMinimized(true);
         setLandscapeRequested(false);
@@ -1286,6 +1328,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 return;
             }
         } catch { sessionStorage.removeItem('komod-pack-preview-origin'); }
+        restoreBounds.current=(chatDock?.firstElementChild??containerRef.current)?.getBoundingClientRect();
         setMinimized(false);
     };
     const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
@@ -1316,6 +1359,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const previous = previousQueueIndex(queueLength, queueIndex, repeatMode);
     const next = nextQueueIndex(queueLength, queueIndex, repeatMode);
+    const upcoming=next===null?null:playQueue[next];
+    useAudioInfo(!isVideo&&isPlaying&&upcoming&&!upcoming.artist&&!upcoming.is_hidden?upcoming:null);
     const coverSwipe = useCoverSwipe(playbackEntryKey,
         !inline && !isVideo && !controlsLocked && !openPanel && playQueue.length > 1,
         previous !== null, next !== null, direction => {
@@ -1426,9 +1471,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     // The compact player remains above the mobile navigation, but below menus and
     // modal sheets.  This keeps destructive/confirming actions fully tappable.
+    const swipe=useRef<{x:number;y:number}>();
     const playerLayer = isMinimized ? 'z-[120]' : 'z-[240]';
-    const compactMiniPlayer = isMinimized && miniPlayerMode === 'badge';
-    const hasMinimizedReader = Boolean(minimizedReader);
+    const compactMiniPlayer = isMinimized && !chatDock && miniPlayerMode === 'badge';
+
 
     const menuAnchor = useRef<'right' | 'middle' | 'left'>('right');
     const holdTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -1498,7 +1544,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
     };
 
-    const counter = <span className="counter-pill" data-track-counter>
+    const counter = !inline && <span className="counter-pill" data-track-counter>
         {isVideo ? 'ویدیو' : 'ترک'} <strong>{queuePosition.toLocaleString('fa-IR')}</strong> از <strong>{queueLength.toLocaleString('fa-IR')}</strong>
     </span>;
     const closeButton = <button className="icon-btn" onClick={onClose} aria-label="بستن" title="بستن"><X /></button>;
@@ -1572,7 +1618,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     const moreButton = (mobile = false) => <button type="button" data-player-more-menu data-player-panel-trigger="more" className="icon-btn"
         onClick={() => toggleMenu('more', mobile ? 'left' : 'right')} title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر" aria-expanded={showMoreMenu}>
-        <MoreVertical />
+        {portrait?<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none">{[5,12,19].map(y=><circle key={y} cx="12" cy={y} r="1.9"/>)}</svg>:<MoreVertical />}
     </button>;
     const speedButton = (mobile = false) => <button type="button" data-player-speed-menu data-player-panel-trigger="speed" className={`speed-pill ${playbackSpeed !== 1 || showSpeedMenu ? 'active' : ''}`}
         onClick={event => { controlTrigger.current = event.currentTarget; toggleMenu('speed', mobile ? 'middle' : 'right'); }} title="سرعت پخش" aria-label="سرعت پخش" aria-expanded={showSpeedMenu}>
@@ -1588,7 +1634,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setPlaylistTarget(current => current ? null : file);
     };
     const playlistButton = !readOnlyWorkspace && file.id > 0 && <button type="button" className={`icon-btn ${playlistTarget ? 'active' : ''}`} aria-expanded={Boolean(playlistTarget)} data-player-panel-trigger="playlist" onClick={openPlaylistDrawer} title="افزودن به پلی‌لیست" aria-label="افزودن به پلی‌لیست"><ListPlus /></button>;
-    const queueButton = <button type="button" data-player-queue-toggle data-player-panel-trigger="queue" className={`icon-btn ${showQueue ? 'active' : ''}`}
+    const queueButton = (!inline||hasQueue)&&<button type="button" data-player-queue-toggle data-player-panel-trigger="queue" className={`icon-btn ${showQueue ? 'active' : ''}`}
         onClick={() => {setPlaylistTarget(null); setShowQueue(open => !open);}} title="صف پخش" aria-label="صف پخش" aria-expanded={showQueue}><ListMusic /></button>;
     const pipButton = document.pictureInPictureEnabled && <button type="button" className={`icon-btn ${pipActive ? 'active' : ''}`}
         onClick={() => void togglePip()} title="تصویر در تصویر" aria-label="تصویر در تصویر" aria-pressed={pipActive}><PictureInPicture2 /></button>;
@@ -1643,6 +1689,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </button>}
             {isVideo && repeatButton}
             {portrait && <>
+                <button onClick={()=>{setShowMoreMenu(false);lockControls()}}><LockKeyhole/>قفل لمس</button>
                 <button onClick={() => { controlTrigger.current = null; toggleMenu('speed'); }}>
                     <FastForward/>سرعت پخش <small dir="ltr">{playbackSpeedLabel(playbackSpeed)}</small>
                 </button>
@@ -1652,6 +1699,20 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </>}
         </div>
         <div className="komod-menu-group" role="group" aria-label="فایل و نمایش">
+            {!isVideo&&!readOnlyWorkspace&&file.id>0&&(artistDraft===null?
+                <button onClick={()=>setArtistDraft(artist||'')}><Pencil/>ویرایش نام خواننده</button>:
+                <form className="p-2" onSubmit={e=>{
+                    e.preventDefault();
+                    changeArtist.mutate({id:file.id,artist:artistDraft.trim()||null},{
+                        onSuccess:()=>{setArtistDraft(null);setShowMoreMenu(false);addToast('نام خواننده ذخیره شد.')},
+                    });
+                }}>
+                    <label className="text-sm">نام خواننده
+                        <input autoFocus className="input mt-2 w-full" maxLength={512} value={artistDraft} onChange={e=>setArtistDraft(e.target.value)} placeholder="تشخیص خودکار"/>
+                    </label>
+                    {changeArtist.isError&&<p role="alert" className="text-sm text-red-300">نام ذخیره نشد. دوباره تلاش کن.</p>}
+                    <button type="submit" className="btn-primary mt-2 w-full" disabled={changeArtist.isPending}>ذخیره</button>
+                </form>)}
             {!isVideo && <button onClick={() => {setShowMoreMenu(false); void toggleFullscreen();}}>
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
             </button>}
@@ -1677,9 +1738,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 {fullscreenActive ? <Minimize/> : <Maximize/>}{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
             </button>
             <div className="quick-speed">
-                <button type="button" onClick={() => { setQuickMenu(false); toggleMenu('speed'); }}><FastForward/>سرعت</button>
+                <button type="button" onClick={() => { setQuickMenu(false); toggleMenu('speed'); }}><FastForward/>سرعت <bdi dir="ltr">{playbackSpeedLabel(playbackSpeed)}</bdi></button>
                 <div role="group" aria-label="سرعت پخش" dir="ltr">
-                    {[.5,1,1.5,2].map(rate => <button type="button" key={rate} aria-pressed={rate === playbackSpeed}
+                    {speedPresets.map(rate => <button type="button" key={rate} aria-pressed={rate === playbackSpeed}
                         onClick={() => selectSpeed(rate)}>{playbackSpeedLabel(rate)}</button>)}
                 </div>
             </div>
@@ -1687,7 +1748,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <Repeat2/>پخش پیوسته<span className="komod-menu-switch" aria-hidden="true"/>
             </button>}
             {caption && <button type="button" onClick={() => {setQuickMenu(false); setShowCaption(true);}}><FileText/>توضیحات ویدیو</button>}
-            {!inline && hasQueue && <button type="button" onClick={() => { setQuickMenu(false); setShowQueue(true); }}><ListMusic/>صف پخش</button>}
+            {hasQueue && <button type="button" onClick={() => { setQuickMenu(false); setShowQueue(true); }}><ListMusic/>صف پخش</button>}
             <button type="button" onClick={() => { setQuickMenu(false); toggleMenu('sleep'); }}><Clock3/>تایمر خواب</button>
         </div>
     </div>;
@@ -1710,9 +1771,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             ref={containerRef}
             className={`${isMinimized ? 'mini-player' : 'video-player komod-player'} ${inline ? 'relative h-full w-full overflow-hidden bg-black' : `fixed ${playerLayer}`} transition-colors duration-150 ${
                 inline ? '' :
-                isMinimized
+                isMinimized && chatDock ? 'hidden' : isMinimized
                     ? compactMiniPlayer
-                        ? `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17.25rem]' : 'w-[8.75rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`
+                        ? badgeClass
                         : 'mini-bar'
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
@@ -1743,6 +1804,18 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 wheelDelta.current = 0;
             } : undefined}
             onPointerDownCapture={() => { ignoreHoldClick.current = false; }}
+            onTouchStartCapture={event=>{
+                const target=event.target as HTMLElement;
+                const t=event.touches[0];
+                swipe.current=chatIndex>=0&&!portrait&&!isMinimized&&!controlsLocked&&!openPanel&&event.touches.length===1&&!target.closest('button,input,textarea,[role=slider]')?{x:t.clientX,y:t.clientY}:undefined;
+            }}
+            onTouchEndCapture={event=>{
+                const start=swipe.current,t=event.changedTouches[0];
+                swipe.current=undefined;
+                if(!start||!t)return;
+                const delta=t.clientY-start.y;
+                if(Math.abs(delta)>65&&Math.abs(delta)>Math.abs(t.clientX-start.x)*1.5)stepChatMedia(file.id,delta>0?1:-1);
+            }}
             onPointerDown={compactMiniPlayer ? handleBadgePointerDown : undefined}
             onPointerMove={compactMiniPlayer ? handleBadgePointerMove : undefined}
             onPointerCancel={compactMiniPlayer ? handleBadgePointerUp : undefined}
@@ -1789,7 +1862,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     <>
                         {MediaElement}
                         {portrait && ([-1,1] as const).map(step=>{
-                            const item=playQueue[neighbors[step]];
+                            const item=(chatIndex>=0?gallery:playQueue)[neighbors[step]];
                             if (!item) return null;
                             const url=item.thumbnail_url;
                             return <div key={step} aria-hidden="true" className="portrait-preview" style={{transform:`translateY(${step*100}%)`}}>
@@ -1801,7 +1874,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         {/* Loading Spinner */}
                         {isLoading && showLoadingStatus && !error && !isMinimized && isVideo && !audioOnly && !videoHidden && (
                             <div data-player-loading className="pointer-events-none absolute inset-0 z-20 bg-black/20">
-                                <div data-player-loading-spinner aria-label="در حال بارگذاری ویدیو" role="status"><span/><span/><span/><span/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>
+                                <div data-player-loading-spinner aria-label="در حال بارگذاری ویدیو" role="status"><Loader2 size={32} className="motion-safe:animate-spin" color="#fff"/>{compatibilityMessage&&<i className="absolute bottom-1 left-2 right-2 h-0.5 overflow-hidden rounded-full bg-white/10"><i className="block h-full bg-primary-400 transition-[width]" style={{width:`${compatibilityProgress}%`}}/></i>}</div>
                             </div>
                         )}
                         {skipFeedback && !isMinimized && (
@@ -1813,8 +1886,18 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 )}
             </div>
 
+            {isMinimized&&chatDock&&createPortal(<div dir="rtl" className="relative flex h-14 items-center gap-2 bg-dark-800 px-3" role="group" aria-label="پخش در چت">
+                <button className="btn-icon text-primary-200" onClick={togglePlay} aria-label={isPlaying?'مکث':'پخش'}>{isPlaying?<Pause size={21}/>:<Play size={21}/>}</button>
+                <button className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={restoreFromMinimized} aria-label="بازکردن پخش‌کننده">
+                    <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl">{miniCover}</span>
+                    <bdi className="min-w-0 flex-1 truncate text-sm font-semibold">{cleanFileName}</bdi>
+                    <bdi dir="ltr" className="text-xs tabular-nums text-dark-200">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
+                </button>
+                <button className="btn-icon" onClick={onClose} aria-label="توقف و بستن"><X size={18}/></button>
+                <span className="absolute bottom-0 left-0 h-0.5 bg-primary-400" style={{width:progressPercent+'%'}}/>
+            </div>,chatDock)}
             {/* Minimized Controls */}
-            {isMinimized && miniPlayerMode === 'badge' && (
+            {compactMiniPlayer && (
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
                     <div dir="rtl" className="relative flex h-full w-[8.75rem] shrink-0 items-center justify-center gap-1.5 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
@@ -1842,7 +1925,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 </div>
             )}
 
-            {isMinimized && miniPlayerMode === 'bar' && (
+            {!chatDock && isMinimized && miniPlayerMode === 'bar' && (
                 <div dir="rtl" className="mini-bar-content" role="group" aria-label="نوار پخش">
                     <button onClick={restoreFromMinimized} className="mini-bar-media" title="بازکردن پخش‌کننده">
                         <span className="mini-bar-cover">{miniCover}</span>
@@ -1890,10 +1973,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 {queueLength > 1 && counter}
                                 {!inline && minimizeButton}
                             </header>
-                            <div className="portrait-actions" style={{color:actionColor || "#fff"}}>
+                            <div className="portrait-actions" data-palette={!actionColor} style={{color:actionColor || "#fff"}}>
+                                {caption&&<button className="icon-btn" aria-label="نمایش کپشن" title="نمایش کپشن" onClick={()=>setShowCaption(true)}><MessageCircle/></button>}
                                 {queueButton}
                                 <button type="button" disabled={landscapeRequested} className="icon-btn" onClick={()=>void toggleFullscreen(true)} aria-label="چرخش صفحه" title="چرخش صفحه"><ScreenRotationIcon/></button>
-                                {fullscreenButton}{lockButton}{moreButton(true)}
+                                {fullscreenButton}{moreButton(true)}
                             </div>
                             <footer>
                                 {caption && <VideoCaption text={caption} onOpen={() => setShowCaption(true)}/>}
@@ -2026,7 +2110,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}</SheetPresence>
 
             <SheetPresence>{!isMinimized && showQueue && <PlaybackQueue
-                file={file} playing={isPlaying} onToggle={togglePlay} readOnly={readOnlyWorkspace} onClose={() => setShowQueue(false)} />}</SheetPresence>
+                localQueue={localQueue} onPick={move} file={file} playing={isPlaying} onToggle={togglePlay} readOnly={readOnlyWorkspace} onClose={() => setShowQueue(false)} />}</SheetPresence>
             </div>
         </div>
     );

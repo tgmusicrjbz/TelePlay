@@ -476,6 +476,30 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             cleared = await update_file(item.id, FileUpdate(description=""), db, user, None)
             self.assertIsNone(cleared.description)
 
+    async def test_voice_upload_artist_and_pack_caption(self):
+        from app.routers.files import detect_upload_type
+        from app.routers.packs import update_pack_caption
+
+        self.assertEqual(detect_upload_type("voice.webm", "audio/webm;codecs=opus"), "audio")
+        self.assertEqual(detect_upload_type("movie.webm", "video/webm"), "video")
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            song = self.make_file(user.id, self.folder_id, 989)
+            song.file_type = "audio"
+            song.description = "توضیح فایل"
+            db.add(song)
+            await db.commit()
+            await db.refresh(song)
+            edited = await update_file(song.id, FileUpdate(artist="  خواننده  "), db, user, None)
+            self.assertEqual(edited.artist, "خواننده")
+            pack = await create_pack(PackCreate(name="صدا", parent_folder_id=self.folder_id, file_ids=[song.id]), db, user)
+            changed = await update_pack_caption(pack.id, pack.items[0].id, FileDescriptionUpdate(description="محلی"), db, user)
+            self.assertEqual(changed.items[0].caption, "محلی")
+            self.assertEqual(changed.items[0].file.description, "توضیح فایل")
+            self.assertEqual(changed.items[0].file.artist, "خواننده")
+            cleared = await update_file(song.id, FileUpdate(artist=None), db, user, None)
+            self.assertIsNone(cleared.artist)
+
     async def test_mixed_pack_is_created_inside_folder_and_reordered(self):
         async with async_session() as db:
             user = await db.get(User, self.user_id)

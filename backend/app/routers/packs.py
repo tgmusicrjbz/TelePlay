@@ -8,7 +8,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..models import File, Folder, Pack, PackItem, User
 from ..schemas import (
-    FileResponse, PackAddItems, PackCreate, PackItemResponse, PackRemoveItems, PackReorder,
+    FileDescriptionUpdate, FileResponse, PackAddItems, PackCreate, PackItemResponse, PackRemoveItems, PackReorder,
     PackResponse, PackSummary, PackUpdate,
 )
 from ..services import add_urls_to_file
@@ -195,6 +195,18 @@ async def add_pack_items(pack_id: int, payload: PackAddItems, db: AsyncSession =
     for file in files:
         if file.id not in existing:
             db.add(PackItem(pack_id=pack.id, file_id=file.id, position=position)); position += 1
+    await db.commit()
+    return _pack_response(await _owned_pack(db, pack_id, current_user.id))
+
+
+@router.put("/{pack_id}/items/{item_id}/caption", response_model=PackResponse)
+async def update_pack_caption(pack_id: int, item_id: int, payload: FileDescriptionUpdate,
+                              db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    pack = await _owned_pack(db, pack_id, current_user.id)
+    item = next((entry for entry in pack.items if entry.id == item_id and not entry.file.is_hidden), None)
+    if not item:
+        raise HTTPException(status_code=404, detail="فایل در جعبه پیدا نشد.")
+    item.caption = (payload.description or "").strip() or None
     await db.commit()
     return _pack_response(await _owned_pack(db, pack_id, current_user.id))
 

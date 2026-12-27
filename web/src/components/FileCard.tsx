@@ -121,6 +121,7 @@ const CardBody = memo(function CardBody({
     const attachment = isMedia || file.file_type === 'image';
     const actionLabel = textFirst ? (isMedia ? 'پخش پیوست' : 'دیدن عکس') : 'خواندن متن';
     const ActionIcon = textFirst ? (isMedia ? Play : Image) : FileText;
+    const captionAction=!textFirst&&cardDisplay.fileDescription&&(viewMode==='list'||viewMode==='grid');
     const textAction = !selectionMode && attachment && caption?.trim() && (
         <button type="button" title={actionLabel} aria-label={actionLabel + ' ' + file.file_name}
             className="mt-1 inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg bg-primary-500/10 px-2 text-xs font-medium text-primary-200 hover:bg-primary-500/20"
@@ -130,7 +131,7 @@ const CardBody = memo(function CardBody({
                 if (textFirst && isMedia) useAppStore.getState().startQueue([file]);
                 else useAppStore.getState().setContentPreviewFile({...file,prefer_text_view:!textFirst});
             }}>
-            <ActionIcon size={15} className="shrink-0"/><span className="truncate">{actionLabel}</span>
+            <ActionIcon size={15} className="shrink-0"/>{captionAction?<span dir="auto" className="line-clamp-2 min-w-0 text-right leading-5 [overflow-wrap:anywhere]">{caption}</span>:<span className="truncate">{actionLabel}</span>}
         </button>
     );
     const transcriptBadge = isMedia && hasTranscript && (
@@ -235,7 +236,7 @@ const CardBody = memo(function CardBody({
                 <div className="min-w-0 flex-1">
                     <bdi dir="auto" className={`block truncate text-right text-sm font-medium ${selected ? 'text-primary-200' : 'text-white'}`}>{file.file_name}</bdi>
                     {textAction}
-                    {(textFirst || cardDisplay.fileDescription)&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 [overflow-wrap:anywhere] text-right text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {(textFirst || (!attachment&&cardDisplay.fileDescription))&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 [overflow-wrap:anywhere] text-right text-xs text-dark-400" title={caption}>{caption}</p>}
                     {cardDisplay.fileTags&&<TagChips tags={file.tags} compact show={cardDisplay.listFields?.fileTags}/>}
                     {cardDisplay.statusBadges && transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-400 empty:hidden md:hidden">
@@ -350,7 +351,7 @@ const CardBody = memo(function CardBody({
                     </bdi>
                     {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     {textAction}
-                    {!textFirst&&!tight&&cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {!attachment&&!textFirst&&!tight&&cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={caption}>{caption}</p>}
                     {!tight&&cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
                     {!tight&&<div className="file-metadata mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
                         {cardDisplay.fileType&&<span className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md border ${

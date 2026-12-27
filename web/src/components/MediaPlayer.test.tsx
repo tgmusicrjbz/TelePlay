@@ -376,6 +376,7 @@ it('commits a portrait scrub once, ignores stale playback ticks and cancels inte
 
 it('keeps the quick sheet open on release, changes speed and opens the queue', () => {
     vi.useFakeTimers();
+    localStorage.setItem('komod-playback-speed','2');
     const player = renderPortraitPlayer('سفر');
     const touch = player.container.querySelector<HTMLElement>('.portrait-touch')!;
     touch.getBoundingClientRect = () => new DOMRect(0,0,390,844);
@@ -388,7 +389,12 @@ it('keeps the quick sheet open on release, changes speed and opens the queue', (
     }
     fireEvent.click(touch,{detail:1});
     const menu = player.getByRole('dialog',{name:'کنترل‌های سریع ویدیو'});
-    fireEvent.click(menu.querySelectorAll('.quick-speed [aria-pressed]')[3]);
+    const presets=menu.querySelectorAll('.quick-speed [aria-pressed]');
+    expect(presets).toHaveLength(4);
+    expect(presets[3]).toHaveAttribute('aria-pressed','true');
+    fireEvent.click(presets[1]);
+    expect(player.container.querySelector('video')!.playbackRate).toBe(1);
+    fireEvent.click(presets[3]);
     expect(player.container.querySelector('video')!.playbackRate).toBe(2);
     fireEvent.click(player.getByRole('switch'));
     expect(useAppStore.getState().autoAdvance).toBe(false);

@@ -21,6 +21,7 @@ export default function FileDetailsSheet() {
     const { data: folders = [] } = useFolderTree();
     const updateFile = useUpdateFile();
     const info = useAudioInfo(file);
+    const artist=file?.artist||info.data?.artist;
     const [tagsText, setTagsText] = useState('');
     useEffect(() => setTagsText((file?.tags || []).join('، ')), [file?.id, file?.tags]);
     if (!file) return null;
@@ -35,9 +36,9 @@ export default function FileDetailsSheet() {
     ] as const;
     return <ModalShell title="جزئیات فایل" subtitle={file.file_name} icon={<Info/>} onClose={()=>setDetailsFile(null)} width="lg" zIndex={190}>
             {file.file_type === 'audio' && <div key={file.id} className="mb-3 divide-y divide-white/[.06] rounded-2xl border border-white/[.07] bg-dark-800/45 px-4 text-sm">
-                {info.data?.artist && <div className="flex items-center gap-3 py-3.5">
+                {artist && <div className="flex items-center gap-3 py-3.5">
                     <Mic2 className="h-4 w-4 shrink-0 text-primary-300"/><span className="text-xs text-dark-400">خواننده</span>
-                    <bdi dir="auto" className="mr-auto break-words text-left font-medium [overflow-wrap:anywhere]">{info.data.artist}</bdi>
+                    <bdi dir="auto" className="mr-auto break-words text-left font-medium [overflow-wrap:anywhere]">{artist}</bdi>
                 </div>}
                 {info.data?.lyrics && <details className="group">
                     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 text-dark-200">
@@ -46,7 +47,7 @@ export default function FileDetailsSheet() {
                     </summary>
                     <p dir="auto" className="select-text whitespace-pre-wrap pb-4 leading-7 [overflow-wrap:anywhere]">{info.data.lyrics}</p>
                 </details>}
-                {!info.data?.artist && !info.data?.lyrics && <div role="status" className="flex min-h-12 items-center justify-between gap-2 text-xs text-dark-300">
+                {!artist && !info.data?.lyrics && <div role="status" className="flex min-h-12 items-center justify-between gap-2 text-xs text-dark-300">
                     {info.isLoading ? 'در حال خواندن اطلاعات آهنگ…' : info.isError ? <>
                         اطلاعات آهنگ دریافت نشد.
                         <button className="min-h-11 text-primary-200" onClick={()=>void info.refetch()}>تلاش دوباره</button>

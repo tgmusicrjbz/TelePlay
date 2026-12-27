@@ -529,9 +529,11 @@ def detect_upload_type(filename: str, mime_type: str | None) -> str:
     extension = Path(filename).suffix.lower()
     if mime.startswith("text/") or extension in {".txt", ".md", ".log", ".csv", ".json", ".xml", ".yaml", ".yml"}:
         return "text"
+    if mime.startswith("audio/"):
+        return "audio"
     if mime.startswith("video/") or extension in {".mp4", ".mkv", ".mov", ".webm", ".avi"}:
         return "video"
-    if mime.startswith("audio/") or extension in {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac", ".opus"}:
+    if extension in {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac", ".opus"}:
         return "audio"
     if mime.startswith("image/") or extension in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}:
         return "image"
@@ -1314,6 +1316,7 @@ async def upload_file(
             file_size=media.file_size or file_size,
             mime_type=getattr(media, "mime_type", None) or upload.content_type,
             file_type=file_type,
+            artist=(getattr(media, "performer", None) or "").strip()[:512] or None,
             duration=getattr(media, "duration", None),
             width=getattr(media, "width", None),
             height=getattr(media, "height", None),
@@ -2129,6 +2132,10 @@ async def update_file(
         require_vault_access(request, current_user)
     
     # Update fields
+    if "artist" in update_data.model_fields_set:
+        if file.file_type != "audio":
+            raise HTTPException(status_code=422, detail="فقط فایل صوتی خواننده دارد.")
+        file.artist = (update_data.artist or "").strip() or None
     if update_data.file_name is not None:
         file.file_name = sanitize_filename(update_data.file_name)
     if "description" in update_data.model_fields_set:

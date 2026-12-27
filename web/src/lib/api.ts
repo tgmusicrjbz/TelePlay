@@ -114,6 +114,8 @@ export interface TelegramFile {
     file_name: string;
     description: string | null;
     prefer_text_view?: boolean;
+    artist?: string | null;
+    _packCaption?: string;
     file_size: number;
     mime_type: string | null;
     file_type: 'video' | 'audio' | 'document' | 'image' | 'text';
@@ -639,8 +641,8 @@ export function useAudioInfo(file?: TelegramFile | null) {
         queryKey: ['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id],
         enabled: id > 0 && Boolean(localStorage.getItem('access_token')),
         queryFn: async ({signal}) => (await api.get<AudioInfo>(`/stream/${id}/audio-info`, {signal, timeout: 30000})).data,
-        staleTime: file?.is_hidden ? 0 : 300000,
-        gcTime: file?.is_hidden ? 0 : 300000,
+        staleTime: file?.is_hidden ? 0 : 30 * 60_000,
+        gcTime: file?.is_hidden ? 0 : 60 * 60_000,
         retry: false,
     });
 }
@@ -659,11 +661,12 @@ export const useFile = (fileId: number, enabled = true) => {
 export const useUpdateFile = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async ({ id, ...data }: { id: number; file_name?: string; description?: string | null; folder_id?: number | null; is_favorite?: boolean; is_pinned?: boolean; is_hidden?: boolean; is_blurred?: boolean; tags?: string[] }) => {
+        mutationFn: async ({ id, ...data }: { id: number; file_name?: string; artist?: string | null; description?: string | null; folder_id?: number | null; is_favorite?: boolean; is_pinned?: boolean; is_hidden?: boolean; is_blurred?: boolean; tags?: string[] }) => {
             const cached=queryClient.getQueryData<TelegramFile>(['file',id]);
             // A description editor must only report success after the server
             // has persisted the text. Quietly queueing this change made the UI
             // look saved while the database still contained the old caption.
+            if ('artist' in data) return (await api.patch<TelegramFile>(`/files/${id}`, data)).data;
             if (Object.prototype.hasOwnProperty.call(data, 'description')) {
                 const expected=String(data.description||'').trim();
                 const updated=(await api.put<TelegramFile>(`/files/${id}/description`,{description:expected})).data;

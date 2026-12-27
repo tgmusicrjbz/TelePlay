@@ -13,11 +13,12 @@ import CoverImage from './CoverImage';
 
 const sections = { queue: 'صف پخش', history: 'تاریخچه', suggestions: 'پیشنهادها' };
 
-export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClose }: {
+export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClose, localQueue, onPick }: {
+    localQueue?:TelegramFile[]; onPick?:(id:number)=>void;
     file: TelegramFile; readOnly: boolean; playing: boolean; onToggle: () => void; onClose: () => void;
 }) {
-    const queue = useAppStore(state => state.playQueue);
-    const index = useAppStore(state => state.queueIndex);
+    const queue = useAppStore(state => localQueue??state.playQueue);
+    const index = useAppStore(state => localQueue?localQueue.findIndex(item=>item.id===file.id):state.queueIndex);
     const { playQueueItem, startQueue, appendQueueItems, moveQueueItem, reverseQueue, addToast } = useAppStore.getState();
     const [tab, setTab] = useState<keyof typeof sections>('queue');
     const [naming, setNaming] = useState(false);
@@ -27,8 +28,8 @@ export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClo
     const create = useCreatePlaylist();
     const add = useAddPlaylistItems();
     const saving = create.isPending || add.isPending;
-    const online = navigator.onLine && file.id > 0;
-    const canOrder = queue.length > 1;
+    const online = !localQueue && navigator.onLine && file.id > 0;
+    const canOrder = !localQueue && queue.length > 1;
     const canSave = online && !readOnly && canOrder && queue.every(item => item.id > 0);
     const rows = useMemo(() => (queue.length ? queue : [file]).map((item,i) => ({
         item, id: item._queueEntryId || `queue-${item.id}-${i}`,
@@ -106,10 +107,10 @@ export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClo
                         <QueueRow key={id} id={id} item={item} movable={canOrder} current={i === current}
                             playing={playing} onPlay={() => {
                                 if (i === current) { onToggle(); return; }
-                                playQueueItem(i);
+                                if(onPick)onPick(item.id);else playQueueItem(i);
                                 onClose();
                             }}
-                            onRemove={() => useAppStore.getState().removeQueueItem(i)}/>
+                            onRemove={localQueue?undefined:()=>useAppStore.getState().removeQueueItem(i)}/>
                     )}</div>
                 </SortableContext>
                 <DragOverlay dropAnimation={{duration:160,easing:'ease-out'}}>{selected && <div className="queue-item queue-drag"><Track item={selected.item}/></div>}</DragOverlay>
@@ -147,7 +148,7 @@ function Track({item,current=false,playing=false}:{item: TelegramFile; current?:
 }
 
 function QueueRow({ id, item, movable, current, playing, onPlay, onRemove }:{
-    id:string; item:TelegramFile; movable:boolean; current:boolean; playing:boolean; onPlay:()=>void; onRemove:()=>void;
+    id:string; item:TelegramFile; movable:boolean; current:boolean; playing:boolean; onPlay:()=>void; onRemove?:()=>void;
 }) {
     const sort = useSortable({id, disabled:!movable});
     return <article ref={sort.setNodeRef} className="queue-item" aria-current={current}
@@ -157,6 +158,6 @@ function QueueRow({ id, item, movable, current, playing, onPlay, onRemove }:{
             <Track item={item} current={current} playing={playing}/>
             {current && <span className="queue-now">{playing ? <Pause/> : <Play/>}</span>}
         </button>
-        {!current && <button className="queue-tool" onClick={onRemove} aria-label={`برداشتن ${item.file_name} از صف`} title="برداشتن از صف"><MinusCircle/></button>}
+        {!current && onRemove && <button className="queue-tool" onClick={onRemove} aria-label={`برداشتن ${item.file_name} از صف`} title="برداشتن از صف"><MinusCircle/></button>}
     </article>;
 }

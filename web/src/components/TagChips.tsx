@@ -56,6 +56,11 @@ export function useCaptionFilter() {
     return useCallback((text?:string|null)=>visibleCaption(text,names),[names]);
 }
 
+export function useVisibleTags() {
+    const names=useSyncExternalStore(subscribe,()=>hidden,()=>hidden);
+    return useCallback((tags:string[]=[])=>tags.filter(tag=>!names.has(tag.toLocaleLowerCase('fa'))),[names]);
+}
+
 export function useVisibleCaption(text?:string|null) {
     useTagSettings();
     return visibleCaption(text,hidden);

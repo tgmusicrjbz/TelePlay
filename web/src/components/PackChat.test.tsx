@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render,fireEvent,waitFor } from '@testing-library/react';
 import { afterEach,expect,it,vi } from 'vitest';
 import { api, Pack } from '../lib/api';
+import { openChatMedia,stepChatMedia,useChatMedia } from '../lib/chatMedia';
 import { useAppStore } from '../lib/store';
 import PackChat from './PackChat';
 
@@ -18,6 +19,8 @@ function show() {
 }
 afterEach(()=>{
     vi.restoreAllMocks();
+    useAppStore.getState().setPreviewFile(null);
+    useChatMedia.setState({files:[],dock:null});
     useAppStore.getState().setContentPreviewFile(null);
 });
 
@@ -51,3 +54,48 @@ it('retries adding a captioned attachment without duplicating the upload',async(
     expect(put).toHaveBeenCalledWith('/files/54/description',{description:'عکس سفر'});
     view.unmount();
 });
+
+it('updates a note in place while preserving an unsent draft',async()=>{
+    const patch=vi.spyOn(api,'patch').mockResolvedValue({data:{content:'متن تازه'}});
+    const view=show();
+    await view.findByText('برنامهٔ سفر');
+    const input=view.getByLabelText('متن پیام');
+    fireEvent.change(input,{target:{value:'پیش‌نویس'}});
+    fireEvent.click(view.getByTitle('ویرایش متن'));
+    expect(input).toHaveValue('برنامهٔ سفر');
+    fireEvent.change(input,{target:{value:'متن تازه'}});
+    fireEvent.click(view.getByLabelText('ذخیره تغییرات'));
+    await view.findByText('متن تازه');
+    expect(patch).toHaveBeenCalledWith('/files/42/text',{content:'متن تازه'});
+    expect(input).toHaveValue('پیش‌نویس');
+    view.unmount();
+});
+
+it('filters tags and posts directly to the drawer without creating a pack', async()=>{
+    const post=vi.spyOn(api,'post').mockResolvedValue({data:{id:50}});
+    const room={...pack,parent_folder_id:7,items:[{...pack.items[1],file:{...pack.items[1].file,tags:['کتاب']}}, {...pack.items[1],id:8,file:{...pack.items[1].file,id:99,file_name:'سفر.jpg'}}]};
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <PackChat drawer pack={room} menu={vi.fn()} toggle={vi.fn()} thumbnail={()=>null}/>
+    </QueryClientProvider>);
+    fireEvent.click(view.getAllByText('#کتاب')[0]);
+    expect(view.queryByText('سفر.jpg')).toBeNull();
+    fireEvent.change(view.getByLabelText('متن پیام'),{target:{value:'سلام'}});
+    fireEvent.click(view.getByLabelText('ذخیره در کشو'));
+    await waitFor(()=>expect(view.getByLabelText('متن پیام')).toHaveValue(''));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((post.mock.calls[0][1] as FormData).get('folder_id')).toBe('7');
+    view.unmount();
+});
+
+it('keeps mixed swipe order independent from continuous video playback',()=>{
+    const files=['video','image','audio','video'].map((file_type,id)=>({...pack.items[1].file,id:id+1,file_type} as typeof pack.items[1]['file']));
+    openChatMedia(files[0],files);
+    expect(useAppStore.getState().playQueue.map(f=>f.id)).toEqual([1,4]);
+    stepChatMedia(1,1);
+    expect(useAppStore.getState().contentPreviewFile?.id).toBe(2);
+    expect(useAppStore.getState().previewFile).toBeNull();
+    stepChatMedia(2,1);
+    expect(useAppStore.getState().contentPreviewFile).toBeNull();
+    expect(useAppStore.getState().playQueue.map(f=>f.id)).toEqual([3]);
+});
+

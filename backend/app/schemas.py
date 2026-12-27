@@ -111,6 +111,7 @@ class FileCreate(FileBase):
 
 
 class FileUpdate(BaseModel):
+    artist: Optional[str] = Field(default=None, max_length=512)
     file_name: Optional[str] = None
     description: Optional[str] = None
     folder_id: Optional[int] = None
@@ -192,6 +193,7 @@ class SavedFiltersUpdate(BaseModel):
 
 
 class FileResponse(FileBase):
+    artist: Optional[str] = None
     id: int
     user_id: int
     folder_id: Optional[int] = None
