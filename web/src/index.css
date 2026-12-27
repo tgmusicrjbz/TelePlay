@@ -573,19 +573,26 @@ input[dir="ltr"], textarea[dir="ltr"], select[dir="ltr"] {
   animation: modal-rise-in .14s ease-out both;
 }
 
-.app-toast {
-  background: rgb(var(--dark-900) / .985);
-  box-shadow: 0 14px 40px rgb(0 0 0 / .28), inset 0 1px 0 rgb(var(--app-white) / .045);
-  transition: opacity .18s ease, transform .18s ease;
+html .app-toast {
+  --notice: var(--accent-ink, var(--primary-200));
+  --offset: -10px;
+  color: rgb(var(--dark-100));
+  background: rgb(var(--dark-900));
+  border-radius: 18px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / .22);
+  touch-action: pan-y;
+  transition: transform 240ms cubic-bezier(.23,1,.32,1), opacity 160ms ease-out;
 }
-
-.toast-lifetime {
-  animation-name: toast-lifetime;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
+.app-toast[data-kind="error"] { --notice: 253 144 147; }
+.app-toast[data-kind="success"] { --notice: 94 217 169; }
+.light .app-toast[data-kind="error"] { --notice: 175 30 54; }
+.light .app-toast[data-kind="success"] { --notice: 4 112 79; }
+.app-toast .toast-symbol { background: rgb(var(--notice) / .14); color: rgb(var(--notice)); }
+@media (min-width: 768px) { html .app-toast { --offset: 10px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .app-toast[data-leaving="true"] { transform: translateY(var(--offset)) scale(.98); }
+  @starting-style { html .app-toast { opacity: 0 !important; transform: translateY(var(--offset)) scale(.97); } }
 }
-
-@keyframes toast-lifetime { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 @keyframes modal-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modal-rise-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
@@ -1096,7 +1103,7 @@ a,
 }
 .action-sheet :is([data-pack-menu-actions], .grid:has(> .context-action-tile)) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: 7px;
 }
 .action-sheet .context-footer { padding-block: 4px; }
 .action-sheet:is(.cabinet-context-menu, .playlist-menu, [data-pack-context-menu]) :is(.context-menu-item, .context-action-tile) {
@@ -1104,9 +1111,9 @@ a,
   padding: 8px;
   align-items: center;
   gap: 14px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
+  border: 1px solid rgb(var(--app-white) / .115);
+  border-radius: 12px;
+  background: rgb(var(--app-white) / .035);
   font-size: 14px;
 }
 .cabinet-context-menu .context-action-tile,
@@ -1463,3 +1470,27 @@ bdi {
 .chat-message { -webkit-touch-callout: none; }
 @media (pointer: coarse) { .chat-message, .chat-message * { -webkit-user-select: none; user-select: none; } }
 .cabinet-context-menu .context-action-icon > svg { width: 23px; height: 23px; }
+
+.chat-history[data-paper="day"] { --paper: radial-gradient(ellipse at top left,#f5df9b,transparent 70%),linear-gradient(155deg,#95d691,#82c7af 55%,#ccdc8f); }
+.chat-history[data-paper="night"] { --paper: radial-gradient(ellipse at bottom right,#514579,transparent 68%),linear-gradient(165deg,#112139,#184456); }
+.chat-history[data-paper="sky"] { --paper: radial-gradient(ellipse at top right,#c4f2ed,transparent 70%),linear-gradient(145deg,#84c7ef,#8dabe5); }
+.chat-history[data-paper="rose"] { --paper: radial-gradient(ellipse at top left,#ffdaa2,transparent 64%),linear-gradient(155deg,#edafbc,#bc9ada); }
+.chat-history:is([data-paper="day"],[data-paper="night"],[data-paper="sky"],[data-paper="rose"]) {
+  background-image: url('/telegram-pattern.svg'),var(--paper);
+  background-blend-mode: soft-light, normal;
+  background-size: 410px auto,cover;
+  background-position: center;
+}
+button.chat-history { background-size: 230px auto,cover !important; }
+.chat-history .chat-message:not([data-selected="true"]) {
+  background-color: color-mix(in srgb, var(--bubble, rgb(var(--primary-500))) 15%,rgb(var(--dark-900)));
+  color: rgb(var(--dark-100));
+}
+.chat-history[data-style="square"] .chat-message { border-radius: 6px; }
+.chat-history[data-style="compact"] .chat-message { border-radius: 10px; padding: 1px; }
+.chat-history[data-style="compact"] .chat-body { font-size: 14px; line-height: 1.55; padding-top: 4px; }
+.chat-history[data-style="compact"] .chat-thread { gap: 4px; }
+.chat-message footer button { min-width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; }
+.chat-message footer button:is(:focus-visible,:active) { background: rgb(var(--primary-500)/.15); }
+:root .chat-composer .chat-accent { color: rgb(var(--accent-ink, var(--primary-200))); }
+:root .chat-composer .chat-mic { background: rgb(var(--primary-500)/.15); border-radius: 50%; }

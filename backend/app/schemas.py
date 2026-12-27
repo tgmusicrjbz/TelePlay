@@ -111,6 +111,7 @@ class FileCreate(FileBase):
 
 
 class FileUpdate(BaseModel):
+    lyrics: Optional[str] = Field(default=None, max_length=50_000)
     artist: Optional[str] = Field(default=None, max_length=512)
     file_name: Optional[str] = None
     description: Optional[str] = None
@@ -127,6 +128,7 @@ class FileDescriptionUpdate(BaseModel):
 
 
 class BatchFileUpdate(BaseModel):
+    prefer_text_view: Optional[bool] = None
     ids: List[int] = Field(min_length=1, max_length=500)
     description_mode: Optional[Literal["set", "append", "clear"]] = None
     description: Optional[str] = None

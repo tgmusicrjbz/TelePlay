@@ -234,8 +234,10 @@ async def lifespan(app: FastAPI):
         logger.warning("Local development mode is active: external Telegram, Drive and monitor workers are disabled")
     else:
         from .instagram_inbox import run_instagram_token_refresh_scheduler
+        from .lyrics_worker import run_lyrics_backfill
         tasks.append(asyncio.create_task(start_external_workers(), name="external-startup"))
         tasks.append(asyncio.create_task(run_instagram_token_refresh_scheduler(), name="instagram-token-refresh"))
+        tasks.append(asyncio.create_task(run_lyrics_backfill(), name="lyrics-backfill"))
 
     try:
         yield

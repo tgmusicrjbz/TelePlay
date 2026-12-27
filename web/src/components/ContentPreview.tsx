@@ -21,7 +21,7 @@ import {shortcutAction} from '../lib/keyboardShortcuts';
 import {applyInlineStyleChange,highlightColors,InlineSourceSelection,InlineStyleChange,rangeForInlineSelection,removeInlineSelection,repairLegacyInlineStyles,resolveInlineSelection,sourceStyleAt,textColors,updateInlineStyle} from '../lib/inlineTextStyles';
 
 const Reader = lazy(() => import('./MarkdownContent'));
-const Inline = lazy(() => import('./MarkdownContent').then(module => ({default:module.MarkdownInline})));
+const Inline = lazy(() => import('./MarkdownInline').then(module => ({default:module.MarkdownInline})));
 function MarkdownContent(props: React.ComponentProps<typeof Reader>) {
     return <Suspense fallback={<div className="whitespace-pre-wrap">{props.content}</div>}><Reader {...props}/></Suspense>;
 }

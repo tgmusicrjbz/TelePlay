@@ -311,6 +311,30 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             _require_telegram_two_factor(user, "000000")
         _require_telegram_two_factor(user, totp_code(secret))
 
+    async def test_caption_mode_batch_and_manual_lyrics_are_independent(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            song = self.make_file(user.id, self.folder_id, 991)
+            song.file_type = "audio"
+            song.description = "توضیح " * 100
+            song.artist = "نام آزمایشی"
+            photo = self.make_file(user.id, self.folder_id, 992)
+            photo.file_type, photo.description = "image", None
+            db.add_all([song, photo])
+            await db.commit()
+            self.assertFalse(song.prefer_text_view)
+            await update_file(song.id, FileUpdate(lyrics="یک\nدو"), db, user)
+            self.assertEqual(song.custom_lyrics, "یک\nدو")
+            self.assertEqual(song.description, "توضیح " * 100)
+            for enabled in (True, False):
+                await batch_update_files(BatchFileUpdate(ids=[photo.id, song.id], prefer_text_view=enabled), db, user)
+                self.assertEqual(song.prefer_text_view, enabled)
+                self.assertFalse(photo.prefer_text_view)
+            with self.assertRaises(HTTPException):
+                await update_file(photo.id, FileUpdate(lyrics="متن"), db, user)
+            await update_file(song.id, FileUpdate(lyrics=""), db, user)
+            self.assertIsNone(song.custom_lyrics)
+
     async def test_text_first_mode_persists_on_the_original_media(self):
         async with async_session() as db:
             user = await db.get(User, self.user_id)

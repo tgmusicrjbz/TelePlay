@@ -1,3 +1,5 @@
+import {rootDefault} from '../lib/visualDefaults';
+import OpenModeActions from './OpenModeActions';
 import SheetPresence from './SheetPresence';
 import { ControlHint } from './ContextualTooltip';
 import { Check, CheckSquare } from './Checks';
@@ -6,7 +8,8 @@ import FileTypePill from './FileTypePill';
 import ModalShell from './ModalShell';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { switchWorkspace } from '../lib/workspaces';
-import { MessageCircle as ChatIcon, UsersRound } from 'lucide-react';
+import { ArrowRightLeft, MessageSquareText as ChatIcon, UsersRound } from 'lucide-react';
+import { appearanceTab, useAppearance } from '../lib/appearance';
 import PasswordInput from './PasswordInput';
 import CabinetPopover from './CabinetPopover';
 /**
@@ -121,8 +124,6 @@ export default function FileBrowser() {
         return () => window.clearTimeout(timer);
     }, []);
     const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-    const {data:workspaces=[]} = useWorkspaces(backgroundReady || Boolean(activeWorkspaceId) || workspaceMenuOpen);
-    const activeSharedWorkspace = activeWorkspaceId ? workspaces.find(space=>space.user_id===activeWorkspaceId) : undefined;
     const {
         currentFolderId,
         setCurrentFolderId,
@@ -177,6 +178,11 @@ export default function FileBrowser() {
         setPlaylistFiles:state.setPlaylistFiles,startQueue:state.startQueue,
     })));
     const settingsViewport = useVisualViewport(activeSection==='settings');
+    const settingsView = useAppearance(state=>state.settingsView);
+    const inSettings = appearanceTab(activeSection,settingsView)==='settings';
+    const {data:workspaces=[]} = useWorkspaces(inSettings || Boolean(activeWorkspaceId));
+    useEffect(()=>{if(!inSettings)setWorkspaceMenuOpen(false)},[inSettings]);
+    const activeSharedWorkspace = activeWorkspaceId ? workspaces.find(space=>space.user_id===activeWorkspaceId) : undefined;
     useEffect(()=>{
         if(localStorage.getItem('komod-open-settings-after-login')!=='1') return;
         localStorage.removeItem('komod-open-settings-after-login');
@@ -451,7 +457,7 @@ export default function FileBrowser() {
     });
     const sortValue = serializeSort(sortCriteria.filter(item => item.field !== 'count'));
     const folderSortValue = serializeSort(sortCriteria.filter(item => ['name', 'created', 'updated', 'count'].includes(item.field)));
-    const [rootFilesMode, setRootFilesMode] = useState(() => localStorage.getItem('komod-root-files-mode') || 'folder');
+    const [rootFilesMode, setRootFilesMode] = useState(() => rootDefault());
     const [incomingFolderSetting, setIncomingFolderSetting] = useState(() => localStorage.getItem('komod-incoming-folder') || 'default');
     const {data:incomingPreferences}=useAccountPreferences();
     const { data: rootFolders } = useFolders(null, folderSortValue, false, showHidden, activeSection==='files'||showImportDrive||showImportLink);
@@ -587,7 +593,7 @@ export default function FileBrowser() {
     }, [showImportLink, metadataImportUrls]);
 
     useEffect(() => {
-        const refreshMode = () => setRootFilesMode(localStorage.getItem('komod-root-files-mode') || 'folder');
+        const refreshMode = () => setRootFilesMode(rootDefault());
         const refreshIncoming = () => setIncomingFolderSetting(localStorage.getItem('komod-incoming-folder') || 'default');
         window.addEventListener('komod-root-mode-changed', refreshMode);
         window.addEventListener('komod-incoming-folder-changed', refreshIncoming);
@@ -1754,6 +1760,7 @@ export default function FileBrowser() {
         onSelect={(id,multi)=>{if(multi)setSelectionMode(true);selectFile(id,selectionMode||multi)}}/>;
     const desktopSelectionButton = 'flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium text-dark-200 hover:bg-white/[.07] lg:px-3';
     const selectionExtraActions = (desktop: boolean) => <>
+        {!readOnlyWorkspace&&<OpenModeActions files={selectedFilesForActions} layout={desktop?'list':'icons'} close={cancelSelection}/>}
                                 {selectedPacksForActions.length===1&&selectedItems.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedPack(false)}><Boxes className="h-4 w-4"/><span className={desktop?'':'sr-only'}>بازکردن جعبه</span></button>}
                                 {selectedPacksForActions.length===1&&selectedItems.length===0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedPack(true)}><Pencil className="h-4 w-4"/><span className={desktop?'':'sr-only'}>ویرایش جعبه</span></button>}
                                 {selectedPacksForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>void saveSelectedPacks()}><DownloadCloud className="h-4 w-4"/><span className={desktop?'':'sr-only'}>ذخیره آفلاین</span></button>}
@@ -1855,8 +1862,8 @@ export default function FileBrowser() {
 
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
-                        {(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
-                            <UsersRound aria-hidden="true" className="h-5 w-5"/>
+                        {inSettings&&(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
+                            <ArrowRightLeft aria-hidden="true" className="h-5 w-5"/>
                         </button>}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
@@ -1957,7 +1964,7 @@ export default function FileBrowser() {
                             </CabinetPopover>}
                         </div>}
                     </div>
-                    {activeSection === 'files' && activeSharedWorkspace && <div className="mx-auto mb-3 flex max-w-7xl items-center gap-3 rounded-2xl border border-primary-400/20 bg-primary-500/[.07] px-3 py-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-500/15 text-primary-300"><UsersRound aria-hidden="true" className="h-5 w-5"/></span><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm text-primary-100">فضای {activeSharedWorkspace.name}</strong><p className="text-xs text-primary-100/60">{activeSharedWorkspace.permission==='write'?'اجازهٔ مشاهده و ذخیره داری':'این فضا فقط قابل مشاهده است'}</p></div><button className="rounded-xl bg-white/[.06] px-3 py-2 text-xs" onClick={()=>{localStorage.removeItem('komod-active-workspace');localStorage.removeItem('komod-active-workspace-permission');window.location.reload()}}>کمد من</button></div>}
+                    {activeSection === 'files' && activeSharedWorkspace && <div className="mx-auto mb-3 flex max-w-7xl items-center gap-3 rounded-2xl border border-primary-400/20 bg-primary-500/[.07] px-3 py-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-500/15 text-primary-300"><UsersRound aria-hidden="true" className="h-5 w-5"/></span><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm text-primary-100">فضای {activeSharedWorkspace.name}</strong><p className="text-xs text-primary-100/60">{activeSharedWorkspace.permission==='write'?'اجازهٔ مشاهده و ذخیره داری':'این فضا فقط قابل مشاهده است'}</p></div></div>}
                     {activeSection === 'files' && hiddenOnly && <div className="mx-auto mb-4 flex max-w-7xl items-center gap-3 rounded-2xl border border-amber-400/20 bg-amber-500/[.07] p-3 shadow-lg shadow-black/5"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-200"><EyeOff className="h-5 w-5"/></span><div className="min-w-0 flex-1"><strong className="block text-sm text-amber-100">فقط موارد مخفی</strong><p className="mt-0.5 truncate text-xs text-amber-100/60">{shownFolderCount+shownFileCount ? `${(shownFolderCount+shownFileCount).toLocaleString('fa-IR')} مورد پیدا شد` : 'مورد مخفی‌ای در این بخش نیست'}</p></div><button onClick={closeVaultItems} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/[.07] px-3 text-xs text-white transition hover:bg-white/[.12]"><ChevronRight className="h-4 w-4"/> بازگشت به کمد</button></div>}
                     {activeSection === 'files' && (
                         <div className="mx-auto mb-5 max-w-7xl">

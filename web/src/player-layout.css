@@ -297,6 +297,9 @@
   border-radius: 50%;
   flex: none;
 }
+.mini-bar-transport > button, .mini-bar-actions > button, .mini-toggle { padding: 0; }
+.mini-toggle .lucide-play, .mini-bar-play .lucide-play { transform: translateX(1px); }
+.chat-now-playing { background: rgb(var(--dark-900)); border-top: 1px solid rgb(var(--app-white) / .09); }
 .mini-bar-transport svg { fill: currentColor; width: 19px; height: 19px; }
 .mini-bar-transport .mini-bar-play {
   height: 42px;
@@ -323,7 +326,7 @@
 .mini-bar-progress span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--primary-500)); }
 .mini-bar-actions #komod-transfer-dock:empty { display: none; }
 @container mini-bar (min-width: 660px) {
-  .mini-bar-content { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); padding-inline: 16px; }
+  .mini-bar-content { display: grid; grid-template-columns: minmax(0,1fr) auto auto; padding-inline: 16px 8px; }
   .mini-bar-actions { justify-self: end; gap: 3px; }
   .mini-bar-actions::before { display: none; }
   .mini-bar-transport { gap: 8px; }

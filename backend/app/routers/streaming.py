@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select
+from sqlalchemy.orm import undefer
 from passlib.context import CryptContext
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -78,9 +79,12 @@ _compatible_video_status: dict[int, dict] = {}
 share_password_context = CryptContext(schemes=["pbkdf2_sha256"], pbkdf2_sha256__default_rounds=310_000, deprecated="auto")
 
 
-async def accessible_media_file(db: AsyncSession, file_id: int, user: User) -> File | None:
+async def accessible_media_file(db: AsyncSession, file_id: int, user: User, *, with_lyrics: bool = False) -> File | None:
     """Resolve owned media or media shared through an enabled group cabinet."""
-    file = (await db.execute(select(File).where(File.id == file_id))).scalar_one_or_none()
+    query = select(File).where(File.id == file_id)
+    if with_lyrics:
+        query = query.options(undefer(File.custom_lyrics), undefer(File.lyrics_source_url))
+    file = (await db.execute(query)).scalar_one_or_none()
     if file is None:
         return None
     if file.user_id == user.id:
@@ -586,23 +590,35 @@ async def get_audio_info(
     file_id: int, request: Request, response: Response,
     db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
 ):
-    file = await accessible_media_file(db, file_id, current_user)
+    file = await accessible_media_file(db, file_id, current_user, with_lyrics=True)
     if not file or file.file_type != "audio":
         raise HTTPException(status_code=404, detail="Audio not found")
     if file.is_hidden:
         require_vault_access(request, current_user)
+    lyrics = getattr(file, "custom_lyrics", None)
+    artist = getattr(file, "artist", None)
+    source_url = getattr(file, "lyrics_source_url", None)
+    extras = {"custom": True} if lyrics else {}
+    if lyrics and source_url:
+        extras["source_url"] = source_url
+    response.headers["Cache-Control"] = "private, no-store"
     await release_read(db)
-    message = await storage_message(file)
-    if not message:
-        raise HTTPException(status_code=404, detail="Message not found")
+    if lyrics and artist:
+        return {"artist": artist, "lyrics": lyrics, **extras}
     try:
+        message = await storage_message(file)
+        if not message:
+            raise HTTPException(status_code=404, detail="Message not found")
         metadata = await _audio_metadata(file, message)
-    except MetadataReadError as exc:
+    except (MetadataReadError, HTTPException) as exc:
+        if lyrics:
+            return {"artist": artist, "lyrics": lyrics, **extras}
+        if isinstance(exc, HTTPException):
+            raise
         raise HTTPException(status_code=503, detail="Audio metadata temporarily unavailable") from exc
     performer = getattr(message.audio, "performer", None)
-    response.headers["Cache-Control"] = "private, no-store"
-    return {"artist": getattr(file, "artist", None) or metadata.artist or (performer or "").strip() or None,
-            "lyrics": metadata.lyrics}
+    return {"artist": artist or metadata.artist or (performer or "").strip() or None,
+            "lyrics": lyrics or metadata.lyrics, **extras}
 
 
 @router.get("/{file_id:int}/thumbnail")

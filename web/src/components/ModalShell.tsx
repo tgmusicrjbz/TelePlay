@@ -1,7 +1,7 @@
 import { slideSheet } from './SheetPresence';
 import { useLayoutEffect, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Minimize2, X } from 'lucide-react';
+import { ArrowRight, Minimize2, X } from 'lucide-react';
 import { useVisualViewport } from '../lib/useVisualViewport';
 
 type ModalShellProps = {
@@ -16,11 +16,12 @@ type ModalShellProps = {
     bodyClassName?: string;
     zIndex?: number;
     fitVisualViewport?: boolean;
+    back?: boolean;
 };
 
 const widths = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-4xl', fullscreen: 'h-dvh max-h-dvh max-w-none' };
 
-export default function ModalShell({ title, children, onClose, icon, subtitle, footer, width = 'md', danger = false, bodyClassName = '', zIndex = 180, fitVisualViewport = false }: ModalShellProps) {
+export default function ModalShell({ title, children, onClose, icon, subtitle, footer, width = 'md', danger = false, bodyClassName = '', zIndex = 180, fitVisualViewport = false, back = false }: ModalShellProps) {
     const viewport = useVisualViewport(fitVisualViewport);
     const dialogRef = useRef<HTMLElement>(null);
     const closeRef = useRef(onClose);
@@ -76,16 +77,16 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
         };
     }, []);
 
-    const closeLabel = fullscreen ? 'خروج از تمام‌صفحه' : 'بستن پنجره';
+    const closeLabel = back?'بازگشت':fullscreen ? 'خروج از تمام‌صفحه' : 'بستن پنجره';
     const modal = (
         <div className={`modal-backdrop fixed inset-0 flex items-end justify-center ${fullscreen ? '' : 'sm:items-center sm:p-4'}`} style={viewport ? { zIndex, top: viewport.top, bottom: 'auto', height: viewport.height } : { zIndex }} onMouseDown={dismiss}>
             <section ref={dialogRef} tabIndex={-1} dir="rtl" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={subtitle ? subtitleId : undefined} className={`modal-surface flex w-full ${widths[width]} flex-col overflow-hidden outline-none ${fullscreen ? '' : 'max-h-[92dvh] rounded-t-3xl sm:rounded-3xl'} ${viewport ? '!max-h-full' : ''}`} onMouseDown={event => event.stopPropagation()}>
                 {danger && <div className="h-1 shrink-0 bg-gradient-to-l from-red-400 via-red-500 to-orange-400" />}
                 {!fullscreen && <span aria-hidden="true" className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/15 sm:hidden" />}
-                <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3 sm:px-5 sm:py-3.5">
+                <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3 sm:px-5 sm:py-3.5" style={back?{paddingTop:'calc(.75rem + env(safe-area-inset-top))'}:undefined}>
                     {icon && <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${danger ? 'bg-red-500/10 text-red-300' : 'bg-primary-500/10 text-primary-300'} [&>svg]:h-5 [&>svg]:w-5`}>{icon}</span>}
                     <span className="min-w-0 flex-1"><strong id={titleId} className={`line-clamp-2 block break-words text-base leading-6 sm:truncate ${danger ? 'text-red-300' : 'text-white'}`}>{title}</strong>{subtitle && <small id={subtitleId} className="mt-0.5 line-clamp-2 block break-words text-xs leading-5 text-dark-400 sm:mt-1">{subtitle}</small>}</span>
-                    <button type="button" className="btn-icon h-9 w-9 shrink-0" onClick={dismiss} aria-label={closeLabel} title={fullscreen ? closeLabel : undefined}>{fullscreen ? <Minimize2 className="h-4 w-4"/> : <X className="h-4 w-4" />}</button>
+                    <button type="button" className={back?'btn-icon order-first h-11 w-11 shrink-0':'btn-icon h-9 w-9 shrink-0'} onClick={dismiss} aria-label={closeLabel} title={fullscreen ? closeLabel : undefined}>{back?<ArrowRight size={22}/>:fullscreen ? <Minimize2 className="h-4 w-4"/> : <X className="h-4 w-4" />}</button>
                 </header>
                 <div className={`modal-scroll-body min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 ${bodyClassName}`}>{children}</div>
                 {footer && <footer className="modal-footer grid shrink-0 gap-2 border-t border-white/[.07] px-3 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3 sm:flex sm:justify-end sm:px-5 sm:pb-3">{footer}</footer>}

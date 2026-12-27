@@ -1,18 +1,19 @@
+import {getDefaults} from './visualDefaults';
 import { useSyncExternalStore } from 'react';
 
 export type DisplayFields={fileDescription:boolean;fileTags:boolean;fileType:boolean;fileSize:boolean;fileDuration:boolean;fileProgress:boolean;folderCount:boolean;folderDescription:boolean;statusBadges:boolean;fileDate:boolean;folderDate:boolean};
 export type CardDisplayPreferences = DisplayFields & { splitDrawerContents:boolean; desktopList?:DisplayFields; mobileList?:DisplayFields };
 export const defaultCardDisplay:CardDisplayPreferences={fileDescription:true,fileTags:true,fileType:true,fileSize:true,fileDuration:true,fileProgress:true,folderCount:true,folderDescription:true,statusBadges:true,fileDate:false,folderDate:true,splitDrawerContents:true};
 const key='komod-card-display';
-function readPreferences():CardDisplayPreferences{try{return {...defaultCardDisplay,...JSON.parse(localStorage.getItem(key)||'{}')}}catch{return defaultCardDisplay}}
+function readPreferences():CardDisplayPreferences{try{return {...defaultCardDisplay,...getDefaults()?.cards,...JSON.parse(localStorage.getItem(key)||'{}')}}catch{return defaultCardDisplay}}
 let snapshot=readPreferences();
 const subscribers=new Set<()=>void>();
-const refresh=()=>{snapshot=readPreferences();subscribers.forEach(listener=>listener())};
-const storageRefresh=(event:StorageEvent)=>{if(event.key===key)refresh()};
+export const refreshCards=()=>{snapshot=readPreferences();subscribers.forEach(listener=>listener())};
+const storageRefresh=(event:StorageEvent)=>{if(event.key===key)refreshCards()};
 const subscribe=(listener:()=>void)=>{
     subscribers.add(listener);
-    if(subscribers.size===1){window.addEventListener('komod-card-display-changed',refresh);window.addEventListener('storage',storageRefresh)}
-    return()=>{subscribers.delete(listener);if(!subscribers.size){window.removeEventListener('komod-card-display-changed',refresh);window.removeEventListener('storage',storageRefresh)}};
+    if(subscribers.size===1){window.addEventListener('komod-card-display-changed',refreshCards);window.addEventListener('storage',storageRefresh)}
+    return()=>{subscribers.delete(listener);if(!subscribers.size){window.removeEventListener('komod-card-display-changed',refreshCards);window.removeEventListener('storage',storageRefresh)}};
 };
 export function getCardDisplayPreferences():CardDisplayPreferences{return snapshot}
 export function saveCardDisplayPreferences(value:CardDisplayPreferences){snapshot={...defaultCardDisplay,...value};localStorage.setItem(key,JSON.stringify(snapshot));window.dispatchEvent(new Event('komod-card-display-changed'))}

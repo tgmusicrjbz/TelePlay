@@ -1,3 +1,4 @@
+import {getDefaults} from './visualDefaults';
 export const colorThemes = {
     violet: { label: 'بنفش', dot: '#a855f7', shades: ['250 245 255','243 232 255','233 213 255','216 180 254','192 132 252','168 85 247','147 51 234','124 58 237','107 33 168','88 28 135','59 7 100'] },
     blue: { label: 'آبی', dot: '#3b82f6', shades: ['239 246 255','219 234 254','191 219 254','147 197 253','96 165 250','59 130 246','37 99 235','29 78 216','30 64 175','30 58 138','23 37 84'] },
@@ -27,7 +28,7 @@ export type AppearanceMode = keyof typeof appearanceThemes;
 export const isLightAppearance = (mode: AppearanceMode) => ['light','paper','mist','lavender'].includes(mode);
 
 export const getStoredAppearanceMode = (): AppearanceMode => {
-    const stored = localStorage.getItem('komod-appearance-mode');
+    const stored = localStorage.getItem('komod-appearance-mode')??getDefaults()?.classicMode;
     return stored && stored in appearanceThemes ? stored as AppearanceMode : 'dark';
 };
 export const applyAppearanceMode = (mode: AppearanceMode) => {
@@ -39,7 +40,7 @@ export const applyAppearanceMode = (mode: AppearanceMode) => {
 };
 
 export const getStoredTheme = (): ActiveTheme => {
-    const saved = localStorage.getItem('komod-color-theme');
+    const saved = localStorage.getItem('komod-color-theme')??getDefaults()?.classicTheme;
     return saved === 'custom' || (saved && Object.prototype.hasOwnProperty.call(colorThemes, saved)) ? saved as ActiveTheme : 'violet';
 };
 
@@ -98,6 +99,6 @@ export const applyCustomTheme = (hex: string) => {
     catch { /* The selected palette still works when storage is full. */ }
 };
 export const applyTheme = (theme: ActiveTheme) => {
-    if (theme === 'custom') { applyCustomTheme(localStorage.getItem('komod-custom-color') || '#a855f7'); return; }
+    if (theme === 'custom') { applyAccent(localStorage.getItem('komod-custom-color') || getDefaults()?.customColor || '#a855f7'); return; }
     applyPalette(colorThemes[theme].shades);
 };

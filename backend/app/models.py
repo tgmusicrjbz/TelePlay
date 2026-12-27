@@ -483,6 +483,9 @@ class File(Base):
     file_name: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text)
     artist: Mapped[Optional[str]] = mapped_column(String(512))
+    custom_lyrics: Mapped[Optional[str]] = mapped_column(Text, deferred=True)
+    lyrics_source_url: Mapped[Optional[str]] = mapped_column(Text, deferred=True)
+    lyrics_lookup_after: Mapped[Optional[datetime]] = mapped_column(DateTime, deferred=True)
     # When enabled, opening this attachment shows its caption as the primary
     # document while the original media remains available from that document.
     prefer_text_view: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

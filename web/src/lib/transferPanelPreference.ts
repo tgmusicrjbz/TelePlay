@@ -1,10 +1,11 @@
+import {getDefaults} from './visualDefaults';
 export type TransferPanelDefault = 'open' | 'row';
 
 export const TRANSFER_PANEL_DEFAULT_KEY = 'komod-transfer-panel-default';
 export const TRANSFER_PANEL_DEFAULT_CHANGED = 'komod-transfer-panel-default-changed';
 
 export function getTransferPanelDefault(): TransferPanelDefault {
-    const stored = localStorage.getItem(TRANSFER_PANEL_DEFAULT_KEY);
+    const stored = localStorage.getItem(TRANSFER_PANEL_DEFAULT_KEY)??getDefaults()?.transfers;
     return stored === 'row' || stored === 'column' ? 'row' : 'open';
 }
 

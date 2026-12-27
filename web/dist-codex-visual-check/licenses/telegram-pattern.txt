@@ -1,0 +1,4 @@
+telegram-pattern.svg is the uncompressed background.tgv from Telegram Desktop.
+https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/Resources/art/background.tgv
+Copyright Telegram Desktop contributors. Distributed separately under the Telegram Desktop license.
+https://github.com/telegramdesktop/tdesktop/blob/dev/LICENSE

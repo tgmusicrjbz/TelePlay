@@ -1,17 +1,40 @@
-import { useState } from 'react';
-import { Check, Pencil, Upload } from 'lucide-react';
-import type { Pack } from '../lib/api';
+import { useMemo, useState } from 'react';
+import { ChevronDown, FileText, Music, Palette, Pencil, Play, Upload } from 'lucide-react';
+import { formatDuration, formatFileSize, type Pack, type PackItem } from '../lib/api';
+import { useCaptionFilter } from './TagChips';
 import ModalShell from './ModalShell';
+import { PaperChoices } from './ChatAppearance';
+import { ChatThumbnail } from './ChatThumbnail';
 
 export type ChatRoom=Pick<Pack,'id'|'name'|'description'|'items'|'parent_folder_id'|'cover_url'>;
 type Props={
     room:ChatRoom;drawer:boolean;close:()=>void;edit?:()=>void;
-    wallpaper:string;choose:(paper:string)=>void;filter:(kind:string)=>void;
+    wallpaper:string|null;choose:(paper:string|null)=>void;open:(item:PackItem)=>void;loading?:boolean;
 };
 
-export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,filter}:Props){
+const sections=[
+    ['media','عکس و ویدیو'],['audio','صدا'],['document','فایل‌ها'],['text','متن‌ها'],
+] as const;
+
+export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,open,loading}:Props){
     const [error,setError]=useState('');
-    function select(value:string){
+    const [active,setActive]=useState<string>();
+    const [limit,setLimit]=useState(48);
+    const caption=useCaptionFilter();
+    const groups=useMemo(()=>{
+        const result:Record<string,PackItem[]>={media:[],audio:[],document:[],text:[]};
+        for(const item of room.items){
+            const kind=item.file.file_type;
+            const key=kind==='image'||kind==='video'?'media':kind==='text'||kind==='audio'?kind:'document';
+            result[key].push(item);
+        }
+        for(const values of Object.values(result))values.reverse();
+        return result;
+    },[room.items]);
+    const tabs=sections.filter(([key])=>groups[key].length);
+    const current=active&&groups[active].length?active:tabs[0]?.[0];
+    const items=groups[current]||[];
+    function select(value:string|null){
         try{choose(value);setError('')}catch{setError('فضای ذخیرهٔ این دستگاه کافی نیست.')}
     }
     async function upload(file:File){
@@ -28,34 +51,58 @@ export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,fil
         }catch{setError('تصویر خوانده نشد. عکس دیگری انتخاب کن.')}
         finally{URL.revokeObjectURL(url)}
     }
-    return <ModalShell title={drawer?'مشخصات کشو':'مشخصات جعبه'} zIndex={250} onClose={close}>
-        <div className="flex items-center gap-3">
-            <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl bg-primary-500/15 text-3xl text-primary-200">
-                {room.cover_url?<img src={room.cover_url} className="h-full w-full object-cover" alt=""/>:room.name[0]}
-            </span>
-            <div className="min-w-0 flex-1"><h2 dir="auto" className="break-words text-right text-lg font-bold">{room.name}</h2>
-                <p className="text-sm text-dark-300">{room.items.length.toLocaleString('fa-IR')} مورد</p></div>
-            {edit&&<button className="btn-icon" aria-label="ویرایش مشخصات" onClick={()=>{close();edit()}}><Pencil size={19}/></button>}
-        </div>
-        {room.description&&<p dir="auto" className="mt-4 whitespace-pre-wrap break-words text-right text-sm leading-7">{room.description}</p>}
-        <h3 className="mb-2 mt-5 text-sm font-bold">نمایش بر اساس نوع</h3>
-        <div className="flex flex-wrap gap-2">
-            {Object.entries({'':'همه',image:'عکس',video:'ویدیو',audio:'صدا',document:'فایل',text:'متن'}).map(([key,name])=>{
-                const count=room.items.filter(item=>!key||item.file.file_type===key).length;
-                return count>0&&<button className="rounded-xl bg-dark-800 px-3 py-2 text-sm" key={key} onClick={()=>filter(key)}>{name} <span className="mr-1 text-primary-200">{count.toLocaleString('fa-IR')}</span></button>;
-            })}
-        </div>
-        <h3 className="mb-2 mt-6 text-sm font-bold">پس‌زمینهٔ چت در این دستگاه</h3>
-        <div className="grid grid-cols-5 gap-2">
-            {Object.entries({'':'ساده',sea:'دریا',plum:'آلو',sand:'شن'}).map(([key,name])=>
-                <button key={key} aria-label={name} aria-pressed={wallpaper===key} onClick={()=>select(key)} data-paper={key}
-                    className="chat-history grid h-20 place-items-center rounded-xl bg-dark-950 aria-pressed:ring-2 aria-pressed:ring-primary-400">
-                    {wallpaper===key&&<Check size={19}/>}
+    return <ModalShell title={drawer?'مشخصات کشو':'مشخصات جعبه'} width="fullscreen" back zIndex={250} onClose={close} bodyClassName="!p-0">
+        <div className="mx-auto max-w-3xl pb-[max(2rem,env(safe-area-inset-bottom))]">
+            <div className="relative flex flex-col items-center px-5 pb-5 pt-6">
+                <span className="grid h-28 w-28 place-items-center overflow-hidden rounded-full bg-primary-500/15 text-4xl font-bold text-primary-200 sm:h-36 sm:w-36">
+                    {room.cover_url?<img src={room.cover_url} className="h-full w-full object-cover" alt="کاور"/>:room.name?.[0]}
+                </span>
+                <h2 dir="auto" className="mt-4 max-w-full text-center text-xl font-bold [overflow-wrap:anywhere]">{room.name}</h2>
+                <p className="mt-1 text-sm text-dark-300">{room.items.length.toLocaleString('fa-IR')} مورد</p>
+                {edit&&<button className="absolute left-4 top-4 flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm text-primary-200" aria-label="ویرایش مشخصات" onClick={()=>{close();edit()}}><Pencil size={17}/>ویرایش</button>}
+            </div>
+            {room.description&&<p dir="auto" className="mx-5 mb-5 select-text whitespace-pre-wrap text-right text-sm leading-7 [overflow-wrap:anywhere]">{room.description}</p>}
+            <details className="group mx-4 mb-4 border-y border-white/10">
+                <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 text-sm"><Palette size={19} className="text-primary-200"/>پس‌زمینهٔ این چت<ChevronDown size={18} className="mr-auto group-open:rotate-180"/></summary>
+                <PaperChoices value={wallpaper===null?'':wallpaper||'plain'} choose={select}/>
+                <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                    <button aria-pressed={wallpaper===null} className="min-h-11 rounded-xl px-3 aria-pressed:bg-primary-500/15 aria-pressed:text-primary-200" onClick={()=>select(null)}>طبق تنظیمات چت</button>
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-primary-200 focus-within:ring-2">
+                        <Upload size={18}/>{wallpaper?.startsWith('data:')?'تغییر عکس شخصی':'انتخاب عکس شخصی'}
+                        <input className="sr-only" type="file" accept="image/*" aria-label="آپلود پس‌زمینه" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file)}}/>
+                    </label>
+                </div>
+                {error&&<p role="alert" className="mb-3 text-sm text-red-300">{error}</p>}
+            </details>
+            {loading&&<p role="status" className="px-5 py-2 text-sm text-dark-300">در حال دریافت موارد قدیمی‌تر…</p>}
+            {tabs.length>0?<nav aria-label="محتوای چت" className="sticky top-0 z-10 flex overflow-x-auto bg-dark-900 px-2">
+                {tabs.map(([key,label])=><button key={key} aria-pressed={current===key} className="min-h-12 shrink-0 grow border-b-2 border-transparent px-3 text-sm text-dark-300 aria-pressed:border-primary-400 aria-pressed:text-primary-200"
+                    onClick={()=>{setActive(key);setLimit(48)}}>
+                    {label} <span className="mr-1 text-xs">{groups[key].length.toLocaleString('fa-IR')}</span>
                 </button>)}
-            <label className="grid cursor-pointer place-items-center rounded-xl bg-dark-800 text-primary-200 focus-within:ring-2">
-                <Upload size={20}/><input className="sr-only" type="file" accept="image/*" aria-label="آپلود پس‌زمینه" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file)}}/>
-            </label>
+            </nav>:!loading&&<p className="py-6 text-center text-sm text-dark-300">هنوز فایلی در این چت نیست.</p>}
+            <div className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
+                {items.slice(0,limit).map(item=>{
+                    const file=item.file;
+                    const detail=caption(item.caption||file.description)||file.artist;
+                    return current==='media'?<button key={item.id} className="relative grid aspect-square min-w-0 place-items-center overflow-hidden bg-dark-800" aria-label={file.file_name} onClick={()=>open(item)}>
+                        <ChatThumbnail file={file}/>
+                        {file.file_type==='video'&&<span className="absolute bottom-1 left-1 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-1 text-xs text-white" dir="ltr">
+                            <Play size={12} fill="currentColor"/>{!!file.duration&&formatDuration(file.duration)}
+                        </span>}
+                    </button>:<button key={item.id} className="flex w-full items-center gap-3 py-3 text-right" onClick={()=>open(item)}>
+                        <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-200">
+                            {current==='audio'?(file.thumbnail_url?<ChatThumbnail file={file}/>:<Music size={20}/>):<FileText size={20}/>}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                            <bdi className="block truncate text-sm font-medium">{file.file_name}</bdi>
+                            {detail&&<bdi className="line-clamp-2 text-xs leading-6 text-dark-300 [overflow-wrap:anywhere]">{detail}</bdi>}
+                        </span>
+                        <bdi dir="ltr" className="text-xs text-dark-300">{file.duration?formatDuration(file.duration):formatFileSize(file.file_size)}</bdi>
+                    </button>;
+                })}
+            </div>
+            {items.length>limit&&<button className="btn-secondary my-3 w-full" onClick={()=>setLimit(n=>n+48)}>نمایش بیشتر</button>}
         </div>
-        {error&&<p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
     </ModalShell>;
 }

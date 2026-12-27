@@ -1,33 +1,29 @@
-import CabinetPopover from './CabinetPopover';
+import { useAppearance } from '../lib/appearance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, CheckSquare, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
-import { api, canPreviewText, formatDuration, PackItem, TelegramFile } from '../lib/api';
+import { ArrowDown, ArrowRight, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
+import { canPreviewText, formatDuration, PackItem, TelegramFile } from '../lib/api';
 import { openChatMedia, useChatMedia } from '../lib/chatMedia';
 import ChatComposer, {type ChatEdit} from './ChatComposer';
 import ChatProfile, {type ChatRoom} from './ChatProfile';
 import { useVisibleTags } from './TagChips';
-import { getOfflineText } from '../lib/offline';
+import { useChatTexts } from '../lib/useChatTexts';
 import { useAppStore } from '../lib/store';
 import { useCaptionFilter } from './TagChips';
-import { MarkdownInline } from './MarkdownContent';
+import { MarkdownInline } from './MarkdownInline';
 
 const day = new Intl.DateTimeFormat('fa-IR', {year:'numeric',month:'long',day:'numeric'});
 const clock = new Intl.DateTimeFormat('fa-IR', {hour:'2-digit',minute:'2-digit'});
 const normalize = (s:string) => s.toLowerCase().replace(/[يى]/g,'ی').replace(/ك/g,'ک')
     .replace(/[\u064b-\u065f]/g,'').replace(/[\s\u200c]+/g,' ').trim();
 
-async function loadText(file:TelegramFile, signal:AbortSignal) {
-    if (!navigator.onLine) {
-        const cached = await getOfflineText(file.id);
-        if (cached) return cached.content;
-        throw new Error('offline');
-    }
-    return (await api.get<{content:string}>(`/files/${file.id}/text`, {signal})).data.content;
-}
+const pageSize=24;
 
 interface ChatProps {
     pack:ChatRoom;
     drawer?:boolean;
+    total?:number;
+    historyLoading?:boolean;
+    requestHistory?:(count:number)=>void;
     close?:()=>void;
     actions?:React.ReactNode;
     onEditRoom?:()=>void;
@@ -39,8 +35,7 @@ interface ChatProps {
     clearSelection?:()=>void;
 }
 
-export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelection,drawer=false,close,actions,onEditRoom,refresh}:ChatProps) {
-    const [options,setOptions]=useState<{anchor:HTMLElement;id:number}>();
+export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelection,drawer=false,total,historyLoading=false,requestHistory,close,actions,onEditRoom,refresh}:ChatProps) {
     const hold=useRef<{timer:number;x:number;y:number}>();
     const held=useRef(false);
     function cancelHold(){
@@ -54,7 +49,9 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
     const [kind,setKind]=useState('');
     const [profile,setProfile]=useState(false);
     const wallpaperKey=['komod-wallpaper',localStorage.getItem('komod-current-account'),localStorage.getItem('komod-active-workspace'),drawer?'drawer':'pack',pack.id].join(':');
-    const [wallpaper,setWallpaper]=useState(()=>localStorage.getItem(wallpaperKey)||'');
+    const {chatPaper,chatStyle,chatColor}=useAppearance(state=>state.prefs);
+    const [override,setWallpaper]=useState(()=>localStorage.getItem(wallpaperKey));
+    const wallpaper=override===null?chatPaper:override||'plain';
     const visibleTags=useVisibleTags();
     const dock=useRef<HTMLDivElement>(null);
     useLayoutEffect(()=>{
@@ -62,50 +59,55 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         return ()=>useChatMedia.setState({dock:null,files:[]});
     },[]);
     const [query,setQuery] = useState('');
-    const [texts,setTexts] = useState<Record<number,string|null>>({});
-    const [retry,setRetry] = useState(0);
+    const [limit,setLimit]=useState(pageSize);
+    const beforePrepend=useRef<{height:number;top:number}>();
     const [away,setAway] = useState(false);
     const bottom = useRef(true);
     const list = useRef<HTMLDivElement>(null);
-    const preview = useAppStore(state=>state.contentPreviewFile);
     const caption = useCaptionFilter();
-    const loaded = useRef(new Map<number,string>());
-    const files = useMemo(()=>pack.items.filter(item=>canPreviewText(item.file)),[pack.items]);
-    useEffect(()=>{
-        if(preview && canPreviewText(preview)) {
-            loaded.current.delete(preview.id);
-            return;
-        }
-        const controller = new AbortController();
-        const pending = files.filter(({file})=>!loaded.current.has(file.id) || loaded.current.get(file.id)!==file.updated_at);
-        async function worker() {
-            while(pending.length && !controller.signal.aborted){
-                const {file} = pending.pop()!;
-                const value = await loadText(file,controller.signal).catch(()=>null);
-                if (controller.signal.aborted) return;
-                if(value!==null) loaded.current.set(file.id,file.updated_at);
-                setTexts(current=>({...current,[file.id]:value}));
-            }
-        }
-        for(let n=0;n<Math.min(3,files.length);n++) void worker();
-        return ()=>controller.abort();
-    },[files,retry,preview]);
-
-    const messages = useMemo(()=>pack.items.map(item=>{
-        const {file} = item;
-        const time = new Date(item.added_at || file.created_at);
-        const date = Number.isFinite(time.getTime()) ? day.format(time) : '';
-        const body = canPreviewText(file) ? texts[file.id] : '';
-        const note = caption(item.caption?.trim() || file.description)?.trim();
-        const content = [body,note!==body?note:null].filter(Boolean).join('\n\n');
-        const tags=visibleTags(file.tags);
-        return {item,content,date,time:date?clock.format(time):'',body,tags,search:normalize([file.file_name,content,...tags.map(t=>'#'+t)].join(' '))};
-    }),[pack.items,texts,caption,visibleTags]);
     const needle=normalize(query);
-    const tags=[...new Set(messages.flatMap(message=>message.tags))];
-    const results=messages.filter(m=>(!needle||m.search.includes(needle))&&(!tag||m.tags.includes(tag))&&(!kind||m.item.file.file_type===kind));
-    const gallery=results.filter(m=>['image','video','audio'].includes(m.item.file.file_type)).map(({item})=>item.caption?{...item.file,_packCaption:item.caption}:item.file);
     const filtered=Boolean(needle||tag||kind);
+    const hasGallery=useChatMedia(state=>state.files.length>0);
+    useEffect(()=>{
+        // Keep a page ahead of scrolling. Only library-wide actions need all metadata.
+        requestHistory?.(searchOpen||filtered||profile||hasGallery?Infinity:limit+pageSize);
+    },[requestHistory,searchOpen,filtered,profile,hasGallery,limit]);
+    const candidates=useMemo(()=>!kind&&!tag?pack.items:pack.items.filter(({file})=>
+        (!kind||file.file_type===kind)&&(!tag||visibleTags(file.tags).includes(tag))
+    ),[pack.items,kind,tag,visibleTags]);
+    // Only a full-text search needs note bodies outside the displayed range.
+    const requested=useMemo(()=>needle?candidates:filtered?candidates.slice(0,limit):candidates.slice(-limit),
+        [candidates,needle,filtered,limit]);
+    const {texts,loading:reading,failed,retry,save}=useChatTexts(requested);
+    const loading=reading||historyLoading;
+    const results=useMemo(()=>!needle?candidates:candidates.filter(({file,caption:custom})=>
+        normalize([file.file_name,texts[file.id],caption(custom?.trim()||file.description),
+            ...visibleTags(file.tags).map(t=>'#'+t)].join(' ')).includes(needle)
+    ),[candidates,needle,texts,caption,visibleTags]);
+    const visible=needle?results.slice(0,limit):requested;
+    const messages=useMemo(()=>visible.map(item=>{
+        const {file}=item;
+        const time=new Date(item.added_at||file.created_at);
+        const date=Number.isFinite(time.getTime())?day.format(time):'';
+        const body=canPreviewText(file)?texts[file.id]:'';
+        const note=caption(item.caption?.trim()||file.description)?.trim();
+        const content=[body,note!==body?note:null].filter(Boolean).join('\n\n');
+        return {item,content,date,time:date?clock.format(time):'',body,tags:visibleTags(file.tags)};
+    }),[visible,texts,caption,visibleTags]);
+    const tags=useMemo(()=>searchOpen?[...new Set(pack.items.flatMap(({file})=>visibleTags(file.tags)))]:[],
+        [searchOpen,pack.items,visibleTags]);
+    const gallery=useMemo(()=>results.filter(({file})=>['image','video','audio'].includes(file.file_type))
+        .map(({file,caption})=>caption?{...file,_packCaption:caption}:file),[results]);
+    const openedGallery=useRef<TelegramFile[]>();
+    useEffect(()=>{
+        const previous=openedGallery.current;
+        if(!drawer||!previous||previous!==useChatMedia.getState().files||gallery.length<=previous.length)return;
+        // An open gallery can gain older siblings as drawer pages arrive.
+        if(previous.every((file,i)=>file.id===gallery[gallery.length-previous.length+i].id)){
+            openedGallery.current=gallery;
+            useChatMedia.setState({files:gallery});
+        }
+    },[drawer,gallery]);
     useEffect(()=>{
         // An inline pack player can minimize directly into a newly mounted chat.
         const store=useAppStore.getState();
@@ -118,7 +120,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         if(!close)return;
         const onKey=(event:KeyboardEvent)=>{
             const state=useAppStore.getState();
-            if(event.defaultPrevented||event.key!=='Escape'||options||profile||state.activeContextMenu||
+            if(event.defaultPrevented||event.key!=='Escape'||profile||state.activeContextMenu||
                (state.previewFile&&!state.isPlayerMinimized)||(state.contentPreviewFile&&!state.isContentPreviewMinimized)||
                document.querySelector('[role="dialog"]'))return;
             if(selected)clearSelection?.();
@@ -128,9 +130,16 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         };
         window.addEventListener('keydown',onKey);
         return ()=>window.removeEventListener('keydown',onKey);
-    },[close,options,edit,profile,searchOpen,selected,clearSelection]);
-    const loading = files.some(({file})=>texts[file.id]===undefined);
-    const failed = files.some(({file})=>texts[file.id]===null);
+    },[close,edit,profile,searchOpen,selected,clearSelection]);
+    const expand=()=>{
+        const el=list.current;
+        if(!el||visible.length>=results.length||beforePrepend.current)return;
+        if(!filtered){
+            bottom.current=false;
+            beforePrepend.current={height:el.scrollHeight,top:el.scrollTop};
+        }
+        setLimit(n=>n+pageSize);
+    };
     const jump = () => {
         if(list.current) list.current.scrollTop = list.current.scrollHeight;
         bottom.current = true;
@@ -144,15 +153,24 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
     },[filtered]);
     useLayoutEffect(()=>{
         if (!list.current) return;
+        beforePrepend.current=undefined;
+        setLimit(pageSize);
         if (filtered) list.current.scrollTop=0;
         else jump();
     },[needle,kind,tag,filtered]);
     useLayoutEffect(()=>{
-        if (!filtered && bottom.current) jump();
+        const before=beforePrepend.current;
+        if(list.current&&before){
+            list.current.scrollTop=before.top+list.current.scrollHeight-before.height;
+            beforePrepend.current=undefined;
+        }else if (!filtered && bottom.current) jump();
     },[filtered,messages]);
 
     function open(file:TelegramFile) {
-        if(['image','video','audio'].includes(file.file_type))openChatMedia(gallery.find(f=>f.id===file.id)??file,gallery);
+        if(['image','video','audio'].includes(file.file_type)){
+            openedGallery.current=gallery;
+            openChatMedia(gallery.find(f=>f.id===file.id)??file,gallery);
+        }
         else useAppStore.getState().setContentPreviewFile({...file,prefer_text_view:false});
     }
     async function copy(text:string) {
@@ -163,20 +181,20 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
     const background=wallpaper.startsWith('data:image/jpeg;base64,')?{backgroundImage:'url('+JSON.stringify(wallpaper)+')'}:{};
     return <main dir="rtl" className="relative flex min-h-0 flex-1 flex-col bg-dark-950">
         {close&&<header className="shrink-0 bg-dark-900 pt-[env(safe-area-inset-top)]">
-            <div className="mx-auto flex max-w-4xl items-center gap-1 p-2">
-                <button className="btn-icon" aria-label="بستن چت" onClick={close}><X size={20}/></button>
+            <div className="mx-auto flex min-h-[76px] max-w-4xl items-center gap-1 px-2 py-3 sm:gap-3">
+                <button className="btn-icon" aria-label="بازگشت از چت" onClick={close}><ArrowRight size={23}/></button>
                 <button className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={()=>setProfile(true)}>
-                    <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary-500/15 font-bold text-primary-200">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-primary-500/15 text-xl font-bold text-primary-200">
                         {pack.cover_url?<img className="h-full w-full object-cover" src={pack.cover_url} alt=""/>:pack.name?.[0]}
                     </span>
-                    <span className="min-w-0"><strong dir="auto" className="block truncate text-right">{pack.name}</strong>
-                    <small className="block text-xs text-dark-300">{messages.length.toLocaleString('fa-IR')} مورد</small></span>
+                    <span className="min-w-0"><strong dir="auto" className="block truncate text-right text-lg">{pack.name}</strong>
+                    <small className="block text-xs text-dark-300">{(total??pack.items.length).toLocaleString('fa-IR')} مورد</small></span>
                 </button>
                 <button className="btn-icon" aria-label="جست‌وجو و تگ‌ها" aria-expanded={searchOpen} onClick={()=>searchOpen?reset():setSearchOpen(true)}><Search size={20}/></button>
                 {actions}
             </div>
         </header>}
-        <div ref={dock} className="shrink-0"/>
+        <div ref={dock} className="relative shrink-0 bg-dark-900"/>
         {searchOpen&&<div className="shrink-0 bg-dark-900 px-3 pb-2">
             <div className="mx-auto flex min-h-11 max-w-3xl items-center gap-2 rounded-2xl bg-dark-800 px-3 focus-within:ring-1 focus-within:ring-primary-400">
                 <Search size={17} className="text-dark-300"/>
@@ -187,7 +205,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                 <button aria-label="بستن جست‌وجو" onClick={reset} className="btn-icon"><X size={17}/></button>
             </div>
             <div className="mx-auto mt-2 flex max-w-3xl gap-1 overflow-x-auto text-sm">
-                {Object.entries({ '':'همه',video:'ویدیو',image:'عکس',audio:'صدا',text:'متن',document:'فایل'}).filter(([k])=>!k||messages.some(m=>m.item.file.file_type===k)).map(([k,name])=>
+                {Object.entries({ '':'همه',video:'ویدیو',image:'عکس',audio:'صدا',text:'متن',document:'فایل'}).filter(([k])=>!k||pack.items.some(m=>m.file.file_type===k)).map(([k,name])=>
                     <button key={k} className="shrink-0 rounded-full px-3 py-2 aria-pressed:bg-primary-500/15 aria-pressed:text-primary-200" aria-pressed={kind===k} onClick={()=>setKind(k)}>{name}</button>)}
             </div>
             {(tags.length>0||tag)&&<div className="mx-auto mt-1 flex max-w-3xl items-center gap-1 overflow-x-auto text-sm">
@@ -195,13 +213,20 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                 {[...new Set(tag?[tag,...tags]:tags)].map(t=><button className="shrink-0 rounded-full px-3 py-2 aria-pressed:bg-primary-500/15 aria-pressed:text-primary-200" key={t} aria-pressed={tag===t} onClick={()=>setTag(tag===t?'':t)}>#{t}</button>)}
             </div>}
         </div>}
-        {failed&&<button className="py-1 text-xs text-amber-300" onClick={()=>setRetry(n=>n+1)}>بعضی متن‌ها بارگیری نشدند. تلاش دوباره</button>}
-        <div ref={list} role="log" aria-label={drawer?'پیام‌های کشو':'پیام‌های جعبه'} data-paper={wallpaper.length<20?wallpaper:'custom'} style={background}
+        {failed&&<button className="py-1 text-xs text-amber-300" onClick={retry}>بعضی متن‌ها بارگیری نشدند. تلاش دوباره</button>}
+        <div ref={list} role="log" aria-label={drawer?'پیام‌های کشو':'پیام‌های جعبه'} data-paper={wallpaper.length<20?wallpaper:'custom'} data-style={chatStyle} style={{...background,'--bubble':chatColor} as React.CSSProperties}
             className="chat-history min-h-0 flex-1 overflow-y-auto overscroll-contain bg-cover bg-center px-3 py-3"
-            onScroll={e=>{const el=e.currentTarget;bottom.current=el.scrollHeight-el.clientHeight-el.scrollTop<56;setAway(!bottom.current)}}>
+            onScroll={e=>{
+                const el=e.currentTarget;
+                const remaining=el.scrollHeight-el.clientHeight-el.scrollTop;
+                bottom.current=remaining<56;
+                setAway(!bottom.current);
+                if(filtered?remaining<200:el.scrollTop<200&&!bottom.current)expand();
+            }}>
+            {!filtered&&visible.length<results.length&&<button className="mx-auto block min-h-11 text-sm text-primary-200" onClick={expand}>پیام‌های قدیمی‌تر</button>}
             {!results.length&&!loading&&<p className="mx-auto mt-10 w-fit rounded-xl bg-dark-900 p-3 text-center text-sm text-dark-200">{filtered?'پیامی با این فیلترها پیدا نشد.':'هنوز پیامی اینجا نیست.'}</p>}
-            <div className="mx-auto flex max-w-3xl flex-col gap-2">
-                {results.map(({item,content,date,time,body,tags},i)=>{
+            <div className="chat-thread mx-auto flex max-w-3xl flex-col gap-2">
+                {messages.map(({item,content,date,time,body,tags},i)=>{
                     const {file}=item;
                     const playable=file.file_type==='video'||file.file_type==='audio';
                     const isText=canPreviewText(file);
@@ -209,7 +234,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                     const Icon=file.file_type==='audio'?Music:visual?Image:FileText;
                     const sticker=/\.webp$/i.test(file.file_name);
                     return <div key={item.id}>
-                        {date&&date!==results[i-1]?.date&&<div className="mb-3 mt-2 text-center"><time className="rounded-full bg-dark-800 px-3 py-1 text-xs text-dark-200">{date}</time></div>}
+                        {date&&date!==messages[i-1]?.date&&<div className="mb-3 mt-2 text-center"><time className="rounded-full bg-dark-800 px-3 py-1 text-xs text-dark-200">{date}</time></div>}
                         <article data-selected={selected?.has(item.id)}
                             className="chat-message relative w-fit min-w-[10rem] max-w-[94%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[78%]"
                             onPointerDown={e=>{
@@ -219,7 +244,6 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                                     (e.target as Element).closest('footer button,input,a'))return;
                                 hold.current={x:e.clientX,y:e.clientY,timer:window.setTimeout(()=>{
                                     held.current=true;
-                                    setOptions(undefined);
                                     window.getSelection()?.removeAllRanges();
                                     toggle(item.id);
                                 },460)};
@@ -238,8 +262,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                                     if(!held.current)toggle(item.id);
                                     held.current=false;
                                 }else if(!target.closest('a,button,input')&&!window.getSelection()?.toString()){
-                                    const anchor=e.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup]');
-                                    if(anchor)setOptions({anchor,id:item.id});
+                                    menu(item,e.clientX,e.clientY);
                                 }
                             }}>
                             {(!isText||!body)&&<button type="button" className={visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
@@ -252,28 +275,28 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                                     <small className="mt-1 block text-primary-200">{playable?file.artist||'پخش پیوست':file.file_type==='image'?'دیدن عکس':'باز کردن فایل'}</small>
                                 </span>
                             </button>}
-                            {content&&<div dir="auto" className="select-text whitespace-pre-wrap px-3 pt-2 text-[15px] leading-7 [overflow-wrap:anywhere]"><MarkdownInline content={content}/></div>}
+                            {content&&<div dir="auto" className="chat-body select-text whitespace-pre-wrap px-3 pt-2 text-[15px] leading-7 [overflow-wrap:anywhere]"><MarkdownInline content={content}/></div>}
                             {tags.length>0&&<div className="flex flex-wrap gap-2 px-3 pt-1">{tags.map(t=><button className="text-sm text-primary-200" key={t} onClick={()=>{setTag(t);setSearchOpen(true)}}>#{t}</button>)}</div>}
-                            <footer className="flex items-center gap-0.5 px-1 text-xs text-dark-300">
+                            <footer className="flex flex-wrap items-center gap-0.5 px-1 text-xs text-dark-300">
                                 {selected&&<input type="checkbox" className="mx-2 h-5 w-5 accent-primary-500" aria-label={'انتخاب '+file.file_name} checked={selected.has(item.id)} onChange={()=>toggle(item.id)}/>}
-                                {!selected&&<button className="btn-icon" aria-haspopup="dialog" title="گزینه‌های پیام" onClick={e=>setOptions({anchor:e.currentTarget,id:item.id})}><MoreVertical size={17}/></button>}
-                                {!readOnly&&!selected&&(!isText||typeof body==='string')&&<button className="btn-icon" title={isText?'ویرایش متن':'ویرایش کپشن'} onClick={()=>setEdit({item,field:isText?'body':'caption',value:isText?body||'':item.caption||file.description||''})}><Pencil size={16}/></button>}
-                                {options?.id===item.id&&<CabinetPopover compact anchor={options.anchor} label="گزینه‌های پیام" onClose={()=>setOptions(undefined)}>
-                                    <div className="[&>button]:w-full" onClick={()=>setOptions(undefined)}>
-                                        <button className="context-menu-item" onClick={()=>toggle(item.id)}><CheckSquare size={17}/>انتخاب پیام</button>
-                                        {content&&<button className="context-menu-item" onClick={()=>void copy(content)}><Copy size={17}/>کپی متن</button>}
-                                        {!readOnly&&!selected&&<>
-                                            {isText&&<button className="context-menu-item" onClick={()=>setEdit({item,field:'caption',value:item.caption||file.description||''})}><Pencil size={17}/>ویرایش کپشن</button>}
-                                            <button className="context-menu-item" onClick={()=>setEdit({item,field:'tags',value:(file.tags||[]).join('، ')})}><Tag size={17}/>ویرایش تگ‌ها</button>
-                                        </>}
-                                        <button className="context-menu-item" onClick={e=>menu(item,e.clientX,e.clientY)}><FileText size={17}/>گزینه‌های فایل</button>
-                                    </div>
-                                </CabinetPopover>}
+                                {!selected&&<>
+                                    <button type="button" aria-haspopup="dialog" aria-label="گزینه‌های فایل" title="گزینه‌های فایل" onClick={e=>{
+                                        const rect=e.currentTarget.getBoundingClientRect();
+                                        menu(item,rect.left,rect.bottom);
+                                    }}><MoreVertical size={18}/></button>
+                                    {content&&<button type="button" title="کپی متن" aria-label="کپی متن" onClick={()=>void copy(content)}><Copy size={16}/></button>}
+                                    {!readOnly&&<>
+                                        <button type="button" title="ویرایش تگ‌ها" aria-label="ویرایش تگ‌ها" onClick={()=>setEdit({item,field:'tags',value:(file.tags||[]).join('، ')})}><Tag size={16}/></button>
+                                        {isText&&typeof body==='string'&&<button type="button" title="ویرایش متن" aria-label="ویرایش متن" onClick={()=>setEdit({item,field:'body',value:body})}><FileText size={16}/></button>}
+                                        <button type="button" title="ویرایش کپشن" aria-label="ویرایش کپشن" onClick={()=>setEdit({item,field:'caption',value:item.caption||file.description||''})}><Pencil size={16}/></button>
+                                    </>}
+                                </>}
                                 <time dir="ltr" className="mr-auto px-1 tabular-nums">{time}</time>
                             </footer>
                         </article>
                     </div>;
                 })}
+                {filtered&&visible.length<results.length&&<button className="mx-auto min-h-11 text-sm text-primary-200" onClick={expand}>نتایج بیشتر</button>}
             </div>
         </div>
         {away&&!filtered&&<div className="relative h-0"><button type="button" className="btn-icon absolute bottom-3 left-4 rounded-full bg-dark-700 shadow-lg" onClick={jump} title="آخرین پیام"><ArrowDown size={18}/></button></div>}
@@ -281,7 +304,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
             <ChatComposer selecting={Boolean(selected)} pack={pack} drawer={drawer} edit={edit} onCancel={()=>setEdit(undefined)} onSaved={(changed,value)=>{
                 if(changed?.field==='body'){
                     const id=changed.item.file.id;
-                    setTexts(current=>({...current,[id]:value||''}));
+                    save(id,value||'');
                     refresh?.(id,value);
                 }else refresh?.();
                 if(!changed){reset();jump()}
@@ -289,7 +312,19 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
             }}/>
         </div>}
         {profile&&<ChatProfile room={pack} drawer={drawer} close={()=>setProfile(false)} edit={readOnly?undefined:onEditRoom}
-            wallpaper={wallpaper} choose={value=>{localStorage.setItem(wallpaperKey,value);setWallpaper(value)}}
-            filter={key=>{reset();setKind(key);setSearchOpen(true);setProfile(false)}}/>}
+            wallpaper={override} choose={value=>{
+                if(value===null)localStorage.removeItem(wallpaperKey);
+                else localStorage.setItem(wallpaperKey,value);
+                setWallpaper(value);
+            }}
+            loading={historyLoading} open={item=>{
+                setProfile(false);
+                const {file}=item;
+                if(['image','video','audio'].includes(file.file_type)){
+                    const group=pack.items.filter(entry=>entry.file.file_type===file.file_type)
+                        .map(entry=>entry.caption?{...entry.file,_packCaption:entry.caption}:entry.file);
+                    openChatMedia(group.find(f=>f.id===file.id)??file,group);
+                }else open(file);
+            }}/>}
     </main>;
 }

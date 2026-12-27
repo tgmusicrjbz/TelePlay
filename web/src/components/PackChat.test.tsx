@@ -11,10 +11,10 @@ const pack = { id:7, parent_folder_id:null, items:[
     {id:2,file:{id:43,file_type:'image',file_name:'book.jpg',description:'كتاب خوب',prefer_text_view:true}},
 ]} as Pack;
 
-function show(toggle=vi.fn()) {
+function show(toggle=vi.fn(),menu=vi.fn()) {
     vi.spyOn(api,'get').mockResolvedValue({data:{content:'برنامهٔ سفر'}});
     return render(<QueryClientProvider client={new QueryClient()}>
-        <PackChat pack={pack} menu={vi.fn()} toggle={toggle} thumbnail={()=>null}/>
+        <PackChat pack={pack} menu={menu} toggle={toggle} thumbnail={()=>null}/>
     </QueryClientProvider>);
 }
 afterEach(()=>{
@@ -100,9 +100,10 @@ it('keeps mixed swipe order independent from continuous video playback',()=>{
     expect(useAppStore.getState().playQueue.map(f=>f.id)).toEqual([3]);
 });
 
-it('selects on hold, ignores scroll and opens message options on empty space',async()=>{
+it('selects on hold, ignores scroll and goes directly to file actions',async()=>{
     const toggle=vi.fn();
-    const view=show(toggle);
+    const menu=vi.fn();
+    const view=show(toggle,menu);
     await view.findByText('برنامهٔ سفر');
     const bubble=view.getByText('دیدن عکس').closest('article')!;
     const button=view.getByText('دیدن عکس');
@@ -125,6 +126,11 @@ it('selects on hold, ignores scroll and opens message options on empty space',as
     const anchor=bubble.querySelector('button[aria-haspopup]')!;
     vi.spyOn(anchor,'getBoundingClientRect').mockReturnValue(new DOMRect(24,80,32,32));
     fireEvent.click(bubble.querySelector('footer')!);
-    expect(view.getByText('انتخاب پیام')).toBeVisible();
+    expect(menu).toHaveBeenCalledWith(pack.items[1],0,0);
+    fireEvent.click(anchor);
+    expect(menu).toHaveBeenCalledWith(pack.items[1],24,112);
+    expect(view.queryByText('انتخاب پیام')).toBeNull();
+    expect(bubble.querySelector('[aria-label="کپی متن"]')).toBeVisible();
+    expect(bubble.querySelector('[aria-label="ویرایش تگ‌ها"]')).toBeVisible();
     view.unmount();
 });

@@ -1,6 +1,7 @@
 /**
  * AppState management using Zustand
  */
+import { viewDefault } from './visualDefaults';
 import { create } from 'zustand';
 import { TelegramFile, Folder } from './api';
 import { moveQueueEntry, nextQueueIndex, previousQueueIndex, shuffleItems, shuffleRemainingQueue } from './playerQueue';
@@ -272,8 +273,11 @@ export const useAppStore = create<AppState>((set) => ({
     }),
 
     // View mode
-    viewMode: 'grid',
-    setViewMode: (mode) => set({ viewMode: mode }),
+    viewMode: viewDefault(),
+    setViewMode: (mode) => {
+        localStorage.setItem('komod-cabinet-view',mode);
+        set({ viewMode: mode });
+    },
 
     // Modals
     previewFile: restoredPlayer.current,

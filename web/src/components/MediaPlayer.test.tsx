@@ -59,8 +59,11 @@ it('keeps one audio element while switching between the bar, badge and full play
     fireEvent.click(view.getByRole('button',{name:'قبلی'}));
     expect(view.getByRole('group',{name:'نوار پخش'})).toHaveTextContent('test-1');
     const currentTrack = view.container.querySelector('audio');
-    fireEvent.click(view.getByRole('button',{name:'جمع‌کردن به نشان کوچک'}));
-    expect(view.queryByRole('group',{name:'نوار پخش'})).toBeNull();
+    expect(view.queryByRole('button',{name:'جمع‌کردن به نشان کوچک'})).toBeNull();
+    act(()=>{
+        localStorage.setItem('komod-mini-player-default','badge');
+        window.dispatchEvent(new Event('komod-mini-player-default-changed'));
+    });
     fireEvent.click(view.getByRole('button',{name:'نمایش نوار پخش پایین'}));
     fireEvent.click(view.getByTitle('بازکردن پخش‌کننده'));
     expect(useAppStore.getState().isPlayerMinimized).toBe(false);

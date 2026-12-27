@@ -118,21 +118,15 @@ const CardBody = memo(function CardBody({
     const caption = useVisibleCaption(file.description);
     const isMedia = file.file_type === 'audio' || file.file_type === 'video';
     const textFirst = Boolean(file.prefer_text_view && caption?.trim());
-    const attachment = isMedia || file.file_type === 'image';
-    const actionLabel = textFirst ? (isMedia ? 'پخش پیوست' : 'دیدن عکس') : 'خواندن متن';
-    const ActionIcon = textFirst ? (isMedia ? Play : Image) : FileText;
-    const captionAction=!textFirst&&cardDisplay.fileDescription&&(viewMode==='list'||viewMode==='grid');
-    const textAction = !selectionMode && attachment && caption?.trim() && (
-        <button type="button" title={actionLabel} aria-label={actionLabel + ' ' + file.file_name}
-            className="mt-1 inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg bg-primary-500/10 px-2 text-xs font-medium text-primary-200 hover:bg-primary-500/20"
-            onPointerDown={event=>event.stopPropagation()}
-            onClick={event=>{
-                event.stopPropagation();
-                if (textFirst && isMedia) useAppStore.getState().startQueue([file]);
-                else useAppStore.getState().setContentPreviewFile({...file,prefer_text_view:!textFirst});
-            }}>
-            <ActionIcon size={15} className="shrink-0"/>{captionAction?<span dir="auto" className="line-clamp-2 min-w-0 text-right leading-5 [overflow-wrap:anywhere]">{caption}</span>:<span className="truncate">{actionLabel}</span>}
-        </button>
+    const captionPreview = cardDisplay.fileDescription && caption?.trim() && (
+        !selectionMode && !textFirst && ['audio','video','document','image'].includes(file.file_type)
+            ? <button type="button" title="خواندن متن" aria-label={'خواندن متن '+file.file_name}
+                className="mt-0.5 block max-w-full text-right text-xs leading-5 text-dark-300 hover:text-primary-200"
+                onPointerDown={event=>event.stopPropagation()}
+                onClick={event=>{event.stopPropagation();useAppStore.getState().setContentPreviewFile({...file,prefer_text_view:true})}}>
+                <bdi dir="auto" className="line-clamp-2 [overflow-wrap:anywhere]">{caption}</bdi>
+            </button>
+            : <p dir="auto" className="mt-0.5 line-clamp-2 text-right text-xs leading-5 text-dark-300 [overflow-wrap:anywhere]">{caption}</p>
     );
     const transcriptBadge = isMedia && hasTranscript && (
         <span title="رونویسی آماده است" aria-label="رونویسی آماده است" className="inline-flex items-center gap-1 text-[10px] text-dark-300">
@@ -235,8 +229,7 @@ const CardBody = memo(function CardBody({
 
                 <div className="min-w-0 flex-1">
                     <bdi dir="auto" className={`block truncate text-right text-sm font-medium ${selected ? 'text-primary-200' : 'text-white'}`}>{file.file_name}</bdi>
-                    {textAction}
-                    {(textFirst || (!attachment&&cardDisplay.fileDescription))&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 [overflow-wrap:anywhere] text-right text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {captionPreview}
                     {cardDisplay.fileTags&&<TagChips tags={file.tags} compact show={cardDisplay.listFields?.fileTags}/>}
                     {cardDisplay.statusBadges && transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-400 empty:hidden md:hidden">
@@ -350,8 +343,7 @@ const CardBody = memo(function CardBody({
                         {file.file_name}
                     </bdi>
                     {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
-                    {textAction}
-                    {!attachment&&!textFirst&&!tight&&cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={caption}>{caption}</p>}
+                    {!tight&&!textFirst&&captionPreview}
                     {!tight&&cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
                     {!tight&&<div className="file-metadata mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
                         {cardDisplay.fileType&&<span className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md border ${

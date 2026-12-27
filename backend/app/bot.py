@@ -3550,23 +3550,6 @@ async def logout_all_command(client, message: Message):
 
 # ============== File Handler ==============
 
-async def create_text_first_companion(db, media_file: File, clean_caption: str | None) -> File | None:
-    """Mark caption-heavy media to open as text without duplicating the file."""
-    content = str(clean_caption or "").strip()
-    # Short captions remain ordinary media descriptions. A deliberate marker
-    # lets users force text-first rendering for shorter posts as well.
-    forced = "#متن‌محور" in content or "[نمایش: متن]" in content
-    content = content.replace("#متن‌محور", "").replace("[نمایش: متن]", "").strip()
-    if not forced and len(content) < 220:
-        return None
-    media_file.prefer_text_view = True
-    # Keep the full meaningful caption available to the reader. Rendered link
-    # captions may already contain it, so only replace an empty description.
-    if not (media_file.description or "").strip():
-        media_file.description = content[:20_000]
-    await db.flush()
-    return media_file
-
 async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None, show_editor=True, force_editor=False):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
@@ -3754,7 +3737,8 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             )
             db.add(file)
             await db.flush()
-            await create_text_first_companion(db, file, caption_meta.get("clean_caption"))
+            if not (file.description or "").strip():
+                file.description = (caption_meta.get("clean_caption") or "").strip()[:20_000] or None
             await db.commit()
             await db.refresh(file)
             if show_editor and group_context:
@@ -4037,8 +4021,8 @@ async def import_personal_channel_post(message: Message) -> None:
             )
         db.add(record)
         await db.flush()
-        if record.file_type != "text":
-            await create_text_first_companion(db, record, caption_meta.get("clean_caption"))
+        if record.file_type != "text" and not (record.description or "").strip():
+            record.description = (caption_meta.get("clean_caption") or "").strip()[:20_000] or None
         await db.commit()
         logger.info("Indexed manual channel post channel=%s message=%s user=%s", channel_id, message.id, user.id)
 

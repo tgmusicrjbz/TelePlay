@@ -1,6 +1,6 @@
 import './dock.css';
 import { appearanceTab, useAppearance, type Tab } from '../lib/appearance';
-import { AudioLines, Download, ListMusic, Settings, Warehouse, Archive, UsersRound, Activity, Sparkles } from 'lucide-react';
+import { ArrowRightLeft, AudioLines, Download, ListMusic, Settings, Warehouse, Archive, UsersRound, Activity, Sparkles } from 'lucide-react';
 import CustomSelect from './CustomSelect';
 import { useWorkspaces } from '../lib/api';
 import { switchWorkspace } from '../lib/workspaces';
@@ -27,7 +27,8 @@ export default function Sidebar() {
     const { prefs, settingsView } = useAppearance();
     const tabColor = (section: NavSection) => prefs.design === 'notionyar' ? prefs.colors[section] : undefined;
 
-    const { data: workspaces = [] } = useWorkspaces();
+    const current=appearanceTab(activeSection,settingsView);
+    const { data: workspaces = [] } = useWorkspaces(current==='settings');
     const activeWorkspaceId = Number(localStorage.getItem('komod-active-workspace') || 0);
     const isSharedWorkspace = Boolean(activeWorkspaceId);
     const activeWorkspace = workspaces.find(space => space.user_id === activeWorkspaceId || (!activeWorkspaceId && space.permission === 'owner'));
@@ -35,7 +36,6 @@ export default function Sidebar() {
     // به پلی‌لیست قابل دسترسی می‌ماند. این کار در موبایل افقی هم جا را آزاد می‌کند.
     const visibleItems = isSharedWorkspace ? items.filter(item => item.section !== 'playlists') : items;
     const dockItems=prefs.dock.filter(id=>!isSharedWorkspace||id!=='playlists').map(id=>destinations.find(item=>item.section===id)!);
-    const current=appearanceTab(activeSection,settingsView);
     const selectedFor=(list:NavItem[])=>list.some(item=>item.section===current)?current:activeSection;
     const isSelected=(section:NavSection)=>section===selectedFor(visibleItems);
 
@@ -66,11 +66,11 @@ export default function Sidebar() {
                 <span className="komod-side-brand-mark"><img src="/komod.svg" alt="" className="h-9 w-9 object-contain" /></span>
                 <span className="text-[11px] font-black tracking-tight">کمد</span>
             </button>
-            {(workspaces.length>1||isSharedWorkspace)&&<div className="relative mt-2 w-full px-2.5">
+            {current==='settings'&&(workspaces.length>1||isSharedWorkspace)&&<div className="relative mt-2 w-full px-2.5">
                 <CustomSelect ariaLabel="تغییر کمد فعال" value={activeWorkspace?.user_id ?? null}
                     className="[&>button]:!gap-1 [&>button]:!px-1.5 [&>button]:!text-xs min-[1200px]:[&>button]:!px-3"
                     searchLabel="جست‌وجوی کمد" menuMinWidth={216} searchable={workspaces.length>6}
-                    options={workspaces.map(space=>({value:space.user_id,label:space.permission==='owner'?'کمد من':space.name,icon:<Warehouse size={16} className="hidden shrink-0 min-[1200px]:block"/>}))}
+                    options={workspaces.map(space=>({value:space.user_id,label:space.permission==='owner'?'کمد من':space.name,icon:<ArrowRightLeft size={16} aria-hidden="true" className="shrink-0"/>}))}
                     onChange={id=>{
                         const next=workspaces.find(space=>space.user_id===id);
                         if(next&&next!==activeWorkspace) switchWorkspace(next);

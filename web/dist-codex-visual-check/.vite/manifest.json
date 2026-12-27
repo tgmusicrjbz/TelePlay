@@ -1,0 +1,1196 @@
+{
+  "_AddToPlaylistDialog-!~{00b}~.js": {
+    "file": "assets/AddToPlaylistDialog-D9DZ-lEX.css",
+    "src": "_AddToPlaylistDialog-!~{00b}~.js"
+  },
+  "_AddToPlaylistDialog-CwbggRwR.js": {
+    "file": "assets/AddToPlaylistDialog-CwbggRwR.js",
+    "name": "AddToPlaylistDialog",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_ModalShell-UuChYWQe.js",
+      "_PlaylistCollage-C6QsnfTw.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ],
+    "css": [
+      "assets/AddToPlaylistDialog-D9DZ-lEX.css"
+    ]
+  },
+  "_CaptionVariableChips-HZAiZ6v0.js": {
+    "file": "assets/CaptionVariableChips-HZAiZ6v0.js",
+    "name": "CaptionVariableChips",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "_ChatAppearance-B5cuoCPG.js": {
+    "file": "assets/ChatAppearance-B5cuoCPG.js",
+    "name": "ChatAppearance",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_ChatThumbnail-Dc-H2KIw.js": {
+    "file": "assets/ChatThumbnail-Dc-H2KIw.js",
+    "name": "ChatThumbnail",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_CoverImage-De53c9sp.js": {
+    "file": "assets/CoverImage-De53c9sp.js",
+    "name": "CoverImage",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_DrawerIcon-Cv9RTiW5.js": {
+    "file": "assets/DrawerIcon-Cv9RTiW5.js",
+    "name": "DrawerIcon",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_FileBrowser-!~{00f}~.js": {
+    "file": "assets/FileBrowser-DyHh8eHv.css",
+    "src": "_FileBrowser-!~{00f}~.js"
+  },
+  "_FileBrowser-CXQnqKuH.js": {
+    "file": "assets/FileBrowser-CXQnqKuH.js",
+    "name": "FileBrowser",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-CX4x-f2-.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_ModalShell-UuChYWQe.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js"
+    ],
+    "dynamicImports": [
+      "_SettingsPage-BcEVPaNv.js",
+      "src/components/MarkdownContent.tsx",
+      "src/components/PlaylistBrowser.tsx",
+      "src/components/DownloadsPage.tsx",
+      "src/components/RoomsPage.tsx",
+      "src/components/PackModal.tsx",
+      "src/components/DrawerChat.tsx",
+      "src/components/PackModal.tsx",
+      "src/components/DescriptionModal.tsx"
+    ],
+    "css": [
+      "assets/FileBrowser-DyHh8eHv.css"
+    ]
+  },
+  "_HeaderBreadcrumb-CSqoB6Wo.js": {
+    "file": "assets/HeaderBreadcrumb-CSqoB6Wo.js",
+    "name": "HeaderBreadcrumb",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_LyricsEditor-CdESSv5G.js": {
+    "file": "assets/LyricsEditor-CdESSv5G.js",
+    "name": "LyricsEditor",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_ModalShell-UuChYWQe.js": {
+    "file": "assets/ModalShell-UuChYWQe.js",
+    "name": "ModalShell",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_react-vendor-Dc3dTWbe.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_PackChat-c2QBx-ST.js": {
+    "file": "assets/PackChat-c2QBx-ST.js",
+    "name": "PackChat",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_chatMedia-6Sv2yQVk.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_TagChips-DYNn4GGv.js",
+      "_ModalShell-UuChYWQe.js",
+      "_ChatAppearance-B5cuoCPG.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "src/components/MarkdownInline.tsx"
+    ]
+  },
+  "_PlayerSeekIcon-!~{00m}~.js": {
+    "file": "assets/PlayerSeekIcon-C7DSFIEn.css",
+    "src": "_PlayerSeekIcon-!~{00m}~.js"
+  },
+  "_PlayerSeekIcon-XsJ8pZ5z.js": {
+    "file": "assets/PlayerSeekIcon-XsJ8pZ5z.js",
+    "name": "PlayerSeekIcon",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ],
+    "css": [
+      "assets/PlayerSeekIcon-C7DSFIEn.css"
+    ]
+  },
+  "_PlaylistCollage-C6QsnfTw.js": {
+    "file": "assets/PlaylistCollage-C6QsnfTw.js",
+    "name": "PlaylistCollage",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_SettingsPage-BcEVPaNv.js": {
+    "file": "assets/SettingsPage-BcEVPaNv.js",
+    "name": "SettingsPage",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-CX4x-f2-.js",
+      "_ChatAppearance-B5cuoCPG.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "_ModalShell-UuChYWQe.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_HeaderBreadcrumb-CSqoB6Wo.js",
+      "_keyboardShortcuts-DYB30acw.js"
+    ],
+    "dynamicImports": [
+      "src/components/TagSettingsPanel.tsx",
+      "src/components/TagSettingsPanel.tsx",
+      "src/components/TransferCenter.tsx",
+      "src/components/TTSSettingsPanel.tsx",
+      "src/components/MarkdownSettingsPanel.tsx",
+      "src/components/KeyboardShortcutsPanel.tsx",
+      "src/components/LinkCaptionSettings.tsx",
+      "src/components/LinkBatchReports.tsx",
+      "src/components/AdminAnalyticsDashboard.tsx",
+      "src/components/CardDisplaySettings.tsx",
+      "src/components/DeliverySettingsPanel.tsx",
+      "src/components/BotMessagesSettings.tsx",
+      "src/components/AdminGroupsSettings.tsx",
+      "src/components/AIModelsAdminPanel.tsx",
+      "src/components/InstagramInboxSettings.tsx",
+      "src/components/HelpCenter.tsx",
+      "src/components/MediaStudioPage.tsx"
+    ]
+  },
+  "_TagChips-DYNn4GGv.js": {
+    "file": "assets/TagChips-DYNn4GGv.js",
+    "name": "TagChips",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "_ZoomableImage-B6Vistur.js": {
+    "file": "assets/ZoomableImage-B6Vistur.js",
+    "name": "ZoomableImage",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "_chatMedia-6Sv2yQVk.js": {
+    "file": "assets/chatMedia-6Sv2yQVk.js",
+    "name": "chatMedia",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html"
+    ]
+  },
+  "_data-vendor-CX4x-f2-.js": {
+    "file": "assets/data-vendor-CX4x-f2-.js",
+    "name": "data-vendor"
+  },
+  "_deviceDownload-ByGR-bBP.js": {
+    "file": "assets/deviceDownload-ByGR-bBP.js",
+    "name": "deviceDownload",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_icons-vendor-DzeqTBBr.js": {
+    "file": "assets/icons-vendor-DzeqTBBr.js",
+    "name": "icons-vendor",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "_interaction-vendor-Chm1ZJ7g.js": {
+    "file": "assets/interaction-vendor-Chm1ZJ7g.js",
+    "name": "interaction-vendor",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "_keyboardShortcuts-DYB30acw.js": {
+    "file": "assets/keyboardShortcuts-DYB30acw.js",
+    "name": "keyboardShortcuts",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_react-vendor-Dc3dTWbe.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "_markdown-parser-DgaWAQAa.js": {
+    "file": "assets/markdown-parser-DgaWAQAa.js",
+    "name": "markdown-parser",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "_markdown-reader-!~{00u}~.js": {
+    "file": "assets/markdown-reader-DdMhSauE.css",
+    "src": "_markdown-reader-!~{00u}~.js"
+  },
+  "_markdown-vendor-BMCSVH00.js": {
+    "file": "assets/markdown-vendor-BMCSVH00.js",
+    "name": "markdown-vendor"
+  },
+  "_markdownSettings-DQSG1WHG.js": {
+    "file": "assets/markdownSettings-DQSG1WHG.js",
+    "name": "markdownSettings"
+  },
+  "_playerMotion-CbuO8-R4.js": {
+    "file": "assets/playerMotion-CbuO8-R4.js",
+    "name": "playerMotion"
+  },
+  "_react-vendor-Dc3dTWbe.js": {
+    "file": "assets/react-vendor-Dc3dTWbe.js",
+    "name": "react-vendor",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "_shallow-DWjWI6hK.js": {
+    "file": "assets/shallow-DWjWI6hK.js",
+    "name": "shallow",
+    "imports": [
+      "_data-vendor-CX4x-f2-.js"
+    ]
+  },
+  "index.html": {
+    "file": "assets/index-CMiY_g-L.js",
+    "name": "index",
+    "src": "index.html",
+    "isEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ],
+    "dynamicImports": [
+      "src/components/GlobalContextMenu.tsx",
+      "src/components/MediaPlayer.tsx",
+      "src/components/ContentPreview.tsx",
+      "_AddToPlaylistDialog-CwbggRwR.js",
+      "src/components/FileDetailsSheet.tsx",
+      "src/components/FileAIToolsModal.tsx",
+      "src/components/PublicSharePage.tsx",
+      "_FileBrowser-CXQnqKuH.js",
+      "src/components/GroupCabinetPage.tsx"
+    ],
+    "css": [
+      "assets/index-BhpuVeJS.css"
+    ],
+    "assets": [
+      "assets/vazirmatn-arabic-wght-normal-Cafbb7Zc.woff2",
+      "assets/vazirmatn-latin-wght-normal-BFexNX-K.woff2"
+    ]
+  },
+  "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2": {
+    "file": "assets/vazirmatn-arabic-wght-normal-Cafbb7Zc.woff2",
+    "src": "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2"
+  },
+  "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2": {
+    "file": "assets/vazirmatn-latin-wght-normal-BFexNX-K.woff2",
+    "src": "node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.ttf": {
+    "file": "assets/KaTeX_AMS-Regular-DRggAlZN.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff": {
+    "file": "assets/KaTeX_AMS-Regular-DMm9YOAa.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff2": {
+    "file": "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.ttf": {
+    "file": "assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff": {
+    "file": "assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff2": {
+    "file": "assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.ttf": {
+    "file": "assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff": {
+    "file": "assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff2": {
+    "file": "assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Caligraphic-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.ttf": {
+    "file": "assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff": {
+    "file": "assets/KaTeX_Fraktur-Bold-BsDP51OF.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff2": {
+    "file": "assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.ttf": {
+    "file": "assets/KaTeX_Fraktur-Regular-CB_wures.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff": {
+    "file": "assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff2": {
+    "file": "assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Bold.ttf": {
+    "file": "assets/KaTeX_Main-Bold-waoOVXN0.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff": {
+    "file": "assets/KaTeX_Main-Bold-Jm3AIy58.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff2": {
+    "file": "assets/KaTeX_Main-Bold-Cx986IdX.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.ttf": {
+    "file": "assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff": {
+    "file": "assets/KaTeX_Main-BoldItalic-SpSLRI95.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff2": {
+    "file": "assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-BoldItalic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Italic.ttf": {
+    "file": "assets/KaTeX_Main-Italic-3WenGoN9.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Italic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff": {
+    "file": "assets/KaTeX_Main-Italic-BMLOBm91.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff2": {
+    "file": "assets/KaTeX_Main-Italic-NWA7e6Wa.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Italic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Regular.ttf": {
+    "file": "assets/KaTeX_Main-Regular-ypZvNtVU.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff": {
+    "file": "assets/KaTeX_Main-Regular-Dr94JaBh.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2": {
+    "file": "assets/KaTeX_Main-Regular-B22Nviop.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.ttf": {
+    "file": "assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff": {
+    "file": "assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff2": {
+    "file": "assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-BoldItalic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-Italic.ttf": {
+    "file": "assets/KaTeX_Math-Italic-flOr_0UB.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-Italic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff": {
+    "file": "assets/KaTeX_Math-Italic-DA0__PXp.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff2": {
+    "file": "assets/KaTeX_Math-Italic-t53AETM-.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.ttf": {
+    "file": "assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff": {
+    "file": "assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff2": {
+    "file": "assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.ttf": {
+    "file": "assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff": {
+    "file": "assets/KaTeX_SansSerif-Italic-DN2j7dab.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff2": {
+    "file": "assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Italic.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.ttf": {
+    "file": "assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff": {
+    "file": "assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff2": {
+    "file": "assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_SansSerif-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Script-Regular.ttf": {
+    "file": "assets/KaTeX_Script-Regular-C5JkGWo-.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Script-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff": {
+    "file": "assets/KaTeX_Script-Regular-D5yQViql.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff2": {
+    "file": "assets/KaTeX_Script-Regular-D3wIWfF6.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Script-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.ttf": {
+    "file": "assets/KaTeX_Size1-Regular-Dbsnue_I.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff": {
+    "file": "assets/KaTeX_Size1-Regular-C195tn64.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff2": {
+    "file": "assets/KaTeX_Size1-Regular-mCD8mA8B.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.ttf": {
+    "file": "assets/KaTeX_Size2-Regular-B7gKUWhC.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff": {
+    "file": "assets/KaTeX_Size2-Regular-oD1tc_U0.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff2": {
+    "file": "assets/KaTeX_Size2-Regular-Dy4dx90m.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size2-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.ttf": {
+    "file": "assets/KaTeX_Size3-Regular-DgpXs0kz.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.woff": {
+    "file": "assets/KaTeX_Size3-Regular-CTq5MqoE.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size3-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.ttf": {
+    "file": "assets/KaTeX_Size4-Regular-DWFBv043.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff": {
+    "file": "assets/KaTeX_Size4-Regular-BF-4gkZK.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff2": {
+    "file": "assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Size4-Regular.woff2"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.ttf": {
+    "file": "assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.ttf"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff": {
+    "file": "assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff"
+  },
+  "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2": {
+    "file": "assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2",
+    "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2"
+  },
+  "src/components/AIModelsAdminPanel.tsx": {
+    "file": "assets/AIModelsAdminPanel-BODgjTNF.js",
+    "name": "AIModelsAdminPanel",
+    "src": "src/components/AIModelsAdminPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/AdminAnalyticsDashboard.tsx": {
+    "file": "assets/AdminAnalyticsDashboard-I7xwF7G7.js",
+    "name": "AdminAnalyticsDashboard",
+    "src": "src/components/AdminAnalyticsDashboard.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/AdminGroupsSettings.tsx": {
+    "file": "assets/AdminGroupsSettings-ZoLNX9Ga.js",
+    "name": "AdminGroupsSettings",
+    "src": "src/components/AdminGroupsSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/BotMessagesSettings.tsx": {
+    "file": "assets/BotMessagesSettings-Bqz48I83.js",
+    "name": "BotMessagesSettings",
+    "src": "src/components/BotMessagesSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/CardDisplaySettings.tsx": {
+    "file": "assets/CardDisplaySettings-CJDyUHdk.js",
+    "name": "CardDisplaySettings",
+    "src": "src/components/CardDisplaySettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/ContentPreview.tsx": {
+    "file": "assets/ContentPreview-Q8MkznYf.js",
+    "name": "ContentPreview",
+    "src": "src/components/ContentPreview.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-CX4x-f2-.js",
+      "_chatMedia-6Sv2yQVk.js",
+      "_TagChips-DYNn4GGv.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_shallow-DWjWI6hK.js",
+      "src/components/InternalFileLinkPicker.tsx",
+      "_ZoomableImage-B6Vistur.js",
+      "_markdownSettings-DQSG1WHG.js",
+      "_deviceDownload-ByGR-bBP.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_ModalShell-UuChYWQe.js"
+    ],
+    "dynamicImports": [
+      "src/components/MarkdownContent.tsx",
+      "src/components/MarkdownInline.tsx"
+    ],
+    "css": [
+      "assets/markdown-reader-DdMhSauE.css"
+    ]
+  },
+  "src/components/DeliverySettingsPanel.tsx": {
+    "file": "assets/DeliverySettingsPanel-BcuQQRiN.js",
+    "name": "DeliverySettingsPanel",
+    "src": "src/components/DeliverySettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_SettingsPage-BcEVPaNv.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_CaptionVariableChips-HZAiZ6v0.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_ChatAppearance-B5cuoCPG.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_ModalShell-UuChYWQe.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "_HeaderBreadcrumb-CSqoB6Wo.js"
+    ]
+  },
+  "src/components/DescriptionModal.tsx": {
+    "file": "assets/DescriptionModal-CxbP6nAF.js",
+    "name": "DescriptionModal",
+    "src": "src/components/DescriptionModal.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "src/components/InternalFileLinkPicker.tsx",
+      "src/components/MarkdownContent.tsx",
+      "_markdownSettings-DQSG1WHG.js",
+      "index.html",
+      "_ModalShell-UuChYWQe.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "src/components/MarkdownInline.tsx",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_markdown-parser-DgaWAQAa.js"
+    ],
+    "css": [
+      "assets/markdown-reader-DdMhSauE.css"
+    ]
+  },
+  "src/components/DownloadsPage.tsx": {
+    "file": "assets/DownloadsPage-CXWeTSHz.js",
+    "name": "DownloadsPage",
+    "src": "src/components/DownloadsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_FileBrowser-CXQnqKuH.js",
+      "_shallow-DWjWI6hK.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_interaction-vendor-Chm1ZJ7g.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_ModalShell-UuChYWQe.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_deviceDownload-ByGR-bBP.js"
+    ]
+  },
+  "src/components/DrawerChat.tsx": {
+    "file": "assets/DrawerChat-B1ixAdwa.js",
+    "name": "DrawerChat",
+    "src": "src/components/DrawerChat.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "index.html",
+      "_ModalShell-UuChYWQe.js",
+      "_PackChat-c2QBx-ST.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_chatMedia-6Sv2yQVk.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js",
+      "_ChatAppearance-B5cuoCPG.js",
+      "src/components/MarkdownInline.tsx"
+    ]
+  },
+  "src/components/FileAIToolsModal.tsx": {
+    "file": "assets/FileAIToolsModal-AR467wq7.js",
+    "name": "FileAIToolsModal",
+    "src": "src/components/FileAIToolsModal.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_ModalShell-UuChYWQe.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/FileDetailsSheet.tsx": {
+    "file": "assets/FileDetailsSheet-D15dBvJc.js",
+    "name": "FileDetailsSheet",
+    "src": "src/components/FileDetailsSheet.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_LyricsEditor-CdESSv5G.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js",
+      "_TagChips-DYNn4GGv.js",
+      "_ModalShell-UuChYWQe.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/GlobalContextMenu.tsx": {
+    "file": "assets/GlobalContextMenu-aAekGHSh.js",
+    "name": "GlobalContextMenu",
+    "src": "src/components/GlobalContextMenu.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "index.html",
+      "_deviceDownload-ByGR-bBP.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/GroupCabinetPage.tsx": {
+    "file": "assets/GroupCabinetPage-C1WArwAJ.js",
+    "name": "GroupCabinetPage",
+    "src": "src/components/GroupCabinetPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/HelpCenter.tsx": {
+    "file": "assets/HelpCenter-BHQtSryd.js",
+    "name": "HelpCenter",
+    "src": "src/components/HelpCenter.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "src/components/InstagramInboxSettings.tsx": {
+    "file": "assets/InstagramInboxSettings-CD8jXTng.js",
+    "name": "InstagramInboxSettings",
+    "src": "src/components/InstagramInboxSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/InternalFileLinkPicker.tsx": {
+    "file": "assets/InternalFileLinkPicker-CkK7689d.js",
+    "name": "InternalFileLinkPicker",
+    "src": "src/components/InternalFileLinkPicker.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_ModalShell-UuChYWQe.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/KeyboardShortcutsPanel.tsx": {
+    "file": "assets/KeyboardShortcutsPanel-5Xl98-an.js",
+    "name": "KeyboardShortcutsPanel",
+    "src": "src/components/KeyboardShortcutsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "index.html",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/LinkBatchReports.tsx": {
+    "file": "assets/LinkBatchReports-DsTlu4CU.js",
+    "name": "LinkBatchReports",
+    "src": "src/components/LinkBatchReports.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/LinkCaptionSettings.tsx": {
+    "file": "assets/LinkCaptionSettings-BQFr0C6z.js",
+    "name": "LinkCaptionSettings",
+    "src": "src/components/LinkCaptionSettings.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_CaptionVariableChips-HZAiZ6v0.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/MarkdownContent.tsx": {
+    "file": "assets/MarkdownContent-CYGI6hfu.js",
+    "name": "MarkdownContent",
+    "src": "src/components/MarkdownContent.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "src/components/MarkdownInline.tsx",
+      "_markdownSettings-DQSG1WHG.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_markdown-parser-DgaWAQAa.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "index.html",
+      "_react-vendor-Dc3dTWbe.js"
+    ],
+    "css": [
+      "assets/markdown-reader-DdMhSauE.css"
+    ]
+  },
+  "src/components/MarkdownInline.tsx": {
+    "file": "assets/MarkdownInline-DdPyw44o.js",
+    "name": "MarkdownInline",
+    "src": "src/components/MarkdownInline.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-CX4x-f2-.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ],
+    "dynamicImports": [
+      "src/components/MathFormula.tsx"
+    ]
+  },
+  "src/components/MarkdownSettingsPanel.tsx": {
+    "file": "assets/MarkdownSettingsPanel-BamckZMC.js",
+    "name": "MarkdownSettingsPanel",
+    "src": "src/components/MarkdownSettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "src/components/MarkdownContent.tsx",
+      "_markdownSettings-DQSG1WHG.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "index.html",
+      "_react-vendor-Dc3dTWbe.js",
+      "src/components/MarkdownInline.tsx",
+      "_markdown-parser-DgaWAQAa.js"
+    ],
+    "css": [
+      "assets/markdown-reader-DdMhSauE.css"
+    ]
+  },
+  "src/components/MathFormula.tsx": {
+    "file": "assets/MathFormula-DGfB1jV_.js",
+    "name": "MathFormula",
+    "src": "src/components/MathFormula.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_markdown-vendor-BMCSVH00.js"
+    ],
+    "css": [
+      "assets/MathFormula-CGDMb_Zn.css"
+    ],
+    "assets": [
+      "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",
+      "assets/KaTeX_AMS-Regular-DMm9YOAa.woff",
+      "assets/KaTeX_AMS-Regular-DRggAlZN.ttf",
+      "assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2",
+      "assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff",
+      "assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf",
+      "assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2",
+      "assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff",
+      "assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf",
+      "assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2",
+      "assets/KaTeX_Fraktur-Bold-BsDP51OF.woff",
+      "assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf",
+      "assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2",
+      "assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff",
+      "assets/KaTeX_Fraktur-Regular-CB_wures.ttf",
+      "assets/KaTeX_Main-Bold-Cx986IdX.woff2",
+      "assets/KaTeX_Main-Bold-Jm3AIy58.woff",
+      "assets/KaTeX_Main-Bold-waoOVXN0.ttf",
+      "assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2",
+      "assets/KaTeX_Main-BoldItalic-SpSLRI95.woff",
+      "assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf",
+      "assets/KaTeX_Main-Italic-NWA7e6Wa.woff2",
+      "assets/KaTeX_Main-Italic-BMLOBm91.woff",
+      "assets/KaTeX_Main-Italic-3WenGoN9.ttf",
+      "assets/KaTeX_Main-Regular-B22Nviop.woff2",
+      "assets/KaTeX_Main-Regular-Dr94JaBh.woff",
+      "assets/KaTeX_Main-Regular-ypZvNtVU.ttf",
+      "assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2",
+      "assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff",
+      "assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf",
+      "assets/KaTeX_Math-Italic-t53AETM-.woff2",
+      "assets/KaTeX_Math-Italic-DA0__PXp.woff",
+      "assets/KaTeX_Math-Italic-flOr_0UB.ttf",
+      "assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2",
+      "assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff",
+      "assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf",
+      "assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2",
+      "assets/KaTeX_SansSerif-Italic-DN2j7dab.woff",
+      "assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf",
+      "assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2",
+      "assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff",
+      "assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf",
+      "assets/KaTeX_Script-Regular-D3wIWfF6.woff2",
+      "assets/KaTeX_Script-Regular-D5yQViql.woff",
+      "assets/KaTeX_Script-Regular-C5JkGWo-.ttf",
+      "assets/KaTeX_Size1-Regular-mCD8mA8B.woff2",
+      "assets/KaTeX_Size1-Regular-C195tn64.woff",
+      "assets/KaTeX_Size1-Regular-Dbsnue_I.ttf",
+      "assets/KaTeX_Size2-Regular-Dy4dx90m.woff2",
+      "assets/KaTeX_Size2-Regular-oD1tc_U0.woff",
+      "assets/KaTeX_Size2-Regular-B7gKUWhC.ttf",
+      "assets/KaTeX_Size3-Regular-CTq5MqoE.woff",
+      "assets/KaTeX_Size3-Regular-DgpXs0kz.ttf",
+      "assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2",
+      "assets/KaTeX_Size4-Regular-BF-4gkZK.woff",
+      "assets/KaTeX_Size4-Regular-DWFBv043.ttf",
+      "assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2",
+      "assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff",
+      "assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf"
+    ]
+  },
+  "src/components/MediaPlayer.tsx": {
+    "file": "assets/MediaPlayer-DoCNLOda.js",
+    "name": "MediaPlayer",
+    "src": "src/components/MediaPlayer.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_LyricsEditor-CdESSv5G.js",
+      "_playerMotion-CbuO8-R4.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_chatMedia-6Sv2yQVk.js",
+      "_PlayerSeekIcon-XsJ8pZ5z.js",
+      "_TagChips-DYNn4GGv.js",
+      "_CoverImage-De53c9sp.js",
+      "_interaction-vendor-Chm1ZJ7g.js",
+      "_AddToPlaylistDialog-CwbggRwR.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js",
+      "_ModalShell-UuChYWQe.js",
+      "_PlaylistCollage-C6QsnfTw.js"
+    ],
+    "css": [
+      "assets/MediaPlayer-ceMsJu6i.css"
+    ]
+  },
+  "src/components/MediaStudioPage.tsx": {
+    "file": "assets/MediaStudioPage-B9PzNji1.js",
+    "name": "MediaStudioPage",
+    "src": "src/components/MediaStudioPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_ModalShell-UuChYWQe.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js"
+    ]
+  },
+  "src/components/PackModal.tsx": {
+    "file": "assets/PackModal-D0L71vM8.js",
+    "name": "PackModal",
+    "src": "src/components/PackModal.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_data-vendor-CX4x-f2-.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "_playerMotion-CbuO8-R4.js",
+      "_PackChat-c2QBx-ST.js",
+      "_TagChips-DYNn4GGv.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_ZoomableImage-B6Vistur.js",
+      "_markdownSettings-DQSG1WHG.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_ModalShell-UuChYWQe.js",
+      "_CoverImage-De53c9sp.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js",
+      "_chatMedia-6Sv2yQVk.js",
+      "_ChatAppearance-B5cuoCPG.js",
+      "src/components/MarkdownInline.tsx"
+    ],
+    "dynamicImports": [
+      "src/components/MarkdownContent.tsx",
+      "src/components/MediaPlayer.tsx",
+      "src/components/InternalFileLinkPicker.tsx"
+    ]
+  },
+  "src/components/PlaylistBrowser.tsx": {
+    "file": "assets/PlaylistBrowser-CLHR4J4O.js",
+    "name": "PlaylistBrowser",
+    "src": "src/components/PlaylistBrowser.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "index.html",
+      "_CoverImage-De53c9sp.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_HeaderBreadcrumb-CSqoB6Wo.js",
+      "_PlaylistCollage-C6QsnfTw.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_interaction-vendor-Chm1ZJ7g.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_ModalShell-UuChYWQe.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_TagChips-DYNn4GGv.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js"
+    ]
+  },
+  "src/components/PublicSharePage.tsx": {
+    "file": "assets/PublicSharePage-aPjdhgf4.js",
+    "name": "PublicSharePage",
+    "src": "src/components/PublicSharePage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "_PlayerSeekIcon-XsJ8pZ5z.js",
+      "index.html",
+      "_react-vendor-Dc3dTWbe.js",
+      "_icons-vendor-DzeqTBBr.js"
+    ]
+  },
+  "src/components/RoomsPage.tsx": {
+    "file": "assets/RoomsPage-BV1XnuIr.js",
+    "name": "RoomsPage",
+    "src": "src/components/RoomsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/TTSSettingsPanel.tsx": {
+    "file": "assets/TTSSettingsPanel-OZoUabFJ.js",
+    "name": "TTSSettingsPanel",
+    "src": "src/components/TTSSettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_SettingsPage-BcEVPaNv.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_ModalShell-UuChYWQe.js",
+      "_FileBrowser-CXQnqKuH.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_ChatAppearance-B5cuoCPG.js",
+      "_ChatThumbnail-Dc-H2KIw.js",
+      "_HeaderBreadcrumb-CSqoB6Wo.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_shallow-DWjWI6hK.js",
+      "_deviceDownload-ByGR-bBP.js"
+    ]
+  },
+  "src/components/TagSettingsPanel.tsx": {
+    "file": "assets/TagSettingsPanel-BA6lshhu.js",
+    "name": "TagSettingsPanel",
+    "src": "src/components/TagSettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_ModalShell-UuChYWQe.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js"
+    ]
+  },
+  "src/components/TransferCenter.tsx": {
+    "file": "assets/TransferCenter-BkjtDAaO.js",
+    "name": "TransferCenter",
+    "src": "src/components/TransferCenter.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_data-vendor-CX4x-f2-.js",
+      "index.html",
+      "_FileBrowser-CXQnqKuH.js",
+      "_deviceDownload-ByGR-bBP.js",
+      "_icons-vendor-DzeqTBBr.js",
+      "_react-vendor-Dc3dTWbe.js",
+      "_DrawerIcon-Cv9RTiW5.js",
+      "_ModalShell-UuChYWQe.js",
+      "_CoverImage-De53c9sp.js",
+      "_TagChips-DYNn4GGv.js",
+      "_keyboardShortcuts-DYB30acw.js",
+      "_shallow-DWjWI6hK.js"
+    ]
+  }
+}

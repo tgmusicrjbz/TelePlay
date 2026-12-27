@@ -155,11 +155,13 @@ def test_seek_order_filters_and_missing_anchor():
                 assert len(statements)==3
                 return [item.id for item in data.files], data.total
 
-            for order in (None, "name:asc", "name:desc", "type:asc,size:desc,name:asc",
+            for order in (None, "chat:desc", "name:asc", "name:desc", "type:asc,size:desc,name:asc",
                           "duration:desc", "duration:asc", "duration:desc,name:asc",
                           "size:desc,duration:asc", "created:desc", "updated:asc", "unknown"):
                 expected, total = await fetch(order, size=100)
                 assert total==46 and set(expected).isdisjoint({13,14,15,50})
+                if order == "chat:desc":
+                    assert expected == sorted(expected, key=lambda i: (i % 3, i), reverse=True)
                 ids = []
                 for page in range(1,8):
                     batch, count = await fetch(order, page, anchor=ids[-1] if ids else None)
@@ -174,6 +176,42 @@ def test_seek_order_filters_and_missing_anchor():
             await db.execute(delete(File).where(File.id==12))
             await db.commit()
             assert await fetch(None,2,anchor=12)==await fetch(None,2)
+        await engine.dispose()
+    asyncio.run(run())
+
+
+def test_chat_texts_only_returns_exact_visible_notes():
+    import hashlib
+    from fastapi import HTTPException
+    import pytest
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        body = "یادداشت"
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(insert(User), [dict(id=i, telegram_id=i) for i in (1, 2)])
+            await conn.execute(insert(Folder), dict(id=1, user_id=1, name="Shared"))
+            await conn.execute(insert(File), [dict(
+                id=i, user_id=2 if i==2 else 1, folder_id=1 if i==1 else None,
+                file_type="audio" if i==3 else "text", file_name=str(i),
+                file_id="text-post:8" if i==8 else str(i), file_unique_id=str(i),
+                channel_message_id=i, file_size=20000 if i==4 else len(body.encode()),
+                is_hidden=i==5, is_embedded=i==6, search_text=body,
+                content_hash=None if i==8 else "invalid" if i==7 else digest,
+            ) for i in range(1,11)])
+        async with async_sessionmaker(engine)() as db:
+            user = await db.get(User,1)
+            request = Request({"type":"http"})
+            ids = ",".join(map(str,range(1,11)))
+            assert await files.chat_texts(request, ids, db, user) == {1:body,8:body,9:body,10:body}
+            request.state.workspace_scope = {"file_ids":[9],"folder_ids":[1]}
+            request.state.workspace_allowed_folder_ids = {1}
+            assert await files.chat_texts(request, ids, db, user) == {1:body,9:body}
+            with pytest.raises(HTTPException) as error:
+                await files.chat_texts(request, ",".join(["1"]*25), db, user)
+            assert error.value.status_code==422
         await engine.dispose()
     asyncio.run(run())
 

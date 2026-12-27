@@ -1,3 +1,4 @@
+import {getDefaults} from './visualDefaults';
 import { create } from 'zustand';
 import { applyAccent, applyAppearanceMode, applyTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from './theme';
 
@@ -18,7 +19,11 @@ export function dockOrder(value:unknown):Tab[]{
     const items=[...new Set(value.filter((k):k is Tab=>typeof k==='string'&&Object.prototype.hasOwnProperty.call(tabLabels,k)))];
     return items.includes('settings')&&items.includes('files')&&items.length<=5?items:defaultDock;
 }
-type Preferences = {
+export const chatPapers = {plain:'ساده',day:'تلگرام سبز',night:'تلگرام شب',sky:'تلگرام آبی',rose:'تلگرام صورتی',sea:'دریا',plum:'آلو',sand:'شن'};
+export type Preferences = {
+    chatPaper: keyof typeof chatPapers;
+    chatColor?: string;
+    chatStyle: 'round'|'compact'|'square';
     dock:Tab[];
     dockStyle:'morph'|'classic';
     design: 'notionyar' | 'classic';
@@ -43,7 +48,7 @@ export function readAppearance(key: string): Preferences {
     let mode: Mode = 'dark';
     try {
         mode = isLightAppearance(getStoredAppearanceMode()) ? 'light' : 'dark';
-        saved = JSON.parse(localStorage.getItem(key) || 'null') || {};
+        saved = {...getDefaults()?.appearance, ...JSON.parse(localStorage.getItem(key) || '{}')};
     } catch { /* Invalid or unavailable storage. */ }
     const colors: Preferences['colors'] = {};
     for (const scope of ['global', ...Object.keys(tabLabels)] as Scope[]) {
@@ -51,6 +56,9 @@ export function readAppearance(key: string): Preferences {
         if (validColor(value)) colors[scope] = value;
     }
     return {
+        chatPaper:saved.chatPaper && Object.prototype.hasOwnProperty.call(chatPapers,saved.chatPaper)?saved.chatPaper:'plain',
+        chatColor:validColor(saved.chatColor)?saved.chatColor:undefined,
+        chatStyle:saved.chatStyle==='compact'||saved.chatStyle==='square'?saved.chatStyle:'round',
         dock:dockOrder(saved.dock),
         dockStyle:saved.dockStyle==='classic'?'classic':'morph',
         design: saved.design === 'classic' ? 'classic' : 'notionyar',
@@ -75,6 +83,11 @@ export const useAppearance = create<{
     key: initialKey, prefs: readAppearance(initialKey), settingsView: 'home',
     systemDark: system?.matches ?? true, unsaved: false,
 }));
+
+export function refreshAppearance(){
+    const key=preferenceKey();
+    if(!useAppearance.getState().unsaved)useAppearance.setState({key,prefs:readAppearance(key)});
+}
 
 export function loadAccountAppearance() {
     const key = preferenceKey();

@@ -1,3 +1,5 @@
+import {miniDefault} from '../lib/visualDefaults';
+import LyricsEditor from './LyricsEditor';
 import {collapsePlayer,playerFrame} from '../lib/playerMotion';
 import { createPortal } from 'react-dom';
 import { useChatMedia, stepChatMedia, openChatMedia } from '../lib/chatMedia';
@@ -14,7 +16,7 @@ import CoverImage from './CoverImage';
  * MediaPlayer - full screen video/audio player
  */
 import { useRef, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
-import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, ListEnd, FileText, PanelBottomOpen, PanelBottomClose, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
+import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, ListEnd, FileText, PanelBottomOpen, ArrowRight, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
 import { PlaylistSummary, TelegramFile, useUpdateProgress, useAudioInfo, useFile, api, useDeleteFile, useRemovePlaylistItem, resolveServerUrl } from '../lib/api';
 import { useAppearance } from '../lib/appearance';
 import { useAppStore } from '../lib/store';
@@ -158,7 +160,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [isMuted, setIsMuted] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [miniPlayerMode, setMiniPlayerMode] = useState<'badge'|'bar'>(()=>localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');
+    const [miniPlayerMode, setMiniPlayerMode] = useState<'badge'|'bar'>(()=>miniDefault());
     const [badgePosition, setBadgePosition] = useState<{left:number;top:number}|null>(null);
     const badgeDrag = useRef<{pointerId:number;startX:number;startY:number;left:number;top:number;moved:boolean}|null>(null);
     const suppressBadgeClick = useRef(false);
@@ -188,7 +190,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const target=event.target as HTMLElement;
         if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
     };
-    useEffect(()=>{const sync=()=>setMiniPlayerMode(localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge');window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
+    useEffect(()=>{const sync=()=>setMiniPlayerMode(miniDefault());window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
     const [playbackSpeed, setPlaybackSpeed] = usePlaybackSpeed(file.file_type === 'video');
     const [isLoading, setIsLoading] = useState(true);
@@ -780,32 +782,32 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const bounds=restoreBounds.current;
             restoreBounds.current=undefined;
             if(motionEnabled())flight.current=player.animate?.([
-                playerFrame(player.getBoundingClientRect(),bounds),{transform:'none',opacity:1}
+                playerFrame(player.getBoundingClientRect(),bounds,Boolean(chatDock)),{transform:'none',opacity:1,clipPath:'inset(0 round 0px)'}
             ],{duration:260,easing:'cubic-bezier(.23,1,.32,1)'});
         }else if(isMinimized&&minimizeBounds.current){
             minimizeBounds.current=undefined;
             const target=chatDock?.firstElementChild??player;
-            if(motionEnabled())target.animate?.([{opacity:.35,scale:'.97'},{opacity:1,scale:'1'}],{duration:120,easing:'cubic-bezier(.23,1,.32,1)'});
+            if(motionEnabled())flight.current=target.animate?.([{opacity:.35,transform:chatDock?'translateY(-8px)':'scale(.97)'},{opacity:1,transform:'none'}],{duration:160,easing:'cubic-bezier(.23,1,.32,1)'});
         }
         return ()=>{flight.current?.cancel();flight.current=undefined};
     },[isMinimized,playbackEntryKey,chatDock]);
     const minimizePlayer = async () => {
         const player=containerRef.current;
         if (!player || minimizeBounds.current) return;
-        const mode=localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge';
+        const mode=miniDefault();
         setMiniPlayerMode(mode);
         closePanels();
         if(typeof player.animate==='function'&&motionEnabled()){
             // Measure with the same responsive CSS as the destination, including safe areas.
             const probe=document.createElement('div');
-            probe.className=chatDock?'h-14 w-full':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
+            probe.className=chatDock?'absolute h-16 w-full':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
             probe.style.visibility='hidden';
             if(!chatDock&&mode==='badge'&&badgePosition)Object.assign(probe.style,{left:badgePosition.left+'px',top:badgePosition.top+'px',bottom:'auto'});
             (chatDock??player.parentElement??document.body).appendChild(probe);
             const bounds=probe.getBoundingClientRect();
             probe.remove();
             minimizeBounds.current=bounds;
-            const animation=collapsePlayer(player,bounds,flight.current);
+            const animation=collapsePlayer(player,bounds,flight.current,Boolean(chatDock));
             flight.current=animation;
             try{await animation.finished}catch{minimizeBounds.current=undefined;return}
             if(flight.current!==animation)return;
@@ -1542,7 +1544,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const counter = !inline && <span className="counter-pill" data-track-counter>
         {isVideo ? 'ویدیو' : 'ترک'} <strong>{queuePosition.toLocaleString('fa-IR')}</strong> از <strong>{queueLength.toLocaleString('fa-IR')}</strong>
     </span>;
-    const closeButton = <button className="icon-btn" onClick={onClose} aria-label="بستن" title="بستن"><X /></button>;
+    const closeButton = <button className="icon-btn" onClick={onClose} aria-label="بستن" title="بستن">{chatDock?<ArrowRight/>:<X />}</button>;
     const minimizeButton = <button className="icon-btn" onClick={minimizePlayer} aria-label="کوچک‌نمایی" title="کوچک‌نمایی"><ChevronDown /></button>;
     const loadingAudio = !isVideo && isLoading && showLoadingStatus;
     const eq = <span className={`eq-bars ${isPlaying || loadingAudio ? '' : 'paused'}`}
@@ -1694,6 +1696,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </>}
         </div>
         <div className="komod-menu-group" role="group" aria-label="فایل و نمایش">
+            {!isVideo&&!readOnlyWorkspace&&file.id>0&&<LyricsEditor key={file.id} file={file} info={audioInfo} onSaved={()=>setShowMoreMenu(false)}/>}
             {!isVideo&&!readOnlyWorkspace&&file.id>0&&(artistDraft===null?
                 <button onClick={()=>setArtistDraft(artist||'')}><Pencil/>ویرایش نام خواننده</button>:
                 <form className="p-2" onSubmit={e=>{
@@ -1881,13 +1884,15 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 )}
             </div>
 
-            {isMinimized&&chatDock&&createPortal(<div dir="rtl" className="relative flex h-14 items-center gap-2 bg-dark-800 px-3" role="group" aria-label="پخش در چت">
-                <button className="btn-icon text-primary-200" onClick={togglePlay} aria-label={isPlaying?'مکث':'پخش'}>{isPlaying?<Pause size={21}/>:<Play size={21}/>}</button>
+            {isMinimized&&chatDock&&createPortal(<div dir="rtl" className="chat-now-playing relative mx-auto flex h-16 max-w-3xl items-center gap-1 overflow-hidden px-3" role="group" aria-label="پخش در چت">
                 <button className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={restoreFromMinimized} aria-label="بازکردن پخش‌کننده">
                     <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl">{miniCover}</span>
-                    <bdi className="min-w-0 flex-1 truncate text-sm font-semibold">{cleanFileName}</bdi>
-                    <bdi dir="ltr" className="text-xs tabular-nums text-dark-200">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
+                    <span className="min-w-0 flex-1">
+                        <bdi className="block truncate text-sm font-semibold">{cleanFileName}</bdi>
+                        <bdi dir="ltr" className="block truncate text-right text-xs tabular-nums text-dark-300">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
+                    </span>
                 </button>
+                <button className="mini-toggle grid h-10 w-10 place-items-center rounded-full bg-primary-500/15 text-primary-200" onClick={togglePlay} aria-label={isPlaying?'مکث':'پخش'}>{isPlaying?<Pause size={20} fill="currentColor"/>:<Play size={20} fill="currentColor"/>}</button>
                 <button className="btn-icon" onClick={onClose} aria-label="توقف و بستن"><X size={18}/></button>
                 <span className="absolute bottom-0 left-0 h-0.5 bg-primary-400" style={{width:progressPercent+'%'}}/>
             </div>,chatDock)}
@@ -1898,7 +1903,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
                             {miniCover}
                         </button>
-                        <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
+                        <button onClick={togglePlay} className="mini-toggle flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
                             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                         </button>
                         <button onClick={() => setMiniPlayerMode('bar')} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-dark-300 transition hover:bg-white/10 hover:text-white" title="نمایش نوار پخش پایین" aria-label="نمایش نوار پخش پایین">
@@ -1945,7 +1950,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
                             </div>
                         )}
-                        <button onClick={() => setMiniPlayerMode('badge')} title="جمع‌کردن به نشان کوچک" aria-label="جمع‌کردن به نشان کوچک"><PanelBottomClose/></button>
                         <button onClick={onClose} title="بستن پخش" aria-label="بستن پخش"><X/></button>
                     </div>
                     <div dir="ltr" className="mini-bar-progress" aria-hidden="true"><span style={{width:`${progressPercent}%`}} /></div>
@@ -1972,7 +1976,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 {caption&&<button className="icon-btn" aria-label="نمایش کپشن" data-player-panel-trigger="caption" title="نمایش کپشن" onClick={()=>setShowCaption(true)}><CommentIcon/></button>}
                                 {queueButton}
                                 <button type="button" disabled={landscapeRequested} className="icon-btn" onClick={()=>void toggleFullscreen(true)} aria-label="چرخش صفحه" title="چرخش صفحه"><ScreenRotationIcon/></button>
-                                {fullscreenButton}{moreButton(true)}
+                                {lockButton}{fullscreenButton}{moreButton(true)}
                             </div>
                             <footer>
                                 {caption && <VideoCaption text={caption} onOpen={() => setShowCaption(true)}/>}
@@ -2095,7 +2099,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
 
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
-                label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics} onClose={() => setShowCaption(false)} />}</SheetPresence>
+                label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
+                lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
                     <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel playback-queue playlist-picker" onClick={event => event.stopPropagation()}>

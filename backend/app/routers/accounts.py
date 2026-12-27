@@ -21,7 +21,8 @@ from ..auth import create_vault_token, get_current_user, require_vault_access
 from ..config import get_settings
 from ..database import get_db
 from ..json_fields import load_json_array, load_json_object
-from ..models import AuthSession, BotUserState, File, FileActivity, Folder, GroupCabinet, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, TelegramFileLinkUsage, User, WatchRoom, WorkspaceGrant
+from ..visual_defaults import VisualDefaults
+from ..models import AppSetting, AuthSession, BotUserState, File, FileActivity, Folder, GroupCabinet, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, TelegramFileLinkUsage, User, WatchRoom, WorkspaceGrant
 from ..schemas import AccountPreferences, AccountPreferencesUpdate, AdminHealthResponse, AdminStatsResponse, AdminUserCreate, AdminUserResponse, AdminUserUpdate, SavedFilter, SavedFiltersUpdate, ServiceHealthItem, StorageChannelItem, StorageChannelResponse, StorageChannelUpdate, StuckJobResponse, TagBatchDelete, TagDefinitionResponse, TagSettingsResponse, TagSettingsUpdate, VaultPasswordRequest, VaultStatus, VaultTokenResponse, WorkspaceGrantCreate, WorkspaceResponse
 from .. import telegram
 from ..audit import add_security_event
@@ -730,6 +731,29 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.telegram_id not in settings.admin_users:
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+VISUAL_DEFAULTS = "visual_defaults_v1"
+
+
+@router.get("/accounts/visual-defaults")
+async def get_visual_defaults(_: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    row = await db.get(AppSetting, VISUAL_DEFAULTS)
+    return json.loads(row.value) if row else None
+
+
+@router.put("/admin/visual-defaults")
+async def publish_visual_defaults(payload: VisualDefaults, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    await db.merge(AppSetting(key=VISUAL_DEFAULTS, value=payload.model_dump_json(exclude_none=True)))
+    await db.commit()
+    return payload.model_dump(exclude_none=True)
+
+
+@router.delete("/admin/visual-defaults", status_code=204)
+async def reset_visual_defaults(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    await db.execute(delete(AppSetting).where(AppSetting.key == VISUAL_DEFAULTS))
+    await db.commit()
+    return Response(status_code=204)
 
 
 def _storage_channel_ids(user: User) -> list[int]:

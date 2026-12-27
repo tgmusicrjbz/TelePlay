@@ -190,7 +190,7 @@
 .ny .modal-footer { box-shadow: none; }
 .ny .context-menu-item:not(.text-red-300):not(.text-red-400) { color: var(--ny-text-color); }
 .ny .context-menu-item:not(.text-red-300):not(.text-red-400) svg { color: var(--ny-ink); }
-.ny .app-toast { background: var(--ny-card-bg); border-radius: var(--ny-control); box-shadow: var(--surface-shadow); }
+.ny .app-toast { background: var(--ny-card-bg); box-shadow: var(--surface-shadow); }
 .ny [data-main-scroll] { scroll-padding-block: 76px 100px; }
 .ny .komod-startup-status { color: var(--ny-text-color); }
 .ny #komod-recovery {

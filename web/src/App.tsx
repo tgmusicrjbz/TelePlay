@@ -1,3 +1,5 @@
+import {applyVisualDefaults} from './lib/applyVisualDefaults';
+import type {VisualDefaults} from './lib/visualDefaults';
 import SheetPresence from './components/SheetPresence';
 import { Check } from './components/Checks';
 import PasswordInput from './components/PasswordInput';
@@ -640,6 +642,15 @@ function AppearanceSync() {
     const tab = standalone ? null : appearanceTab(section, settingsView);
     useLayoutEffect(loadAccountAppearance, [location]);
     useLayoutEffect(watchAppearance, []);
+    const token=localStorage.getItem('access_token');
+    useEffect(()=>{
+        if(!token||standalone)return;
+        const controller=new AbortController();
+        void api.get<VisualDefaults|null>('/accounts/visual-defaults',{signal:controller.signal})
+            .then(({data})=>{if(!controller.signal.aborted)applyVisualDefaults(data)})
+            .catch(()=>{ /* Offline sessions retain the last loaded appearance. */ });
+        return ()=>controller.abort();
+    },[token,standalone]);
     useLayoutEffect(() => renderAppearance(prefs, tab, systemDark), [prefs, tab, systemDark]);
     return null;
 }

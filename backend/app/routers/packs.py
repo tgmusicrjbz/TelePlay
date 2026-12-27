@@ -69,8 +69,8 @@ def _pack_response(pack: Pack) -> PackResponse:
 async def _owned_pack(db: AsyncSession, pack_id: int, user_id: int) -> Pack:
     pack = (await db.execute(
         select(Pack).where(Pack.id == pack_id, Pack.user_id == user_id).options(
-            selectinload(Pack.items).selectinload(PackItem.file).selectinload(File.watch_progress),
-            selectinload(Pack.cover_file),
+            selectinload(Pack.items).selectinload(PackItem.file).defer(File.search_text).selectinload(File.watch_progress),
+            selectinload(Pack.cover_file).defer(File.search_text),
         ).execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if pack is None:

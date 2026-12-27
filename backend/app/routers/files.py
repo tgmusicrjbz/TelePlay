@@ -39,6 +39,7 @@ from ..telegram import delete_from_storage_channel, get_message_from_channel
 from .. import telegram
 from ..config import get_settings
 from ..media_metadata import extract_audio_metadata
+from ..lyrics_sources import fetch_kashoob_lyrics, kashoob_url
 from ..downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from ..drive_importer import drive_importer, extract_google_drive_file_id, infer_google_workspace_mime
 from ..drive_exporter import drive_exporter
@@ -1353,6 +1354,8 @@ async def upload_file(
 
 def file_order(sort: Optional[str]):
     """One source of truth for ORDER BY and the sequential seek predicate."""
+    if sort == "chat:desc":
+        return [("created", True)]
     criteria = []
     for raw in (sort or "created:desc").split(",")[:6]:
         field, _, direction = raw.strip().partition(":")
@@ -1362,6 +1365,9 @@ def file_order(sort: Optional[str]):
 
 
 def apply_file_sort(query, sort: Optional[str]):
+    # Chat pages run backwards through the timeline, independent of library pins.
+    if sort == "chat:desc":
+        return query.order_by(File.created_at.desc(), File.id.desc())
     criteria = [(desc if reverse else asc)(FILE_SORT_FIELDS[field])
                 for field, reverse in file_order(sort)]
     return query.order_by(desc(File.is_pinned), *criteria, asc(File.id))
@@ -1387,6 +1393,9 @@ async def page_boundary(db, query, count_query, sort, after_id):
     total, last_id, pinned, *values = row
     if last_id is None:
         return total, None
+    if sort == "chat:desc":
+        return total, or_(File.created_at < values[0],
+                          and_(File.created_at == values[0], File.id < last_id))
 
     # Stable tie-break on id, with mixed ascending/descending keys. An
     # explicit leading range lets SQLite seek directly into the sort index.
@@ -1415,6 +1424,37 @@ async def page_boundary(db, query, count_query, sort, after_id):
     if pinned:
         return total, or_(File.is_pinned.is_(False), tail)
     return total, and_(File.is_pinned.is_(False), tail)
+
+
+@router.get("/chat-texts")
+async def chat_texts(
+    request: Request, ids: str = Query(..., max_length=500),
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+) -> dict[int, str]:
+    """Read short, exact note bodies in one trip. Missing ids use normal previews."""
+    parts = ids.split(",")
+    if len(parts) > 24 or any(not part.isdecimal() or len(part) > 18 for part in parts):
+        raise HTTPException(status_code=422, detail="Invalid note selection")
+    query = select(File.id, File.file_id, File.search_text, File.content_hash).where(
+        File.id.in_([int(part) for part in parts]), File.user_id == current_user.id,
+        File.is_hidden.is_(False), File.is_embedded.is_(False), File.file_type == "text",
+        File.file_size <= 16 * 1024, File.search_text.isnot(None),
+    )
+    scope = workspace_scope(request)
+    if scope and (scope["folder_ids"] or scope["file_ids"]):
+        query = query.where(or_(
+            File.id.in_(scope["file_ids"]),
+            File.folder_id.in_(getattr(request.state, "workspace_allowed_folder_ids", set())),
+        ))
+    bodies = {}
+    for file_id, storage_id, text, digest in await db.execute(query):
+        # Indexed Telegram messages can omit links or contain cleaned captions.
+        # Only use authoritative local posts or byte-identical uploaded notes.
+        if storage_id.startswith("text-post:") and text:
+            bodies[file_id] = text
+        elif digest and hashlib.sha256(text.encode("utf-8")).hexdigest() == digest:
+            bodies[file_id] = text
+    return bodies
 
 
 @router.get("/{file_id}/text")
@@ -2138,12 +2178,24 @@ async def update_file(
         require_vault_access(request, current_user)
     
     # Update fields
+    if "lyrics" in update_data.model_fields_set:
+        if file.file_type != "audio":
+            raise HTTPException(status_code=422, detail="متن آهنگ فقط برای فایل صوتی است.")
+        file.custom_lyrics = (update_data.lyrics or "").strip() or None
+        file.lyrics_source_url = None
+        file.lyrics_lookup_after = datetime.max
     if "artist" in update_data.model_fields_set:
         if file.file_type != "audio":
             raise HTTPException(status_code=422, detail="فقط فایل صوتی خواننده دارد.")
-        file.artist = (update_data.artist or "").strip() or None
+        artist = (update_data.artist or "").strip() or None
+        if artist != file.artist and "lyrics" not in update_data.model_fields_set:
+            file.lyrics_lookup_after = None
+        file.artist = artist
     if update_data.file_name is not None:
-        file.file_name = sanitize_filename(update_data.file_name)
+        file_name = sanitize_filename(update_data.file_name)
+        if file_name != file.file_name and "lyrics" not in update_data.model_fields_set:
+            file.lyrics_lookup_after = None
+        file.file_name = file_name
     if "description" in update_data.model_fields_set:
         file.description = (update_data.description or "").strip()[:20_000] or None
     if update_data.is_favorite is not None:
@@ -2186,6 +2238,50 @@ async def update_file(
     file = result.scalar_one()
     
     return FileResponse(**add_urls_to_file(file))
+
+
+class KashoobLyricsRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/{file_id:int}/lyrics/kashoob")
+@limiter.limit("5/minute")
+async def attach_kashoob_lyrics(
+    file_id: int,
+    payload: KashoobLyricsRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    owned_audio = (
+        File.id == file_id, File.user_id == current_user.id, File.file_type == "audio",
+    )
+    file = await db.scalar(select(File).where(*owned_audio))
+    if file is None:
+        raise HTTPException(status_code=404, detail="فایل صوتی پیدا نشد.")
+    if file.is_hidden:
+        require_vault_access(request, current_user)
+    try:
+        url = kashoob_url(payload.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    try:
+        source = await asyncio.wait_for(asyncio.to_thread(fetch_kashoob_lyrics, url), timeout=12)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="صفحهٔ کاشوب در دسترس نبود. دوباره تلاش کن.") from exc
+    if not source.text:
+        raise HTTPException(status_code=422, detail="متن مداحی در این صفحه پیدا نشد.")
+    result = await db.execute(
+        update(File).where(
+            *owned_audio, File.updated_at == file.updated_at, File.is_hidden == file.is_hidden,
+            File.folder_id == file.folder_id,
+        ).values(custom_lyrics=source.text, lyrics_source_url=source.url, lyrics_lookup_after=datetime.max)
+    )
+    if not result.rowcount:
+        raise HTTPException(status_code=409, detail="فایل در این فاصله تغییر کرد. دوباره تلاش کن.")
+    await db.commit()
+    return {"source_url": source.url}
 
 
 @router.delete("/{file_id}")
@@ -2442,6 +2538,11 @@ async def batch_update_files(
                 stem = stem.replace(update_data.rename_search or "", update_data.rename_value or "")
             file.file_name = sanitize_filename(f"{stem}.{extension}" if extension else stem)
 
+        if update_data.prefer_text_view is not None and file.file_type in {"image", "video", "audio", "document"}:
+            if not update_data.prefer_text_view or (file.description or "").strip():
+                file.prefer_text_view = update_data.prefer_text_view
+        if replacement_tags is None and not tags_to_add and not tags_to_remove:
+            continue
         if replacement_tags is not None:
             tags = list(replacement_tags)
         else:

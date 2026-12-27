@@ -197,11 +197,12 @@ export function VideoCaption({ text, onOpen }: { text: string; onOpen: () => voi
     </div>;
 }
 
-export function VideoCaptionSheet({ title, text, lyrics, onClose, label='توضیحات ویدیو' }: {
-    label?: string; title: string; text: string; lyrics?: string; onClose: () => void;
+export function VideoCaptionSheet({ title, text, lyrics, lyricsSource, onClose, label='توضیحات ویدیو' }: {
+    label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
     const [showLyrics, setShowLyrics] = useState(Boolean(lyrics));
     const both = Boolean(lyrics && text && lyrics !== text);
+    const displayingLyrics = Boolean(lyrics && (!both || showLyrics));
     return <div className="portrait-details" dir="rtl">
         <button type="button" className="portrait-dismiss" aria-label="بستن توضیحات" onClick={onClose} />
         <section className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label={label}>
@@ -213,7 +214,11 @@ export function VideoCaptionSheet({ title, text, lyrics, onClose, label='توض�
                 <button type="button" aria-pressed={showLyrics} onClick={() => setShowLyrics(true)}>متن آهنگ</button>
                 <button type="button" aria-pressed={!showLyrics} onClick={() => setShowLyrics(false)}>کپشن</button>
             </div>}
-            <p key={String(showLyrics)} dir="auto">{lyrics && (showLyrics || !text) ? lyrics : text}</p>
+            <p key={String(showLyrics)} dir="auto">{displayingLyrics ? lyrics : text}</p>
+            {displayingLyrics && lyricsSource && <a href={lyricsSource} target="_blank" rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center px-4 text-sm text-primary-200">
+                منبع متن در {lyricsSource.startsWith('https://kashoob.com/') ? 'کاشوب' : 'LRCLIB'}
+            </a>}
         </section>
     </div>;
 }

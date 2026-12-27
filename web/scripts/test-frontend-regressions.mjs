@@ -163,7 +163,7 @@ try {
     assert.ok(compactTrayWidths && Number(compactTrayWidths[1]) > Number(compactTrayWidths[2]), 'the compact tray must grow only when it contains both minimized items');
     assert.equal(mediaPlayerSource.includes('data-mini-player-badge={isMinimized'), true, 'minimized media must render directly as a badge');
     assert.equal(mediaPlayerSource.includes('aria-label="نمایش نوار پخش پایین"'), true, 'the compact badge must be able to open the full bottom mini-player');
-    assert.equal(mediaPlayerSource.includes('aria-label="جمع‌کردن به نشان کوچک"'), true, 'the bottom mini-player must be able to collapse back into the badge');
+    assert.equal(mediaPlayerSource.includes('aria-label="جمع‌کردن به نشان کوچک"'), false, 'keep the bar free of the badge toggle');
     assert.equal(mediaPlayerSource.includes('isMiniPlayerBadge'), false, 'restoring media must not flash an intermediate expanded mini player');
     assert.equal(mediaPlayerSource.includes('aria-label="بستن پخش"'), true, 'the minimized media badge must have a small corner close button');
     assert.ok(mediaPlayerSource.includes(`h-full w-[${compactTrayWidths[2]}rem] shrink-0 items-center`), 'the collapsed player badge must fit the tray width for media alone');
