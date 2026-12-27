@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#7c3aed" />
+    <title>کمد آفلاین است</title>
+    <style>
+      .ny,
+.ny[data-ny-palette="midnight"][data-ny-theme="dark"] {
+  color-scheme: dark;
+  --ny-bg-color: #0c0f15;
+  --ny-card-bg: #181c25;
+  --ny-card-border: #2a303e;
+  --ny-text-color: #f4f6ff;
+  --ny-hint-color: #abb5cc;
+  --ny-input-bg: #10141e;
+  --ny-input-border: #485166;
+  --ny-button-color: #295de2;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #9cc3ff;
+  --ny-danger-color: #ff809b;
+  --ny-success-color: #65d8b6;
+}
+
+.ny[data-ny-theme="light"],
+.ny[data-ny-palette="midnight"][data-ny-theme="light"] {
+  color-scheme: light;
+  --ny-bg-color: #f1f4fb;
+  --ny-card-bg: #fff;
+  --ny-card-border: #d8e0ef;
+  --ny-text-color: #151d30;
+  --ny-hint-color: #53627a;
+  --ny-input-bg: #f5f7fd;
+  --ny-input-border: #9baac1;
+  --ny-button-color: #2557d6;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #214cbd;
+  --ny-danger-color: #af2149;
+  --ny-success-color: #08705b;
+}
+
+.ny[data-ny-palette="slate"][data-ny-theme="dark"] {
+  color-scheme: dark;
+  --ny-bg-color: #101522;
+  --ny-card-bg: #191f2e;
+  --ny-card-border: #35415a;
+  --ny-text-color: #f1f3fa;
+  --ny-hint-color: #b3bfd2;
+  --ny-input-bg: #141c2b;
+  --ny-input-border: #667895;
+  --ny-button-color: #b9bfff;
+  --ny-button-text-color: #000;
+  --ny-link-color: #c8cdff;
+  --ny-danger-color: #ff809b;
+  --ny-success-color: #65d8b6;
+}
+
+.ny[data-ny-palette="slate"][data-ny-theme="light"] {
+  color-scheme: light;
+  --ny-bg-color: #f1f3f8;
+  --ny-card-bg: #ffffff;
+  --ny-card-border: #dbe1ec;
+  --ny-text-color: #182239;
+  --ny-hint-color: #536078;
+  --ny-input-bg: #f8f9fc;
+  --ny-input-border: #98a5ba;
+  --ny-button-color: #4338ca;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #3730a3;
+  --ny-danger-color: #af2149;
+  --ny-success-color: #08705b;
+}
+
+.ny[data-ny-palette="signal"][data-ny-theme="dark"] {
+  color-scheme: dark;
+  --ny-bg-color: #14161b;
+  --ny-card-bg: #20242b;
+  --ny-card-border: #3a414c;
+  --ny-text-color: #f5f7fa;
+  --ny-hint-color: #a7b0bd;
+  --ny-input-bg: #181c22;
+  --ny-input-border: #434c59;
+  --ny-button-color: #5b9cff;
+  --ny-button-text-color: #000;
+  --ny-link-color: #79adff;
+  --ny-danger-color: #ff6b7f;
+  --ny-success-color: #32c5b4;
+}
+
+.ny[data-ny-palette="signal"][data-ny-theme="light"] {
+  color-scheme: light;
+  --ny-bg-color: #f4f6fa;
+  --ny-card-bg: #ffffff;
+  --ny-card-border: #d5dbe5;
+  --ny-text-color: #20242c;
+  --ny-hint-color: #667085;
+  --ny-input-bg: #f1f4f8;
+  --ny-input-border: #cbd3df;
+  --ny-button-color: #1769e0;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #125bc4;
+  --ny-danger-color: #d63e55;
+  --ny-success-color: #078b7f;
+}
+
+.ny[data-ny-palette="pulse"][data-ny-theme="dark"] {
+  color-scheme: dark;
+  --ny-bg-color: #19151b;
+  --ny-card-bg: #2a222e;
+  --ny-card-border: #4c3c51;
+  --ny-text-color: #fbf5fc;
+  --ny-hint-color: #c1afc5;
+  --ny-input-bg: #201a23;
+  --ny-input-border: #58465e;
+  --ny-button-color: #f06b91;
+  --ny-button-text-color: #000;
+  --ny-link-color: #fa89a8;
+  --ny-danger-color: #ff728e;
+  --ny-success-color: #37bea9;
+}
+
+.ny[data-ny-palette="pulse"][data-ny-theme="light"] {
+  color-scheme: light;
+  --ny-bg-color: #f7f5f8;
+  --ny-card-bg: #ffffff;
+  --ny-card-border: #ddd4df;
+  --ny-text-color: #27212e;
+  --ny-hint-color: #74687b;
+  --ny-input-bg: #f3eff5;
+  --ny-input-border: #d7ccd9;
+  --ny-button-color: #cf3f67;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #b83259;
+  --ny-danger-color: #d73355;
+  --ny-success-color: #008a78;
+}
+
+.ny[data-ny-palette="citrus"][data-ny-theme="dark"] {
+  color-scheme: dark;
+  --ny-bg-color: #121915;
+  --ny-card-bg: #202c26;
+  --ny-card-border: #3b5246;
+  --ny-text-color: #f2faf5;
+  --ny-hint-color: #aac1b5;
+  --ny-input-bg: #17211c;
+  --ny-input-border: #456052;
+  --ny-button-color: #48c796;
+  --ny-button-text-color: #000;
+  --ny-link-color: #70d7ad;
+  --ny-danger-color: #f06c78;
+  --ny-success-color: #48c796;
+}
+
+.ny[data-ny-palette="citrus"][data-ny-theme="light"] {
+  color-scheme: light;
+  --ny-bg-color: #f3f7f5;
+  --ny-card-bg: #ffffff;
+  --ny-card-border: #cbdcd3;
+  --ny-text-color: #18302b;
+  --ny-hint-color: #61756f;
+  --ny-input-bg: #edf5f1;
+  --ny-input-border: #c3d7cd;
+  --ny-button-color: #087f5b;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #087054;
+  --ny-danger-color: #cc4350;
+  --ny-success-color: #0a8a5e;
+}
+
+.ny[data-ny-palette="editorial"][data-ny-theme="dark"] {
+  color-scheme: dark;
+  --ny-bg-color: #151515;
+  --ny-card-bg: #252524;
+  --ny-card-border: #454542;
+  --ny-text-color: #f6f6f2;
+  --ny-hint-color: #b3b3ad;
+  --ny-input-bg: #1b1b1a;
+  --ny-input-border: #50504c;
+  --ny-button-color: #6f99ff;
+  --ny-button-text-color: #000;
+  --ny-link-color: #86aaff;
+  --ny-danger-color: #f27867;
+  --ny-success-color: #42b8ad;
+}
+
+.ny[data-ny-palette="editorial"][data-ny-theme="light"] {
+  color-scheme: light;
+  --ny-bg-color: #f4f4f2;
+  --ny-card-bg: #ffffff;
+  --ny-card-border: #d3d3cf;
+  --ny-text-color: #202020;
+  --ny-hint-color: #6b6b67;
+  --ny-input-bg: #f0f0ed;
+  --ny-input-border: #cdcdc8;
+  --ny-button-color: #1d4ed8;
+  --ny-button-text-color: #fff;
+  --ny-link-color: #1847c4;
+  --ny-danger-color: #d64735;
+  --ny-success-color: #0f766e;
+}
+.ny {
+  --ny-panel: 20px;
+  --ny-control: 13px;
+  --ny-target: 44px;
+  --ny-gap: 8px;
+  --ny-accent: var(--ny-custom, var(--ny-button-color));
+  --ny-on-accent: var(--ny-contrast, var(--ny-button-text-color));
+  --ny-soft: color-mix(in srgb, var(--ny-accent) 15%, var(--ny-card-bg));
+  --ny-wash: radial-gradient(ellipse at 78% 0%, color-mix(in srgb, var(--ny-accent) 22%, transparent), transparent 66%),
+    radial-gradient(ellipse at 5% 64%, color-mix(in srgb, var(--ny-danger-color) 10%, transparent), transparent 56%);
+  background: var(--ny-bg-color);
+  color: var(--ny-text-color);
+}
+.ny, .ny *, .ny *::before, .ny *::after { box-sizing: border-box; }
+.ny [hidden] { display: none !important; }
+.ny :focus-visible { outline: 2px solid var(--ny-link-color); outline-offset: 3px; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #07090f; color: #fff; font-family: system-ui, sans-serif; }
+      main { width: min(420px, 100%); padding: 32px; text-align: center; border: 1px solid #ffffff16; border-radius: 24px; background: #121522; box-shadow: 0 24px 80px #0008; }
+      img { width: 88px; height: 88px; object-fit: contain; }
+      h1 { margin: 18px 0 10px; font-size: 24px; }
+      p { margin: 0 0 24px; color: #a7adbd; line-height: 1.8; }
+      a { display: block; text-decoration: none; border: 0; border-radius: 12px; padding: 13px; background: #7c3aed; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+      .ny body { background: var(--ny-bg-color); color: var(--ny-text-color); font: 400 calc(1rem * var(--ny-scale, 1))/1.75 Vazirmatn, Tahoma, sans-serif; }
+      .ny main { background: var(--ny-wash), var(--ny-card-bg); border-radius: var(--ny-panel); border-color: var(--ny-card-border); box-shadow: none; }
+      .ny p { color: var(--ny-hint-color); }
+      .ny a { background: var(--ny-button-color); color: var(--ny-button-text-color); border-radius: var(--ny-control); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/komod.svg" alt="کمد" />
+      <h1>نسخهٔ آفلاین هنوز آماده نیست</h1>
+      <p>یک‌بار در حالت آنلاین کمد را کامل باز کن تا فایل‌های لازم روی دستگاه ذخیره شوند. بعد از آن، دانلودها و یادداشت‌های آفلاین بدون اینترنت باز می‌شوند.</p>
+      <a href="">تلاش دوباره</a>
+    </main>
+    <script async src="/offline.js"></script>
+  </body>
+</html>

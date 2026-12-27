@@ -77,7 +77,11 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
     const excludedTags=data?.excluded_tags||[];
     const byName=new Map(tags.map(tag=>[keyOf(tag.name),tag]));
     const pending=update.isPending||removeCaptions.isPending||removeTags.isPending;
-    const rows=useMemo(()=>tagTree(tags,query,collapsed,byCount),[tags,query,collapsed,byCount]);
+    const [categoryFilter,setCategoryFilter]=useState('');
+    const rows=useMemo(()=>{
+        const visible=tags.filter(tag=>!!tag.hidden===onlyHidden && (!categoryFilter||tag.category===categoryFilter));
+        return tagTree(visible,query,collapsed,byCount);
+    },[tags,query,collapsed,byCount,onlyHidden,categoryFilter]);
     const blockedParents=new Set<string>();
     if(editor?.original){
         blockedParents.add(editor.original);
@@ -86,7 +90,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
         }
     }
     const captionRows=(captions.data||[]).filter(item=>keyOf(item.name).includes(keyOf(query))&&(!onlyHidden||byName.get(keyOf(item.name))?.hidden));
-    const categories=Array.from(new Set(tags.map(tag=>tag.category).filter(Boolean)));
+    const categories=Array.from(new Set(tags.map(tag=>tag.category||'').filter(Boolean)));
     const report=(e:any)=>{
         const detail=e?.response?.data?.detail;
         const message=typeof detail==='string'?detail:'ذخیره انجام نشد. دوباره تلاش کن.';
@@ -106,7 +110,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
         if(!editor)return;
         const {original,draft}=editor;
         const name=draft.name.trim().replace(/^#+/,'').trim().replace(/\s+/g,' ');
-        if(!name||/[,،#]/.test(name)){setError('نام تگ را بدون ویرگول یا علامت # وارد کن.');return}
+        if(!name||/[,،;؛#]/.test(name)){setError('نام تگ را بدون ویرگول، نقطه‌ویرگول یا علامت # وارد کن.');return}
         const duplicate=byName.get(keyOf(name));
         if(duplicate&&duplicate.name!==original){setError('تگی با این نام وجود دارد.');return}
         const next=tags.filter(tag=>tag.name!==original).map(tag=>original&&tag.parent===original?{...tag,parent:name}:tag);
@@ -116,6 +120,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
             setSelected(new Set());
             setQuery('');
             setCollapsed(new Set());
+            setOnlyHidden(!!draft.hidden);setCategoryFilter('');
         }
     };
     const hide=async(names:string[],hidden:boolean)=>{
@@ -124,7 +129,10 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
             const key=keyOf(name);
             next.set(key,{...(next.get(key)||{...emptyTag,name}),hidden});
         }
-        if(await save([...next.values()]))setSelected(new Set());
+        if(await save([...next.values()])){
+            setSelected(new Set());
+            if(!hidden && ![...next.values()].some(tag=>tag.hidden)) setOnlyHidden(false);
+        }
     };
     const confirmDelete=async()=>{
         try{
@@ -153,9 +161,7 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
     const startEdit=(draft:TagDefinition,original?:string)=>{setError('');setEditor({draft,original})};
     if(isLoading)return <p role="status">در حال دریافت تگ‌ها…</p>;
     if(isError)return <button className="btn-secondary" onClick={()=>void refetch()}>دریافت تگ‌ها ناموفق بود. تلاش دوباره</button>;
-    if(activeSection==='tags-exclusions')return <div>
-        {(!activeSection||activeSection==='tags-exclusions')&&<section id="tags-exclusions" className="scroll-mt-24 rounded-3xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-300"><Ban className="h-5 w-5"/></span><div><h2 className="font-bold">استثناهای تشخیص خودکار</h2><p className="text-xs text-dark-400">این واژه‌ها اگر در توضیحات باشند، خودکار به تگ تبدیل نمی‌شوند.</p></div></div><div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input value={excludedInput} onChange={event=>setExcludedInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addExclusion()}}} className="input min-w-0" placeholder="مثلاً تبلیغ"/><button type="button" disabled={!excludedInput.trim()||update.isPending} onClick={addExclusion} className="btn-secondary min-h-11 border-primary-400/25 bg-primary-500/10 px-4 text-primary-100 disabled:opacity-45">افزودن</button></div>{!excludedTags.length&&<p className="mt-3 rounded-xl bg-white/[.035] p-3 text-xs text-dark-300">هنوز استثنایی نداری. واژه‌ای را که نمی‌خواهی خودکار به تگ تبدیل شود، اضافه کن.</p>}{excludedTags.length>0&&<div className="mt-3 grid gap-2 sm:grid-cols-2">{[...excludedTags].sort((a,b)=>a.localeCompare(b,'fa')).map(tag=><span key={tag} className="flex min-w-0 items-center gap-2 rounded-xl border border-amber-400/12 bg-amber-500/[.055] py-2 pr-3 pl-2 text-xs text-amber-100"><span className="min-w-0 flex-1 truncate">#{tag}</span><button onClick={()=>removeExclusion(tag)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-amber-300 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`حذف ${tag}`}><X className="h-3.5 w-3.5"/></button></span>)}</div>}</section>}
-    </div>;
+    if(activeSection==='tags-exclusions')return <section id="tags-exclusions" className="scroll-mt-24 rounded-3xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-300"><Ban className="h-5 w-5"/></span><div><h2 className="font-bold">استثناهای تشخیص خودکار</h2><p className="text-xs text-dark-400">این واژه‌ها اگر در توضیحات باشند، خودکار به تگ تبدیل نمی‌شوند.</p></div></div><div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input value={excludedInput} onChange={event=>setExcludedInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addExclusion()}}} className="input min-w-0" placeholder="مثلاً تبلیغ"/><button type="button" disabled={!excludedInput.trim()||update.isPending} onClick={addExclusion} className="btn-secondary min-h-11 border-primary-400/25 bg-primary-500/10 px-4 text-primary-100 disabled:opacity-45">افزودن</button></div>{!excludedTags.length&&<p className="mt-3 rounded-xl bg-white/[.035] p-3 text-xs text-dark-300">هنوز استثنایی نداری. واژه‌ای را که نمی‌خواهی خودکار به تگ تبدیل شود، اضافه کن.</p>}{excludedTags.length>0&&<div className="mt-3 grid gap-2 sm:grid-cols-2">{[...excludedTags].sort((a,b)=>a.localeCompare(b,'fa')).map(tag=><span key={tag} className="flex min-w-0 items-center gap-2 rounded-xl border border-amber-400/12 bg-amber-500/[.055] py-2 pr-3 pl-2 text-xs text-amber-100"><span className="min-w-0 flex-1 truncate">#{tag}</span><button onClick={()=>removeExclusion(tag)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-amber-300 transition hover:bg-red-500/10 hover:text-red-300" aria-label={`حذف ${tag}`}><X className="h-3.5 w-3.5"/></button></span>)}</div>}</section>;
     return <section className="settings-card min-w-0 rounded-2xl border border-white/[.07] bg-dark-900/70 p-3 sm:p-5">
         <header className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold">{isCaptions?'تگ‌های توضیحات':'تگ‌های من'} <small className="font-normal text-dark-400">{count(isCaptions?captions.data?.length||0:tags.length)}</small></h2>
@@ -169,6 +175,13 @@ export default function TagSettingsPanel({activeSection}:{activeSection?:string|
             </label>
             {!isCaptions&&<button className="btn-secondary text-xs" aria-pressed={byCount} onClick={()=>setByCount(!byCount)}>{byCount?'پراستفاده‌ترین':'دسته و نام'}</button>}
         </div>
+        {!isCaptions && (categories.length>0||tags.some(t=>t.hidden))&&<div className="mb-2 flex min-w-0 gap-1 overflow-x-auto pb-1">
+            {tags.some(t=>t.hidden)&&<button type="button" aria-pressed={onlyHidden} onClick={()=>{setOnlyHidden(!onlyHidden);setSelected(new Set());setCategoryFilter('')}}
+                className={`flex min-h-10 shrink-0 items-center gap-1 rounded-xl px-3 text-xs ${onlyHidden?'app-control-selected':'text-dark-300'}`}>
+                <EyeOff className="h-4 w-4"/>{onlyHidden?'بازگشت به تگ‌ها':'مخفی‌ها'}</button>}
+            {['',...categories].map(value=><button key={value} aria-pressed={categoryFilter===value} onClick={()=>{setCategoryFilter(value);setSelected(new Set())}}
+                className={`min-h-10 shrink-0 rounded-xl px-3 text-xs ${categoryFilter===value?'app-control-selected':'text-dark-300'}`}>{value||'همهٔ دسته‌ها'}</button>)}
+        </div>}
         <datalist id="tag-categories">{categories.map(item=><option key={item} value={item}/>)}</datalist>
         {selected.size>0&&<div className="mb-3 rounded-xl bg-primary-500/10 p-2">
             <div className="flex flex-wrap items-center gap-1 text-xs">
@@ -248,15 +261,15 @@ function TagFiles({tag,onClose}:{tag:TagDefinition;onClose:()=>void}){
     const toast=useAppStore(state=>state.addToast);
     const search=adding?query.trim():`#${tag.name}${query.trim()?','+query.trim():''}`;
     const {data,isLoading,isFetching,isError,refetch}=useFiles(undefined,type||undefined,search,page,sort,false,false,false,false,true);
-    const files=data?.files||[];
     const matches=(values?:string[])=>!!values?.some(value=>keyOf(value)===keyOf(tag.name));
-    const ids=files.filter(file=>matches(file.tags)!==adding).map(file=>file.id);
+    const files=(data?.files||[]).filter(file=>adding||matches(file.tags));
+    const ids=files.filter(file=>matches(file.tags)!==adding && (!adding||(file.tags?.length||0)<20)).map(file=>file.id);
     useEffect(()=>{setPage(1);setSelected(new Set())},[adding,type,query,sort]);
     useEffect(()=>{setSelected(new Set())},[page]);
     const apply=async()=>{
         try{
             const result=await batch.mutateAsync({ids:[...selected],...(adding?{tags_add:[tag.name]}:{tags_remove:[tag.name]})});
-            toast(result.message||'تگ‌های فایل‌ها به‌روز شدند.','success');
+            toast(result.updated?`تگ‌های ${count(result.updated)} فایل به‌روز شد.`:result.message,'success');
             setSelected(new Set());
             if(!adding&&selected.size===files.length)setPage(Math.max(1,page-1));
         }catch{toast('تغییر تگ‌ها انجام نشد. دوباره تلاش کن.','error')}
@@ -280,12 +293,14 @@ function TagFiles({tag,onClose}:{tag:TagDefinition;onClose:()=>void}){
             {selected.size&&selected.size===ids.length?'لغو انتخاب این صفحه':'انتخاب این صفحه'}
         </button>
         {isError?<button onClick={()=>void refetch()}>دریافت فایل‌ها ناموفق بود. تلاش دوباره</button>:isLoading?<p>در حال دریافت…</p>:!files.length?<p>فایلی پیدا نشد.</p>:files.map(file=>{
-            const disabled=matches(file.tags)===adding;
-            return <button key={file.id} role="checkbox" aria-checked={disabled||selected.has(file.id)} disabled={disabled||isFetching}
+            const already=matches(file.tags);
+            const full=adding&&!already&&(file.tags?.length||0)>=20;
+            const disabled=already===adding||full;
+            return <button key={file.id} role="checkbox" aria-checked={(adding&&already)||selected.has(file.id)} disabled={disabled||isFetching}
                 className="flex min-h-12 w-full items-center gap-2 border-t border-white/[.07] text-sm disabled:opacity-50" onClick={()=>setSelected(toggle(selected,file.id))}>
-                {disabled||selected.has(file.id)?<CheckSquare className="h-4 w-4 shrink-0 text-primary-300"/>:<Square className="h-4 w-4 shrink-0"/>}
+                {(adding&&already)||selected.has(file.id)?<CheckSquare className="h-4 w-4 shrink-0 text-primary-300"/>:<Square className="h-4 w-4 shrink-0"/>}
                 <FileText className="h-4 w-4 shrink-0 text-dark-400"/><bdi className="min-w-0 flex-1 truncate text-right">{file.file_name}</bdi>
-                <small>{typeOptions.find(option=>option.value===file.file_type)?.label}</small>
+                <small>{full?`۲۰ تگ دارد`:typeOptions.find(option=>option.value===file.file_type)?.label}</small>
             </button>;
         })}
     </ModalShell>;

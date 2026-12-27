@@ -603,17 +603,17 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         </div>
     </div>;
 
-    const speedTrigger = useRef<HTMLButtonElement | null>(null);
-    const speedPopover = useRef<HTMLDivElement | null>(null);
+    const controlTrigger = useRef<HTMLButtonElement | null>(null);
+    const controlPopover = useRef<HTMLDivElement | null>(null);
     useLayoutEffect(() => {
-        const panel = speedPopover.current;
-        const trigger = speedTrigger.current;
+        const panel = controlPopover.current;
+        const trigger = controlTrigger.current;
         const player = containerRef.current;
-        if (!showSpeedMenu || !panel || !trigger || !player) return;
+        if (!(showSpeedMenu || (showSleepMenu && !isVideo)) || !panel || !trigger || !player) return;
 
         const position = () => {
             const visibleTrigger = trigger.getClientRects().length ? trigger
-                : Array.from(player.querySelectorAll('button[data-player-speed-menu]')).find(button => button.getClientRects().length);
+                : Array.from(player.querySelectorAll(showSpeedMenu?'button[data-player-speed-menu]':'button[data-player-panel-trigger="sleep"]')).find(button => button.getClientRects().length);
             if (!(panel.offsetParent instanceof HTMLElement) || !visibleTrigger) return;
             const parent = panel.offsetParent.getBoundingClientRect();
             const bounds = player.getBoundingClientRect();
@@ -622,7 +622,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const left = Math.min(bounds.right - panel.offsetWidth - gap,
                 Math.max(bounds.left + gap, (anchor.left + anchor.right - panel.offsetWidth) / 2));
             const top = Math.max(bounds.top + gap,
-                Math.min(anchor.top - panel.offsetHeight - gap, bounds.bottom - panel.offsetHeight - gap));
+                Math.min(anchor.top - panel.offsetHeight - gap >= bounds.top ? anchor.top - panel.offsetHeight - gap : anchor.bottom + gap, bounds.bottom - panel.offsetHeight - gap));
             panel.style.setProperty('--speed-left', `${left - parent.left}px`);
             panel.style.setProperty('--speed-top', `${top - parent.top}px`);
         };
@@ -631,7 +631,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         observer.observe(player);
         observer.observe(panel);
         return () => observer.disconnect();
-    }, [showSpeedMenu]);
+    }, [showSpeedMenu,showSleepMenu,isVideo]);
 
     const openPanel = showSpeedMenu ? 'speed' : showMoreMenu ? 'more' : showSleepMenu ? 'sleep'
         : playlistTarget ? 'playlist' : showQueue ? 'queue' : null;
@@ -1411,11 +1411,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         {isVideo?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M3 8h18M3 16h12"/></svg>:<MoreVertical />}
     </button>;
     const speedButton = (mobile = false) => <button type="button" data-player-speed-menu data-player-panel-trigger="speed" className={`speed-pill ${playbackSpeed !== 1 || showSpeedMenu ? 'active' : ''}`}
-        onClick={event => { speedTrigger.current = event.currentTarget; toggleMenu('speed', mobile ? 'middle' : 'right'); }} title="سرعت پخش" aria-label="سرعت پخش" aria-expanded={showSpeedMenu}>
+        onClick={event => { controlTrigger.current = event.currentTarget; toggleMenu('speed', mobile ? 'middle' : 'right'); }} title="سرعت پخش" aria-label="سرعت پخش" aria-expanded={showSpeedMenu}>
         <span dir="ltr">{playbackSpeedLabel(playbackSpeed)}</span>
     </button>;
     const sleepButton = <button type="button" className={`icon-btn ${sleepMode !== 'off' || showSleepMenu ? 'active' : ''}`}
-        data-player-sleep-menu data-player-panel-trigger="sleep" onClick={() => toggleMenu('sleep')} title="تایمر خواب" aria-label="تایمر خواب" aria-expanded={showSleepMenu}><Clock3 /></button>;
+        data-player-sleep-menu data-player-panel-trigger="sleep" onClick={event => { controlTrigger.current=event.currentTarget; toggleMenu('sleep'); }} title="تایمر خواب" aria-label="تایمر خواب" aria-expanded={showSleepMenu}><Clock3 /></button>;
     const lockButton = <button type="button" className="icon-btn" onClick={lockControls} title="قفل لمس" aria-label="قفل لمس"><LockKeyhole /></button>;
     const openPlaylistDrawer = () => {
         setShowQueue(false);
@@ -1478,7 +1478,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </button>}
             {isVideo && repeatButton}
             {portrait && <>
-                <button onClick={() => { speedTrigger.current = null; toggleMenu('speed'); }}>
+                <button onClick={() => { controlTrigger.current = null; toggleMenu('speed'); }}>
                     <FastForward/>سرعت پخش <small dir="ltr">{playbackSpeedLabel(playbackSpeed)}</small>
                 </button>
                 {pipButton && <button onClick={() => { setShowMoreMenu(false); void togglePip(); }}>
@@ -1505,7 +1505,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         </div>}
     </div>;
 
-    const popover = (showMoreMenu || showSpeedMenu || showSleepMenu) && <div className="komod-popover" ref={showSpeedMenu ? speedPopover : undefined} data-align={menuAnchor.current}
+    const popover = (showMoreMenu || showSpeedMenu || showSleepMenu) && <div className="komod-popover" ref={showSpeedMenu || (showSleepMenu && !isVideo) ? controlPopover : undefined} data-align={menuAnchor.current}
         data-menu-kind={openPanel} data-player-panel={openPanel}
         data-player-more-menu data-player-speed-menu data-player-sleep-menu dir="rtl">
         <header dir="rtl"><strong>{showSpeedMenu && <FastForward aria-hidden="true" />}{showSpeedMenu ? 'سرعت پخش' : showSleepMenu ? 'تایمر خواب' : 'گزینه‌های بیشتر'}</strong>{showSpeedMenu && <output className="komod-speed-current" dir="ltr">{playbackSpeedLabel(playbackSpeed)}</output>}

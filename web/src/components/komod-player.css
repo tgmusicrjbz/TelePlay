@@ -1405,6 +1405,11 @@
 
 
 .komod-player .audio-counter-by-minimize { display: none; }
+.komod-player[data-media-kind="audio"] .komod-popover[data-menu-kind="sleep"][data-align] {
+  position: absolute;
+  inset: var(--speed-top, auto) auto auto var(--speed-left, 0px);
+  transform: none;
+}
 .komod-player[data-media-kind] .komod-popover[data-menu-kind="speed"][data-align] {
   position: absolute;
   inset: var(--speed-top, auto) auto auto var(--speed-left, 0px);
