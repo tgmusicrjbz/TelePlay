@@ -31,7 +31,7 @@ from ..telegram import get_message_from_channel
 from ..streaming import playable_message_media, stream_file as stream_file_generator
 from ..services import select_best_thumbnail, telegram_text_with_links
 from ..storage_sync import purge_deleted_storage_messages
-from ..media_metadata import AudioMetadata, read_stream_metadata
+from ..media_metadata import AudioMetadata, MetadataReadError, read_stream_metadata
 from ..config import get_settings
 
 # Logger for internal debugging (not exposed to users)
@@ -595,7 +595,10 @@ async def get_audio_info(
     message = await storage_message(file)
     if not message:
         raise HTTPException(status_code=404, detail="Message not found")
-    metadata = await _audio_metadata(file, message)
+    try:
+        metadata = await _audio_metadata(file, message)
+    except MetadataReadError as exc:
+        raise HTTPException(status_code=503, detail="Audio metadata temporarily unavailable") from exc
     performer = getattr(message.audio, "performer", None)
     response.headers["Cache-Control"] = "private, no-store"
     return {"artist": metadata.artist or (performer or "").strip() or None, "lyrics": metadata.lyrics}

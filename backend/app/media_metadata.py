@@ -12,7 +12,7 @@ try:
     from mutagen import File as MutagenFile
     from mutagen.flac import FLAC, Picture
     from mutagen.id3 import ID3
-    from mutagen.mp4 import MP4
+    from mutagen.mp4 import MP4, MP4Tags
 except ImportError:  # pragma: no cover - dependency is installed in deployment
     MutagenFile = None
 
@@ -65,6 +65,10 @@ class AudioMetadata:
     lyrics: str | None = None
 
 
+class MetadataReadError(Exception):
+    """The media source was unavailable, so absence of tags is unknown."""
+
+
 async def read_stream_metadata(size: int, read_range: Callable[[int, int], Awaitable[bytes]]) -> AudioMetadata:
     # Mutagen seeks synchronously. Keep parsing off the event loop and let the
     # Telegram client handle each cache miss on its own loop.
@@ -73,14 +77,19 @@ async def read_stream_metadata(size: int, read_range: Callable[[int, int], Await
     def fetch(start, end):
         pending = asyncio.run_coroutine_threadsafe(read_range(start, end), loop)
         try:
-            return pending.result(timeout=15)
+            chunk = pending.result(timeout=15)
+        except Exception as exc:
+            raise MetadataReadError("Failed to fetch audio metadata") from exc
         finally:
             pending.cancel()
+        if not chunk:
+            raise MetadataReadError("Empty audio range")
+        return chunk
 
     return await asyncio.to_thread(extract_audio_metadata, _ArtworkStream(size, fetch))
 
 
-def _text_tags(tags):
+def _text_tags(tags) -> tuple[str | None, str | None]:
     if not tags:
         return None, None
     if isinstance(tags, ID3):
@@ -89,9 +98,14 @@ def _text_tags(tags):
         if not lyrics:
             lyrics = ["".join(word for word, _ in frame.text)
                       for frame in tags.getall("SYLT") if frame.type == 1]
+    elif isinstance(tags, MP4Tags):
+        artists = tags.get("©ART") or tags.get("aART")
+        lyrics = tags.get("©lyr")
     else:
-        artists = tags.get("©ART") or tags.get("artist") or tags.get("aART") or tags.get("albumartist")
-        lyrics = tags.get("©lyr") or tags.get("lyrics") or tags.get("unsyncedlyrics")
+        # Vorbis comments (FLAC, Opus and Ogg) reject non-ASCII keys,
+        # including MP4's artist and lyrics atom names.
+        artists = tags.get("artist") or tags.get("albumartist")
+        lyrics = tags.get("lyrics") or tags.get("unsyncedlyrics")
 
     def clean(values):
         for value in values if isinstance(values, (list, tuple)) else [values]:
@@ -136,7 +150,11 @@ def extract_audio_metadata(source: str | Path | BytesIO | _ArtworkStream) -> Aud
                         pictures.append(Picture(b64decode(encoded)))
                     except Exception:
                         continue
-        artist, lyrics = _text_tags(tags)
+        try:
+            artist, lyrics = _text_tags(tags)
+        except (TypeError, ValueError, AttributeError):
+            # Malformed text must not prevent displaying a valid cover.
+            artist, lyrics = None, None
         candidates = []
         for picture in pictures:
             data = bytes(getattr(picture, "data", picture))
@@ -145,9 +163,11 @@ def extract_audio_metadata(source: str | Path | BytesIO | _ArtworkStream) -> Aud
             try:
                 with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
                     resolution = min(image.size)
-            except (OSError, ValueError, Image.DecompressionBombError):
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 continue
             candidates.append((getattr(picture, "type", None) == 3, resolution, len(data), data))
         return AudioMetadata(max(candidates)[-1] if candidates else None, artist, lyrics)
+    except MetadataReadError:
+        raise
     except Exception:
         return AudioMetadata()

@@ -1,13 +1,19 @@
 import asyncio
+import shutil
+import subprocess
+from base64 import b64encode
 from io import BytesIO
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import HTTPException, Request, Response
+from mutagen import File
+from mutagen.flac import Picture
 from mutagen.id3 import ID3, APIC, TPE1, USLT
 from PIL import Image
 
+from app import media_metadata
 from app.media_metadata import AudioMetadata, read_stream_metadata
 from app.routers import streaming
 
@@ -67,6 +73,39 @@ def test_player_prefers_embedded_front_cover_to_cached_thumbnail(monkeypatch):
         assert denied.value.status_code == 404
 
     asyncio.run(scenario())
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is needed to generate silent audio")
+@pytest.mark.parametrize("extension", ["flac", "opus", "ogg"])
+def test_vorbis_comments_preserve_cover_artist_and_lyrics(tmp_path, extension):
+    path = tmp_path / f"silent.{extension}"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "anullsrc=r=44100:cl=mono", "-t", "0.3", str(path)], check=True, timeout=15)
+    audio = File(path)
+    front = Picture()
+    front.type, front.mime, front.data = 3, "image/png", picture(1200)
+    if extension == "flac":
+        audio.add_picture(front)
+    else:
+        audio["metadata_block_picture"] = [b64encode(front.write()).decode("ascii")]
+    audio["artist"] = ["خواننده"]
+    audio["lyrics"] = ["خط اول\r\nخط دوم"]
+    audio.save()
+    source = path.read_bytes()
+    read = AsyncMock(side_effect=lambda start, end: source[start:end + 1])
+    assert asyncio.run(read_stream_metadata(len(source), read)) == AudioMetadata(
+        front.data, "خواننده", "خط اول\nخط دوم")
+
+
+def test_bad_text_tags_do_not_hide_a_valid_cover(monkeypatch):
+    tags = ID3()
+    front = picture(800)
+    tags.add(APIC(mime="image/png", type=3, data=front))
+    source = BytesIO()
+    tags.save(source)
+    monkeypatch.setattr(media_metadata, "_text_tags", Mock(side_effect=ValueError))
+    source.seek(0)
+    assert media_metadata.extract_audio_metadata(source) == AudioMetadata(cover=front)
 
 
 def test_large_id3_cover_reads_only_tag_chunks():
@@ -131,6 +170,35 @@ def test_failed_artwork_read_does_not_cache_telegram_preview(monkeypatch):
         assert "no-store" in fallback.headers["cache-control"]
         assert (await streaming.get_thumbnail(file.id, request, None, None)).body == front
         assert download.await_count == 1
+
+    asyncio.run(scenario())
+
+
+def test_audio_info_retries_failed_telegram_reads_instead_of_caching_missing_tags(monkeypatch):
+    file = SimpleNamespace(id=34, file_type="audio", is_hidden=False, file_size=10000,
+                           storage_channel_id=1, channel_message_id=3, file_unique_id="retry-tags")
+    tags = ID3()
+    tags.add(TPE1(encoding=3, text=["خواننده"]))
+    source = BytesIO()
+    tags.save(source)
+    reads = AsyncMock(side_effect=[TimeoutError(), b"", source.getvalue()])
+
+    async def stream(*args):
+        yield await reads()
+
+    monkeypatch.setattr(streaming, "_audio_metadata_cache", streaming.OrderedDict())
+    monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=SimpleNamespace(audio=None)))
+    monkeypatch.setattr(streaming, "stream_file_generator", stream)
+    request = Request({"type": "http", "headers": []})
+
+    async def scenario():
+        for _ in range(2):
+            with pytest.raises(HTTPException) as error:
+                await streaming.get_audio_info(file.id, request, Response(), None, None)
+            assert error.value.status_code == 503
+        info = await streaming.get_audio_info(file.id, request, Response(), None, None)
+        assert info == {"artist": "خواننده", "lyrics": None}
 
     asyncio.run(scenario())
 
