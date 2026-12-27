@@ -1,4 +1,4 @@
-import { enterSheet } from './SheetPresence';
+import { slideSheet } from './SheetPresence';
 import { useLayoutEffect, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Minimize2, X } from 'lucide-react';
@@ -29,7 +29,7 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
     useLayoutEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog || fullscreen || window.innerWidth >= 640) return;
-        slide.current = enterSheet(dialog);
+        slide.current = slideSheet(dialog, true);
         return () => {
             slide.current?.cancel();
             slide.current = undefined;
@@ -37,12 +37,14 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
     }, [fullscreen]);
 
     const dismiss = () => {
-        const animation = slide.current;
-        if (!animation) { closeRef.current(); return; }
-        if (animation.playbackRate < 0) return;
-        animation.onfinish = () => closeRef.current();
-        animation.reverse();
-        animation.updatePlaybackRate(-1.2);
+        const dialog = dialogRef.current;
+        if (!dialog || !slide.current) { closeRef.current(); return; }
+        if (dialog.inert) return;
+        slide.current = slideSheet(dialog, false, slide.current);
+        if (!slide.current) { closeRef.current(); return; }
+        dialog.inert = true;
+        dialog.parentElement?.animate([{opacity:1},{opacity:0}], {duration:280, fill:'forwards'});
+        slide.current.onfinish = () => closeRef.current();
     };
     const titleId = useId();
     const subtitleId = useId();

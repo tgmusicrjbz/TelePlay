@@ -1,3 +1,4 @@
+import SheetPresence from './SheetPresence';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, PlusSquare, RefreshCw, Share, WifiOff, X } from 'lucide-react';
 import { useConnectivity } from '../lib/connectivity';
@@ -170,8 +171,8 @@ export default function PwaManager() {
             {showInstall && showNudge && <div className="flex w-[min(22rem,calc(100vw-1.5rem))] items-center gap-2 rounded-2xl border border-primary-400/25 bg-dark-900/95 p-2 shadow-2xl backdrop-blur-xl"><img src="/komod-192.png" className="h-11 w-11 shrink-0 rounded-xl" alt=""/><button onClick={install} className="min-w-0 flex-1 text-right"><strong className="block text-sm">نصب کمد</strong><small className="block truncate text-[10px] text-dark-400">درایو ابری تلگرام؛ فایل‌هات همیشه دم دست</small></button><button onClick={install} className="accessible-accent-button rounded-xl px-3 py-2 text-xs font-semibold">نصب</button><button onClick={dismissNudge} className="btn-icon h-9 w-9" title="فعلاً نه"><X className="h-4 w-4"/></button></div>}
         </div>}
 
-        {showInstallHelp && <div className="fixed inset-0 z-[210] flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center" onClick={() => setShowInstallHelp(false)}>
-            <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl" dir="rtl" onClick={event => event.stopPropagation()}>
+        <SheetPresence>{showInstallHelp && <div className="fixed inset-0 z-[210] flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center" onClick={() => setShowInstallHelp(false)}>
+            <div data-mobile-sheet className="w-full max-w-sm rounded-2xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl" dir="rtl" onClick={event => event.stopPropagation()}>
                 <div className="flex items-center justify-between"><h2 className="font-bold">نصب کمد روی دستگاه</h2><button className="btn-icon" onClick={() => setShowInstallHelp(false)}><X className="h-5 w-5" /></button></div>
                 {isIos ? <ol className="mt-5 space-y-4 text-sm leading-7 text-dark-200">
                     <li className="flex gap-3"><Share className="mt-1 h-5 w-5 shrink-0 text-primary-300" /><span>در Safari دکمهٔ <strong>Share</strong> را بزن.</span></li>
@@ -182,6 +183,6 @@ export default function PwaManager() {
                 </ol>}
                 <button className="btn-primary mt-5 w-full" onClick={() => setShowInstallHelp(false)}>متوجه شدم</button>
             </div>
-        </div>}
+        </div>}</SheetPresence>
     </>;
 }

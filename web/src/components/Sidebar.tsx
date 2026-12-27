@@ -1,5 +1,5 @@
 import { useAppearance } from '../lib/appearance';
-import { AudioLines, Download, ListMusic, Settings, Warehouse, FolderOpen } from 'lucide-react';
+import { AudioLines, Download, ListMusic, Settings, Warehouse, Archive } from 'lucide-react';
 import CustomSelect from './CustomSelect';
 import { useWorkspaces } from '../lib/api';
 import { switchWorkspace } from '../lib/workspaces';
@@ -88,7 +88,7 @@ export default function Sidebar() {
                 return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} data-section={section} className={`komod-dock-item ${isSharedWorkspace && section==='speech'?'col-span-2':''} ${selected ? 'is-active' : ''}`}>
                     <span className="komod-dock-icon">
                         {section === 'files' ? (
-                            <FolderOpen aria-hidden="true" strokeWidth={2} />
+                            <Archive aria-hidden="true" strokeWidth={2} />
                         ) : <>
                             <Icon className="h-[1.35rem] w-[1.35rem]" strokeWidth={selected ? 2.45 : 1.9} />
                             {tabColor(section) && <i aria-hidden style={{backgroundColor:tabColor(section)}}/>}

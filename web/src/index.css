@@ -614,6 +614,10 @@ input[dir="ltr"], textarea[dir="ltr"], select[dir="ltr"] {
   animation: modal-rise-in .2s cubic-bezier(.2,.8,.2,1) both;
 }
 
+@media (max-width: 639px) {
+  .modal-surface:not(.max-w-none) { animation: none; }
+}
+
 .modal-scroll-body {
   scrollbar-gutter: stable;
 }

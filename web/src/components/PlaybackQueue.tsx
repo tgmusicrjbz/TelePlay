@@ -3,7 +3,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpDown, Film, GripVertical, Headphones, Plus, Save, X } from 'lucide-react';
+import { ArrowUpDown, Film, GripVertical, Headphones, ListPlus, MinusCircle, Pause, Play, Plus, X } from 'lucide-react';
 import { api, type TelegramFile, useAddPlaylistItems, useCreatePlaylist } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { playerActionError } from '../lib/playerErrors';
@@ -12,7 +12,9 @@ import CoverImage from './CoverImage';
 
 const sections = { queue: 'صف پخش', history: 'تاریخچه', suggestions: 'پیشنهادها' };
 
-export default function PlaybackQueue({ file, readOnly, onClose }: { file: TelegramFile; readOnly: boolean; onClose: () => void }) {
+export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClose }: {
+    file: TelegramFile; readOnly: boolean; playing: boolean; onToggle: () => void; onClose: () => void;
+}) {
     const queue = useAppStore(state => state.playQueue);
     const index = useAppStore(state => state.queueIndex);
     const { playQueueItem, startQueue, appendQueueItems, moveQueueItem, reverseQueue, addToast } = useAppStore.getState();
@@ -25,8 +27,8 @@ export default function PlaybackQueue({ file, readOnly, onClose }: { file: Teleg
     const add = useAddPlaylistItems();
     const saving = create.isPending || add.isPending;
     const online = navigator.onLine && file.id > 0;
-    const canSave = online && !readOnly && queue.length > 0 && queue.every(item => item.id > 0);
     const canOrder = queue.length > 1;
+    const canSave = online && !readOnly && canOrder && queue.every(item => item.id > 0);
     const rows = useMemo(() => (queue.length ? queue : [file]).map((item,i) => ({
         item, id: item._queueEntryId || `queue-${item.id}-${i}`,
     })), [queue,file]);
@@ -80,19 +82,18 @@ export default function PlaybackQueue({ file, readOnly, onClose }: { file: Teleg
         <section dir="rtl" data-player-panel="queue" aria-label="صف پخش" role="dialog" className="komod-queue-panel playback-queue">
             <header>
                 <div className="queue-heading">
-                    <div className="min-w-0 flex-1">
-                        <h2>{sections[tab]}</h2>
-                        {tab === 'queue' && <small>{(current+1).toLocaleString('fa-IR')} از {rows.length.toLocaleString('fa-IR')} مورد</small>}
-                    </div>
-                    {tab === 'queue' && canOrder && <button type="button" aria-label="معکوس کردن ترتیب صف" title="معکوس کردن ترتیب صف" onClick={reverseQueue}><ArrowUpDown/></button>}
-                    {tab === 'queue' && canSave && <button type="button" aria-label="ذخیره صف به‌عنوان پلی‌لیست" title="ذخیره صف به‌عنوان پلی‌لیست" aria-expanded={naming} onClick={() => setNaming(!naming)}><Save/></button>}
+                    {online ? <nav aria-label="بخش‌های صف پخش">
+                        {(Object.keys(sections) as Array<keyof typeof sections>).map(key => <button key={key} type="button"
+                            aria-pressed={tab === key} onClick={() => { setTab(key); setNaming(false); }}>{sections[key]}</button>)}
+                    </nav> : <h2 className="flex-1">صف پخش</h2>}
                     <button type="button" aria-label="بستن صف" onClick={onClose}><X/></button>
                 </div>
-                {online && <nav aria-label="بخش‌های صف پخش">
-                    {(Object.keys(sections) as Array<keyof typeof sections>).map(key => <button key={key} type="button"
-                        aria-pressed={tab === key} onClick={() => { setTab(key); setNaming(false); }}>{sections[key]}</button>)}
-                </nav>}
-                {naming && <form onSubmit={e => { e.preventDefault(); void save(); }} className="mt-3 flex gap-2">
+                {tab === 'queue' && canOrder && <div className="queue-actions">
+                    <small>{(current+1).toLocaleString('fa-IR')} از {rows.length.toLocaleString('fa-IR')}</small>
+                    <button type="button" aria-label="معکوس کردن ترتیب صف" onClick={reverseQueue}><ArrowUpDown/>معکوس</button>
+                    {canSave && <button type="button" aria-label="ذخیره صف به‌عنوان پلی‌لیست" aria-expanded={naming} onClick={() => setNaming(!naming)}><ListPlus/>ذخیرهٔ صف</button>}
+                </div>}
+                {canSave && naming && <form onSubmit={e => { e.preventDefault(); void save(); }} className="mt-1 flex gap-2">
                     <input autoFocus value={name} onChange={e => setName(e.target.value)} aria-label="نام پلی‌لیست" placeholder="نام پلی‌لیست" className="input min-w-0 flex-1 text-sm"/>
                     <button className="btn-primary px-4 text-xs" disabled={!name.trim() || saving}>ذخیره</button>
                 </form>}
@@ -102,7 +103,11 @@ export default function PlaybackQueue({ file, readOnly, onClose }: { file: Teleg
                 <SortableContext items={rows.map(row => row.id)} strategy={verticalListSortingStrategy}>
                     <div className="queue-list" ref={list}>{rows.map(({item,id},i) =>
                         <QueueRow key={id} id={id} item={item} movable={canOrder} current={i === current}
-                            onPlay={() => { if (i !== current) playQueueItem(i); onClose(); }}
+                            playing={playing} onPlay={() => {
+                                if (i === current) { onToggle(); return; }
+                                playQueueItem(i);
+                                onClose();
+                            }}
                             onRemove={() => useAppStore.getState().removeQueueItem(i)}/>
                     )}</div>
                 </SortableContext>
@@ -115,14 +120,14 @@ export default function PlaybackQueue({ file, readOnly, onClose }: { file: Teleg
                         <button className="queue-play" onClick={() => { startQueue(tab === 'history' ? choices : [item], tab === 'history' ? i : 0); onClose(); }}>
                             <Track item={item}/>
                         </button>
-                        {tab === 'suggestions' && <button className="queue-tool" aria-label="افزودن به صف" onClick={() => appendQueueItems([item])}><Plus/></button>}
+                        {tab === 'suggestions' && queue.length > 0 && <button className="queue-tool" aria-label={`افزودن ${item.file_name} به صف`} onClick={() => appendQueueItems([item])}><Plus/></button>}
                     </article>)}
             </div>}
         </section>
     </div>;
 }
 
-function Track({item,current=false}:{item: TelegramFile; current?: boolean}) {
+function Track({item,current=false,playing=false}:{item: TelegramFile; current?: boolean; playing?: boolean}) {
     const duration = Math.floor(item.duration || 0);
     const token = encodeURIComponent(localStorage.getItem('access_token') || '');
     const thumbnail = item.thumbnail_url;
@@ -133,21 +138,24 @@ function Track({item,current=false}:{item: TelegramFile; current?: boolean}) {
         </span>
         <span className="min-w-0 flex-1">
             <strong className="block truncate" dir="auto">{withoutFileExtension(item.file_name)}</strong>
-            <small>{current ? 'در حال پخش' : item.file_type === 'video' ? 'ویدیو' : 'آهنگ'}
+            <small>{current ? (playing ? 'در حال پخش' : 'متوقف شده') : item.file_type === 'video' ? 'ویدیو' : 'آهنگ'}
                 {duration > 0 && <> · <bdi dir="ltr">{Math.floor(duration/60).toLocaleString('fa-IR')}:{(duration%60).toLocaleString('fa-IR',{minimumIntegerDigits:2})}</bdi></>}
             </small>
         </span>
     </>;
 }
 
-function QueueRow({ id, item, movable, current, onPlay, onRemove }:{
-    id:string; item:TelegramFile; movable:boolean; current:boolean; onPlay:()=>void; onRemove:()=>void;
+function QueueRow({ id, item, movable, current, playing, onPlay, onRemove }:{
+    id:string; item:TelegramFile; movable:boolean; current:boolean; playing:boolean; onPlay:()=>void; onRemove:()=>void;
 }) {
     const sort = useSortable({id, disabled:!movable});
     return <article ref={sort.setNodeRef} className="queue-item" aria-current={current}
         style={{transform:CSS.Transform.toString(sort.transform), transition:sort.transition, opacity:sort.isDragging ? .25 : 1}}>
         {movable && <button {...sort.attributes} {...sort.listeners} className="queue-tool touch-none" aria-label="جابه‌جایی در صف"><GripVertical/></button>}
-        <button className="queue-play" onClick={onPlay}><Track item={item} current={current}/></button>
-        {!current && <button className="queue-tool" onClick={onRemove} aria-label={`برداشتن ${item.file_name} از صف`} title="برداشتن از صف"><X/></button>}
+        <button className="queue-play" onClick={onPlay} aria-label={`${current && playing ? 'مکث' : 'پخش'} ${withoutFileExtension(item.file_name)}`}>
+            <Track item={item} current={current} playing={playing}/>
+            {current && <span className="queue-now">{playing ? <Pause/> : <Play/>}</span>}
+        </button>
+        {!current && <button className="queue-tool" onClick={onRemove} aria-label={`برداشتن ${item.file_name} از صف`} title="برداشتن از صف"><MinusCircle/></button>}
     </article>;
 }
