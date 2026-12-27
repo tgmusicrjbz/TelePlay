@@ -1,6 +1,7 @@
+import { Check } from './Checks';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, Check, ChevronLeft, DownloadCloud, ExternalLink, Eye, EyeOff, Globe, Loader2, MoreVertical, Pencil, Send, Trash2, X } from 'lucide-react';
+import { Boxes, ChevronLeft, DownloadCloud, ExternalLink, Eye, EyeOff, Globe, Loader2, MoreVertical, Pencil, Send, Trash2, X } from 'lucide-react';
 import { api, Pack, sendFilesToTelegram, type PackSummary, useDeletePack, useUpdatePack } from '../lib/api';
 import { savePackOffline } from '../lib/offline';
 import { useAppStore } from '../lib/store';
@@ -13,13 +14,15 @@ function authenticatedMediaUrl(url:string) {
     return `${url}${url.includes('?')?'&':'?'}token=${encodeURIComponent(token)}`;
 }
 
+import CoverImage from './CoverImage';
+
 function PackCover({ pack }: { pack: PackSummary }) {
     const [failed, setFailed] = useState<Set<string>>(() => new Set());
     const explicit = pack.cover_file_id ? pack.cover_url : null;
     const previews = [...new Set(pack.cover_urls || [])].filter(Boolean).slice(0, 4);
     const icon = <Boxes aria-hidden="true" className="h-1/3 w-1/3 max-w-9 text-primary-200"/>;
     const fallback = <span className="grid h-full w-full place-items-center bg-dark-800 [background-image:radial-gradient(rgb(var(--primary-500)/0.22)_1px,transparent_1px)] [background-size:12px_12px]">{icon}</span>;
-    const image = (url: string, custom = false) => <img src={authenticatedMediaUrl(url)} alt="" loading="lazy" decoding="async"
+    const image = (url: string, custom = false) => <CoverImage src={authenticatedMediaUrl(url)} alt="" loading="lazy" decoding="async"
         className="h-full w-full object-cover" onError={() => setFailed(previous => new Set([...previous, url]))}
         style={custom ? { objectPosition: `${pack.cover_position_x ?? 50}% ${pack.cover_position_y ?? 50}%`, transform: `scale(${(pack.cover_zoom ?? 100) / 100})` } : undefined}/>;
     if (explicit && !failed.has(explicit)) return image(explicit, true);
@@ -27,7 +30,7 @@ function PackCover({ pack }: { pack: PackSummary }) {
     return <span data-pack-collage className="grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-dark-900" aria-hidden="true">
         {Array.from({ length: 4 }, (_, index) => {
             const url = previews[index];
-            return <span key={index} className="min-h-0 overflow-hidden">{url && !failed.has(url) ? image(url) : fallback}</span>;
+            return <span key={index} className="relative min-h-0 overflow-hidden">{url && !failed.has(url) ? image(url) : fallback}</span>;
         })}
     </span>;
 }

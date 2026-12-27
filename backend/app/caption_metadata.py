@@ -2,56 +2,57 @@
 import re
 
 
-def extract_tags_from_caption(caption: str | None, excluded_tags: list[str] | None = None) -> list[str]:
+HASHTAG = re.compile(r"""(?<![\w/=#])#([^\s#.,،؛؟;:!?'"()\[\]{}<>/\\+=*&^%$@~|\x60]+)""")
+TAG_LINE = re.compile(r"^(\s*(?:تگ(?:‌|\s)*ها|تگ|برچسب(?:‌|\s)*ها|برچسب|tags?)\s*[:：]\s*)(.*)$", re.IGNORECASE)
+TAG_SEPARATOR = re.compile(r"[,،;؛\s]+")
+
+
+def extract_tags_from_caption(caption: str | None, excluded_tags: list[str] | None = None, *, limit: int | None = 20) -> list[str]:
     if not caption:
         return []
-    excluded = {str(tag).strip().lstrip("#").casefold() for tag in (excluded_tags or []) if str(tag).strip()}
-    cleaned: list[str] = []
-    seen: set[str] = set()
-    hashtag_pattern = r"""#([^\s#.,;:!?'"()\[\]{}<>/\\+=*&^%$@~`|]+)"""
-    for tag_match in re.findall(hashtag_pattern, caption):
-        tag = tag_match.strip()[:40]
-        key = tag.casefold()
-        if tag and key not in seen and key not in excluded:
+    seen = {str(tag).strip().lstrip("#").casefold() for tag in (excluded_tags or [])}
+    cleaned = []
+
+    def add(value):
+        tag = value.strip().lstrip("#")[:40]
+        if tag and tag.casefold() not in seen:
             cleaned.append(tag)
-            seen.add(key)
-    prefix_pattern = r"(?:^|\n)\s*(?:تگ(?:[‌\s]*ها)?|برچسب(?:[‌\s]*ها)?|tags?)\s*[:：]\s*(.+?)(?=\n|$)"
-    for line_match in re.findall(prefix_pattern, caption, flags=re.IGNORECASE):
-        for part in re.split(r"[,،;؛\s]+", line_match):
-            tag = part.strip().lstrip("#")[:40]
-            key = tag.casefold()
-            if tag and key not in seen and key not in excluded:
-                cleaned.append(tag)
-                seen.add(key)
-    return cleaned[:20]
+            seen.add(tag.casefold())
+
+    for match in HASHTAG.finditer(caption):
+        add(match.group(1))
+    for line in caption.splitlines():
+        if match := TAG_LINE.match(line):
+            for value in TAG_SEPARATOR.split(match.group(2)):
+                add(value)
+    return cleaned[:limit]
 
 
 def remove_tags_from_caption(caption: str | None, names: list[str] | set[str]) -> str | None:
-    """Remove deleted hashtags and tag-list entries without touching normal words."""
-    if not caption:
-        return caption
+    """Keep unrelated lines, URLs and Markdown indentation intact."""
     keys = {str(name).strip().lstrip("#").casefold() for name in names if str(name).strip()}
-    if not keys:
+    if not caption or not keys:
         return caption
 
-    def remove_hashtag(match: re.Match[str]) -> str:
-        return "" if match.group(1).casefold() in keys else match.group(0)
-
-    hashtag_pattern = re.compile(r"#([^\s#.,;:!?\"'()\[\]{}<>/\\+=*&^%$@~`|]+)")
-    tag_line = re.compile(r"^(\s*(?:تگ(?:[‌\s]*ها)?|برچسب(?:[‌\s]*ها)?|tags?)\s*[:：]\s*)(.*)$", re.IGNORECASE)
-    output: list[str] = []
-    for raw_line in caption.splitlines():
-        match = tag_line.match(raw_line)
-        if match:
-            values = [part.strip() for part in re.split(r"[,،;؛]", match.group(2)) if part.strip()]
-            kept = [value for value in values if value.lstrip("#").casefold() not in keys]
-            if kept:
-                output.append(f"{match.group(1)}{'، '.join(kept)}")
-            continue
-        cleaned = hashtag_pattern.sub(remove_hashtag, raw_line)
-        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).rstrip()
-        output.append(cleaned)
-    result = "\n".join(output).strip()
+    output = []
+    for raw in caption.splitlines(keepends=True):
+        line = raw.rstrip("\r\n")
+        ending = raw[len(line):]
+        if match := TAG_LINE.match(line):
+            parts = [v for v in TAG_SEPARATOR.split(match.group(2)) if v]
+            kept = [v for v in parts if v.lstrip("#")[:40].casefold() not in keys]
+            if kept != parts:
+                if kept:
+                    output.append(match.group(1) + "، ".join(kept) + ending)
+                continue
+        cleaned = HASHTAG.sub(lambda m: "" if m[1][:40].casefold() in keys else m[0], line)
+        if cleaned == line:
+            output.append(raw)
+        elif cleaned.strip():
+            output.append(cleaned.rstrip() + ending)
+    result = "".join(output)
+    if not caption.endswith(("\r", "\n")):
+        result = result.rstrip("\r\n")
     return result or None
 
 

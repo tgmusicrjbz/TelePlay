@@ -42,7 +42,7 @@ describe('player store', () => {
         expect(state.playQueue[0].id).toBe(2);
     });
 
-    it('restores the original order without changing the current occurrence', () => {
+    it('reshuffles on every click and keeps the current occurrence first', () => {
         const actions = useAppStore.getState();
         actions.startQueue([media(1), media(2), media(1)], 1);
         const original = useAppStore.getState().playQueue;
@@ -51,17 +51,17 @@ describe('player store', () => {
         const current = useAppStore.getState().previewFile;
         actions.shuffleQueue();
         const state = useAppStore.getState();
-        expect(state.originalQueue).toBeNull();
-        expect(state.playQueue).toEqual(original);
-        expect(state.playQueue[state.queueIndex]).toBe(current);
+        expect(state.queueIndex).toBe(0);
+        expect(state.playQueue[0]).toBe(current);
+        expect(state.playQueue).toHaveLength(original.length);
+        original.forEach(entry => expect(state.playQueue).toContain(entry));
     });
 
-    it('discards the shuffle snapshot after a queue edit', () => {
+    it('keeps a queue edit through another shuffle', () => {
         const actions = useAppStore.getState();
         actions.startQueue([media(1), media(2), media(3)]);
         actions.shuffleQueue();
         actions.removeQueueItem(1);
-        expect(useAppStore.getState().originalQueue).toBeNull();
         actions.shuffleQueue();
         expect(useAppStore.getState().playQueue).toHaveLength(2);
     });

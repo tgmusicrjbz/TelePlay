@@ -1003,6 +1003,45 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(discovered.file_count, 1)
             self.assertRegex(discovered.color, r"^#[0-9a-f]{6}$")
 
+    async def test_tag_tree_rename_and_cycle(self):
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            direct = await db.get(File, self.direct_file_id)
+            direct.tags_json = '["old"]'
+            tags = [TagDefinition(name="root", color="#2563eb"),
+                    TagDefinition(name="child", parent="root", hidden=True, color="#14b8a6")]
+            result = await update_tag_settings(TagSettingsUpdate(
+                tags=tags, rename={"previous": "old", "name": "root"}), user, db)
+            self.assertEqual(json.loads(direct.tags_json), ["root"])
+            self.assertEqual(result.tags[1].parent, "root")
+            self.assertTrue(result.tags[1].hidden)
+            tags[0].parent = "child"
+            with self.assertRaises(HTTPException):
+                await update_tag_settings(TagSettingsUpdate(tags=tags), user, db)
+            result = await delete_tag_definition("root", user, db)
+            self.assertEqual(result.tags[0].parent, "")
+
+    async def test_caption_management_preserves_manual_tags_and_vault(self):
+        from app.routers.accounts import caption_tags, remove_caption_tags
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            direct = await db.get(File, self.direct_file_id)
+            direct.description = "  example.com/page#ad   text #Ad، #keep\nTags: ad keep"
+            direct.tags_json = '["ad"]'
+            hidden = self.make_file(user.id, self.folder_id, 931)
+            hidden.is_hidden = True
+            hidden.description = "#ad #secret"
+            db.add(hidden)
+            await db.commit()
+            counts = {item["name"].lower(): item["count"] for item in await caption_tags(user, db)}
+            self.assertEqual(counts["ad"], 1)
+            self.assertNotIn("secret", counts)
+            result = await remove_caption_tags(TagBatchDelete(names=["ad"]), user, db)
+            self.assertEqual(result["updated"], 1)
+            self.assertEqual(direct.description, "  example.com/page#ad   text ، #keep\nTags: keep")
+            self.assertEqual(json.loads(direct.tags_json), ["ad"])
+            self.assertEqual(hidden.description, "#ad #secret")
+
     async def test_deleting_tag_removes_it_from_definitions_and_files(self):
         async with async_session() as db:
             user = await db.get(User, self.user_id)

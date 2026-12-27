@@ -4,10 +4,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import QuickAppearanceMenu from './QuickAppearanceMenu';
 
 vi.mock('../lib/api',()=>({useFolderTree:()=>({data:[]})}));
-vi.mock('../lib/store',()=>({useAppStore:(selector:(state:Record<string,()=>void>)=>unknown)=>selector({setActiveSection:vi.fn(),setCurrentFolderId:vi.fn(),setBreadcrumbs:vi.fn()})}));
+vi.mock('../lib/store',()=>({useAppStore:(selector:(state:Record<string,unknown>)=>unknown)=>selector({activeSection:'files',setActiveSection:vi.fn(),setCurrentFolderId:vi.fn(),setBreadcrumbs:vi.fn()})}));
 
 describe('QuickAppearanceMenu',()=>{
  beforeEach(()=>useAppearance.setState(({prefs})=>({prefs:{...prefs,design:'classic'}})));
+ it('applies a quick color to the selected tab without overwriting the global color',()=>{
+  useAppearance.setState(({prefs})=>({prefs:{...prefs,design:'notionyar',colors:{global:'#336699'}}}));
+  render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'دسترسی سریع'}));
+  fireEvent.click(screen.getByRole('button',{name:'کمد من'}));
+  fireEvent.click(screen.getByRole('button',{name:'رنگ آبی'}));
+  expect(useAppearance.getState().prefs.colors).toEqual({global:'#336699',files:'#3b82f6'});
+  fireEvent.click(screen.getByRole('button',{name:'بازنشانی'}));
+  expect(useAppearance.getState().prefs.colors).toEqual({global:'#336699'});
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.getByRole('button',{name:'دسترسی سریع'})).toHaveFocus();
+ });
  it('opens and closes with the same trigger',()=>{
   render(<QuickAppearanceMenu onAdvanced={vi.fn()}/>);
   const trigger=screen.getByRole('button',{name:'دسترسی سریع'});

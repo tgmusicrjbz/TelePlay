@@ -1,5 +1,6 @@
+import { CheckCircle2 } from './Checks';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, AlertTriangle, CheckCircle2, Clock3, ExternalLink, List, RefreshCw } from 'lucide-react';
+import { ChevronDown, AlertTriangle, Clock3, ExternalLink, List, RefreshCw } from 'lucide-react';
 import { api, formatPersianDate } from '../lib/api';
 
 type BatchItem = { title: string; url: string; state: 'done' | 'error' | 'cancelled'; message: string; saved: number };

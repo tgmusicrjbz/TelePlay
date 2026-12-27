@@ -53,7 +53,7 @@
 .ny :is(.komod-side-item,.komod-dock-item,.settings-tabs button):hover,
 .ny .context-menu-item:not(.text-red-300):hover, .ny .btn-secondary:hover { background: var(--ny-soft); }
 .ny :is(.komod-side-item,.komod-dock-item,.settings-tabs button)[aria-current="page"],
-.ny .app-control-selected, .ny .login-mode-button[aria-pressed=true], .ny .ny-button[aria-pressed=true] {
+.ny .app-control-selected, .ny .login-mode-button[aria-pressed=true], :root.ny .ny-button[aria-pressed=true] {
   background: var(--ny-soft);
   color: var(--ny-ink);
   box-shadow: none;
@@ -61,7 +61,7 @@
 }
 
 .ny :is(.library-card, .glass-card, .glass-panel, .state-panel, .settings-card, .settings-entry,
-        [data-playlist-card], .public-share > section, .app-section article:not([data-playlist-card]), .cabinet-command-bar, [role=tablist], [data-mobile-speech-action]) {
+        [data-playlist-card], .public-share > section, .app-section article:not([data-playlist-card], .markdown-article, .playlist-feature), .cabinet-command-bar, [role=tablist], [data-mobile-speech-action]) {
   background: var(--ny-card-bg);
   border: 1px solid var(--ny-card-border);
   border-radius: var(--ny-panel);
@@ -148,13 +148,13 @@
   outline-offset: 2px;
 }
 .ny .text-dark-600, .ny .text-dark-700 { color: var(--ny-hint-color); }
-.ny .text-red-300, .ny .text-red-400 { color: var(--ny-danger-color); }
+.ny :is(.text-red-300,.text-red-400):not(.dark-media-overlay *, .video-player *) { color: var(--ny-danger-color); }
 
 
 /* Sheets, popovers, global actions and the audio player's local menus. */
 .ny .modal-backdrop { background: #03060eb0; backdrop-filter: none; }
 .ny :is(.modal-surface,.modal-footer,.select-popover,.quick-appearance,.glass,.black-glass-menu,
-        .context-menu,.cabinet-context-menu,.playlist-menu,.app-toast,.komod-startup-status,
+        .context-menu,.cabinet-context-menu,.playlist-menu,.komod-startup-status,
         .komod-player .audio-layout .komod-popover),
 .ny [aria-modal=true] {
   background: var(--ny-card-bg);
@@ -180,15 +180,38 @@
   --dark-950: inherit;
   color: var(--ny-text-color);
 }
-.ny :is(.select-popover,.context-menu,.black-glass-menu,.cabinet-context-menu,.playlist-menu,.app-toast,
+.ny :is(.select-popover,.context-menu,.black-glass-menu,.cabinet-context-menu,.playlist-menu,
         .komod-player .komod-popover,.quick-appearance) {
   border-radius: var(--ny-control);
   border-color: var(--ny-input-border);
 }
 .ny .modal-footer { box-shadow: none; }
+.ny .context-menu-item:not(.text-red-300):not(.text-red-400) { color: var(--ny-text-color); }
+.ny .context-menu-item:not(.text-red-300):not(.text-red-400) svg { color: var(--ny-ink); }
+.ny .app-toast { background: var(--ny-card-bg); border-radius: var(--ny-control); box-shadow: var(--surface-shadow); }
+.ny [data-main-scroll] { scroll-padding-block: 76px 100px; }
+.ny .komod-startup-status { color: var(--ny-text-color); }
+.ny #komod-recovery {
+  color: var(--ny-text-color) !important;
+  background: var(--ny-card-bg) !important;
+  border-color: var(--ny-input-border) !important;
+  border-radius: var(--ny-control) !important;
+}
 .ny .modal-surface:not(.max-w-none) { border-radius: var(--ny-panel); }
 .ny .komod-player[data-media-kind=audio] { background: var(--ny-wash), var(--ny-bg-color); }
-.ny .komod-player[data-media-kind=video] .komod-popover { border-radius: var(--ny-control); }
+.ny .komod-player .audio-dock-center .play-btn {
+  background: var(--ny-accent);
+  color: var(--ny-on-accent);
+  box-shadow: none;
+}
+.ny .komod-player .audio-layout .progress-fill {
+  background: color-mix(in srgb, var(--ny-accent) 55%, var(--ny-ink));
+}
+.ny .komod-player[data-media-kind=video] .komod-popover {
+  border-radius: var(--ny-control);
+  border-color: rgb(var(--primary-300) / .28);
+}
+.ny .komod-player .time-label { direction: ltr; unicode-bidi: isolate; }
 @media (max-width: 639px) {
   .ny .modal-backdrop:has(.modal-surface:not(.max-w-none)) { padding: 0 8px max(8px, env(safe-area-inset-bottom)); }
   .ny .login-panel { padding: 18px; }

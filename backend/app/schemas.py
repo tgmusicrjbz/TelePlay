@@ -145,17 +145,25 @@ class TagDefinition(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
     category: str = Field(default="", max_length=40)
+    parent: str = Field(default="", max_length=40)
+    hidden: bool = False
+
+
+class TagRename(BaseModel):
+    previous: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=1, max_length=40)
 
 
 class TagSettingsUpdate(BaseModel):
-    tags: List[TagDefinition] = Field(default_factory=list, max_length=100)
-    excluded_tags: List[str] = Field(default_factory=list, max_length=100)
+    rename: Optional[TagRename] = None
+    tags: List[TagDefinition] = Field(default_factory=list, max_length=1000)
+    excluded_tags: List[str] = Field(default_factory=list, max_length=1000)
     show_file_tags: bool = False
     display_limit: int = Field(default=2, ge=1, le=6)
 
 
 class TagBatchDelete(BaseModel):
-    names: List[str] = Field(min_length=1, max_length=100)
+    names: List[str] = Field(min_length=1, max_length=1000)
 
 
 class TagDefinitionResponse(TagDefinition):

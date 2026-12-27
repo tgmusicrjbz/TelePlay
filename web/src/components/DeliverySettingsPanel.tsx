@@ -1,6 +1,7 @@
+import { Check, CheckCircle2 } from './Checks';
 import { toPersianDigits } from '../lib/uiText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Check, CheckCircle2, Clock3, Instagram, Loader2, MessageCircle, Pencil, Play, Plus, RadioTower, Save, Send, Trash2, X, Youtube } from 'lucide-react';
+import { Bot, Clock3, Instagram, Loader2, MessageCircle, Pencil, Play, Plus, RadioTower, Save, Send, Trash2, X, Youtube } from 'lucide-react';
 import { api, useCurrentUser } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import CaptionVariableChips from './CaptionVariableChips';

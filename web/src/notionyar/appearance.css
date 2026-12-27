@@ -1,3 +1,16 @@
+@import "./components.css";
+@import "./animations.css";
+
+.ny :is(.komod-side-icon, .komod-dock-icon) { position: relative; }
+.ny :is(.komod-side-icon, .komod-dock-icon) i {
+  position: absolute;
+  inset: -2px -4px auto auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--ny-card-bg);
+  box-shadow: 0 0 0 1px var(--ny-input-border);
+}
 .ny .ny-modes, .ny .ny-palettes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

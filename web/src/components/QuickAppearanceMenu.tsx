@@ -1,15 +1,20 @@
+import { Check } from './Checks';
 import { useEffect, useRef, useState } from 'react';
 import { AppearancePicker } from './AppearanceSettings';
-import { setAccent, useAppearance } from '../lib/appearance';
+import { appearanceTab, setAccent, tabLabels, useAppearance } from '../lib/appearance';
 import { createPortal } from 'react-dom';
-import { Check, Folder as FolderIcon, Palette, Zap } from 'lucide-react';
+import { Folder as FolderIcon, Palette, Zap } from 'lucide-react';
 import { applyAppearanceMode, applyTheme, appearanceThemes, getStoredAppearanceMode, getStoredTheme, type AppearanceMode, type ColorTheme } from '../lib/theme';
 import { useFolderTree, type Folder } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { getQuickColorOptions, getQuickColors, getQuickFolders, getQuickModes, quickAccessChanged, quickColorOption, saveQuickColors, saveQuickModes, type QuickColor } from '../lib/quickAccess';
 
 export default function QuickAppearanceMenu({onAdvanced,tooltipPlacement='top'}:{onAdvanced:()=>void;tooltipPlacement?:'top'|'bottom'}){
- const prefs=useAppearance(state=>state.prefs);
+ const {prefs,settingsView}=useAppearance();
+ const section=useAppStore(state=>state.activeSection);
+ const activeTab=appearanceTab(section,settingsView);
+ const [tabOnly,setTabOnly]=useState(false);
+ const scope=tabOnly?activeTab:'global';
  const notionYar=prefs.design==='notionyar';
  const trigger=useRef<HTMLButtonElement>(null);
  const panel=useRef<HTMLDivElement>(null);
@@ -47,7 +52,7 @@ export default function QuickAppearanceMenu({onAdvanced,tooltipPlacement='top'}:
  collect(tree,[{id:null,name:'کمد من'}]);
  const openFolder=(id:number)=>{const entry=folderPaths.find(item=>item.folder.id===id);if(!entry)return;setActiveSection('files');setCurrentFolderId(id);setBreadcrumbs(entry.path);setOpen(false)};
  const chooseMode=(value:AppearanceMode)=>{localStorage.setItem('komod-appearance-mode',value);applyAppearanceMode(value);setMode(value)};
- const chooseColor=(value:QuickColor)=>{if(notionYar){setAccent('global',quickColorOption(value).dot);return}if(value.startsWith('#')){localStorage.setItem('komod-custom-color',value);localStorage.setItem('komod-color-theme','custom');applyTheme('custom');setColor('custom')}else{const preset=value as ColorTheme;localStorage.setItem('komod-color-theme',preset);applyTheme(preset);setColor(preset)}};
+ const chooseColor=(value:QuickColor)=>{if(notionYar){setAccent(scope,quickColorOption(value).dot);return}if(value.startsWith('#')){localStorage.setItem('komod-custom-color',value);localStorage.setItem('komod-color-theme','custom');applyTheme('custom');setColor('custom')}else{const preset=value as ColorTheme;localStorage.setItem('komod-color-theme',preset);applyTheme(preset);setColor(preset)}};
  const toggleMode=(value:AppearanceMode)=>{const next=quickModes.includes(value)?quickModes.filter(item=>item!==value):[...quickModes,value];setQuickModes(next);saveQuickModes(next)};
  const toggleColor=(value:QuickColor)=>{const next=quickColors.includes(value)?quickColors.filter(item=>item!==value):[...quickColors,value];setQuickColors(next);saveQuickColors(next)};
  const rect=trigger.current?.getBoundingClientRect();
@@ -55,17 +60,19 @@ export default function QuickAppearanceMenu({onAdvanced,tooltipPlacement='top'}:
  const top=Math.max(8,Math.min((rect?.bottom||60)+8,window.innerHeight-320));
 
  return <>
-  <button ref={trigger} type="button" title="دسترسی سریع" aria-label="دسترسی سریع" data-contextual-tooltip data-tooltip-placement={tooltipPlacement} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[.08] bg-dark-800/70 text-primary-200 transition hover:bg-primary-500/10">{quickFolders.length ? <Zap className="h-4 w-4"/> : <Palette className="h-4 w-4"/>}</button>
+  <button ref={trigger} type="button" title="دسترسی سریع" aria-label="دسترسی سریع" data-contextual-tooltip data-tooltip-placement={tooltipPlacement} aria-haspopup="dialog" aria-expanded={open} onClick={()=>{setTabOnly(Boolean(prefs.colors[activeTab]));setMode(getStoredAppearanceMode());setColor(getStoredTheme());setOpen(value=>!value)}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[.08] bg-dark-800/70 text-primary-200 transition hover:bg-primary-500/10">{quickFolders.length ? <Zap className="h-4 w-4"/> : <Palette className="h-4 w-4"/>}</button>
   {open&&createPortal(<div ref={panel} dir="rtl" role="dialog" aria-label="دسترسی سریع" className="quick-appearance fixed z-[280] w-[min(19rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-white/10 bg-dark-900 p-3 text-white shadow-2xl shadow-black/40" style={{left,top,maxHeight:window.innerHeight-top-8}}>
    <div className="flex items-center justify-between gap-2"><strong className="text-xs">پوسته</strong><button type="button" onClick={()=>setEditing(value=>!value)} className="rounded-lg px-2 py-1 text-[11px] text-primary-200 hover:bg-primary-500/10">{editing?'پایان ویرایش':'انتخاب گزینه‌های منوی سریع'}</button></div>
    {notionYar?<AppearancePicker compact/>:<>
    <div className="mt-2 grid grid-cols-4 gap-1.5">{quickModes.map(value=><button type="button" key={value} onClick={()=>chooseMode(value)} className={`rounded-xl border p-1.5 text-center text-[10px] ${mode===value?'border-primary-400/50 bg-primary-500/10':'border-white/[.08]'}`}><span className="mb-1 block h-8 rounded-lg border border-white/10" style={{background:`linear-gradient(140deg,${appearanceThemes[value].colors[0]},${appearanceThemes[value].colors[1]})`}}/>{appearanceThemes[value].label}</button>)}</div>
    {!quickModes.length&&<p className="mt-2 text-[11px] text-dark-400">پوسته‌ای برای منوی سریع انتخاب نشده است.</p>}
    </>}
-   <div className="mt-3 flex items-center justify-between"><strong className="text-xs">رنگ اصلی</strong>
-    {notionYar&&<button type="button" className="min-h-9 text-xs text-primary-200" disabled={!prefs.colors.global} onClick={()=>setAccent('global','')}>رنگ پالت</button>}
-   </div>
-   <div className="mt-2 flex flex-wrap items-center gap-2">{quickColors.length?quickColors.map(value=>{const option=quickColorOption(value);const selected=notionYar?prefs.colors.global?.toLowerCase()===option.dot.toLowerCase():value.startsWith('#')?color==='custom'&&localStorage.getItem('komod-custom-color')?.toLowerCase()===value.toLowerCase():color===value;return <button type="button" key={value} title={option.label} aria-label={`رنگ ${option.label}`} onClick={()=>chooseColor(value)} className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20" style={{backgroundColor:option.dot}}>{selected&&<Check className="h-4 w-4 text-white drop-shadow"/>}</button>}):<span className="text-[11px] text-dark-400">رنگی انتخاب نشده است.</span>}</div>
+   {notionYar ? <div className="ny-row mt-3 text-xs" role="group" aria-label="محدودهٔ رنگ">
+    <button type="button" className="ny-button" aria-pressed={!tabOnly} onClick={()=>setTabOnly(false)}>کل برنامه</button>
+    <button type="button" className="ny-button" aria-pressed={tabOnly} onClick={()=>setTabOnly(true)}>{tabLabels[activeTab]}</button>
+    <button type="button" className="min-h-11 text-primary-200" disabled={!prefs.colors[scope]} onClick={()=>setAccent(scope,'')}>بازنشانی</button>
+   </div> : <strong className="mt-3 block text-xs">رنگ اصلی</strong>}
+   <div className="mt-2 flex flex-wrap items-center gap-2">{quickColors.length?quickColors.map(value=>{const option=quickColorOption(value);const selected=notionYar?prefs.colors[scope]?.toLowerCase()===option.dot.toLowerCase():value.startsWith('#')?color==='custom'&&localStorage.getItem('komod-custom-color')?.toLowerCase()===value.toLowerCase():color===value;return <button type="button" key={value} aria-pressed={selected} title={option.label} aria-label={`رنگ ${option.label}`} onClick={()=>chooseColor(value)} className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20" style={{backgroundColor:option.dot}}>{selected&&<Check className="h-4 w-4 text-white drop-shadow"/>}</button>}):<span className="text-[11px] text-dark-400">رنگی انتخاب نشده است.</span>}</div>
    {editing&&<div className="mt-3 space-y-3 rounded-xl border border-primary-400/20 bg-primary-500/[.05] p-2.5"><p className="text-[11px] text-dark-300">{notionYar?'رنگ‌های منوی سریع':'پوسته‌ها و رنگ‌های منوی سریع'}</p>{!notionYar&&<div className="grid grid-cols-2 gap-1.5">{(Object.keys(appearanceThemes) as AppearanceMode[]).map(value=><button type="button" key={value} aria-pressed={quickModes.includes(value)} onClick={()=>toggleMode(value)} className={`flex min-h-9 items-center gap-2 rounded-lg border px-2 text-right text-[11px] ${quickModes.includes(value)?'border-primary-400/40 bg-primary-500/15':'border-white/[.07] bg-dark-900'}`}><span className="h-4 w-4 shrink-0 rounded border border-white/20" style={{background:appearanceThemes[value].colors[0]}}/>{appearanceThemes[value].label}{quickModes.includes(value)&&<Check className="mr-auto h-3.5 w-3.5 text-primary-200"/>}</button>)}</div>}<div className="flex flex-wrap gap-1.5">{getQuickColorOptions().map(option=><button type="button" key={option.value} aria-pressed={quickColors.includes(option.value)} onClick={()=>toggleColor(option.value)} className={`flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] ${quickColors.includes(option.value)?'border-primary-400/40 bg-primary-500/15':'border-white/[.07] bg-dark-900'}`}><span className="h-3 w-3 rounded-full" style={{background:option.dot}}/>{option.label}</button>)}</div></div>}
    {quickFolders.length>0&&<><strong className="mt-3 block text-xs">کشوها</strong><div className="mt-2 grid gap-1">{quickFolders.map(id=>{const entry=folderPaths.find(item=>item.folder.id===id);return entry?<button key={id} type="button" onClick={()=>openFolder(id)} className="flex min-h-9 items-center gap-2 rounded-xl bg-white/[.04] px-3 text-right text-xs hover:bg-white/[.08]"><FolderIcon className="h-4 w-4 shrink-0 text-primary-300"/><span className="truncate">{entry.folder.name}</span></button>:null})}</div></>}
    <button type="button" onClick={()=>{setOpen(false);onAdvanced()}} className="mt-3 w-full rounded-xl border border-white/[.07] bg-white/[.04] py-2 text-xs text-dark-200">تنظیم دسترسی سریع و ظاهر</button>

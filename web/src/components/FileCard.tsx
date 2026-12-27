@@ -1,11 +1,13 @@
+import { Check } from './Checks';
+import CoverImage from './CoverImage';
 /**
  * FileCard component - displays a single file in grid or list view
  */
 import { memo, useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
-import { Play, MoreVertical, StickyNote, Film, Music, FileText, Image, Check, Star, Pin, Link2 } from 'lucide-react';
-import { TelegramFile, formatFileSize, formatDuration, useUpdateFile } from '../lib/api';
+import { Play, MoreVertical, StickyNote, Film, Music, FileText, Image, Star, Pin, Link2 } from 'lucide-react';
+import { TelegramFile, formatPersianDate, formatFileSize, formatDuration, useUpdateFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
-import TagChips from './TagChips';
+import TagChips, { useVisibleCaption } from './TagChips';
 import { useCardDisplayPreferences } from '../lib/cardDisplay';
 import BlurredPreview from './BlurredPreview';
 
@@ -111,8 +113,9 @@ const CardBody = memo(function CardBody({
     const setActiveContextMenu = useAppStore(state=>state.setActiveContextMenu);
     const addToast = useAppStore(state=>state.addToast);
     const updateFile = useUpdateFile();
-    const cardDisplay=useCardDisplayPreferences();
+    const cardDisplay=useCardDisplayPreferences(viewMode==='list');
     const [thumbnailFailed, setThumbnailFailed] = useState(false);
+    const caption = useVisibleCaption(file.description);
     const isMedia = file.file_type === 'audio' || file.file_type === 'video';
     const textFirst = Boolean(file.prefer_text_view) && !isMedia;
     const transcriptBadge = isMedia && (hasTranscript || (file.prefer_text_view && file.description)) && (
@@ -208,7 +211,7 @@ const CardBody = memo(function CardBody({
                 <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-white/[0.05] bg-dark-800/80">
                     <div className="absolute inset-0 flex items-center justify-center transition duration-300">
                         {authorizedThumbnailUrl && !thumbnailFailed ? (
-                            <img src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} />
+                            <CoverImage src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} />
                         ) : (
                             fallbackThumbnail()
                         )}
@@ -217,7 +220,7 @@ const CardBody = memo(function CardBody({
 
                 <div className="min-w-0 flex-1">
                     <bdi dir="auto" className={`block truncate text-right text-sm font-medium ${selected ? 'text-primary-200' : 'text-white'}`}>{file.file_name}</bdi>
-                    {cardDisplay.fileDescription&&file.description && <p dir="auto" className="mt-0.5 line-clamp-2 text-right text-xs text-dark-400" title={file.description}>{file.description}</p>}
+                    {cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 text-right text-xs text-dark-400" title={caption}>{caption}</p>}
                     {cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
                     {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
                     <div className="flex items-center gap-3 text-xs text-dark-400 mt-1 md:hidden">
@@ -227,13 +230,13 @@ const CardBody = memo(function CardBody({
                             <span>{typeLabel}</span>
                         </span>}
                         {cardDisplay.fileSize&&file.file_size>0&&<span>{formatFileSize(file.file_size)}</span>}
-                        {!textFirst&&cardDisplay.fileDuration&&file.duration && (
+                        {!textFirst&&cardDisplay.fileDuration&&!!file.duration && (
                             <>
                                 <span className="w-1 h-1 rounded-full bg-dark-600"></span>
                                 <span>{formatDuration(file.duration)}</span>
                             </>
                         )}
-                        {!textFirst&&cardDisplay.fileProgress&&file.last_pos && file.duration && (file.last_pos / file.duration > 0.05) && (
+                        {!textFirst&&cardDisplay.fileProgress&&!!file.last_pos && !!file.duration && (file.last_pos / file.duration > 0.05) && (
                             <>
                                 <span className="w-1 h-1 rounded-full bg-dark-600"></span>
                                 <span className="text-primary-400">
@@ -244,10 +247,12 @@ const CardBody = memo(function CardBody({
                     </div>
                 </div>
 
-                <div className="hidden w-[14rem] shrink-0 grid-cols-3 items-center gap-2 text-xs text-dark-300 md:grid lg:w-[19rem]">
-                    <span>{cardDisplay.fileType && <span className="inline-flex items-center gap-1.5 rounded-md border border-white/[.07] bg-dark-800 px-1.5 py-1">{getSmallIcon()}{typeLabel}</span>}</span>
-                    <span>{cardDisplay.fileSize && file.file_size > 0 ? formatFileSize(file.file_size) : null}</span>
-                    <span>{cardDisplay.fileDuration && isMedia && file.duration ? <bdi dir="ltr" className="inline-block tabular-nums">{formatDuration(file.duration)}</bdi> : null}</span>
+                <div className="hidden max-w-[52%] shrink-0 flex-wrap items-center justify-end gap-y-1 text-xs text-dark-300 empty:!hidden md:flex">
+                    {cardDisplay.fileType && <span className="inline-flex w-16 items-center gap-1">{getSmallIcon()}{typeLabel}</span>}
+                    {cardDisplay.fileSize && <span className="w-20">{file.file_size>0?formatFileSize(file.file_size):'—'}</span>}
+                    {cardDisplay.fileDuration && <bdi dir="ltr" className="w-16 text-center tabular-nums">{isMedia && file.duration ? formatDuration(file.duration) : '—'}</bdi>}
+                    {cardDisplay.fileProgress && <span className="w-12 text-center tabular-nums">{isMedia && file.duration && file.last_pos ? Math.min(1,file.last_pos/file.duration).toLocaleString('fa-IR',{style:'percent'}) : '—'}</span>}
+                    {cardDisplay.fileDate && file.updated_at && <time dateTime={file.updated_at}>{formatPersianDate(file.updated_at)}</time>}
                 </div>
                 {selectionMode && <span className="hidden w-8 shrink-0 md:block" aria-hidden="true"/>}
                 {!selectionMode && <div className="relative z-30 shrink-0">
@@ -300,7 +305,7 @@ const CardBody = memo(function CardBody({
                 <div className="absolute inset-0 transition duration-300">
                     {authorizedThumbnailUrl && !thumbnailFailed ? (
                         <>
-                            <img src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" onError={() => setThumbnailFailed(true)} />
+                            <CoverImage src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" onError={() => setThumbnailFailed(true)} />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"></div>
                         </>
                     ) : (
@@ -308,7 +313,7 @@ const CardBody = memo(function CardBody({
                     )}
                 </div>
                 {/* Progress Bar */}
-                {!textFirst&&cardDisplay.fileProgress&&file.last_pos && file.duration && (file.last_pos / file.duration > 0.05) && (
+                {!textFirst&&cardDisplay.fileProgress&&!!file.last_pos && !!file.duration && (file.last_pos / file.duration > 0.05) && (
                     <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/40">
                         <div
                             className="h-full bg-primary-500"
@@ -318,7 +323,7 @@ const CardBody = memo(function CardBody({
                 )}
 
                 {/* Duration badge */}
-                {!compact&&!textFirst&&cardDisplay.fileDuration&&file.duration && (
+                {!compact&&!textFirst&&cardDisplay.fileDuration&&!!file.duration && (
                     <div className="absolute bottom-1.5 right-1.5 dark-media-overlay bg-black/60 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-medium text-white shadow-sm">
                         {formatDuration(file.duration)}
                     </div>
@@ -340,7 +345,7 @@ const CardBody = memo(function CardBody({
                         {file.file_name}
                     </bdi>
                     {transcriptBadge && <div className="mt-1">{transcriptBadge}</div>}
-                    {!tight&&cardDisplay.fileDescription&&file.description && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={file.description}>{file.description}</p>}
+                    {!tight&&cardDisplay.fileDescription&&caption && <p dir="auto" className="mt-0.5 line-clamp-2 break-words text-xs text-dark-400" title={caption}>{caption}</p>}
                     {!tight&&cardDisplay.fileTags&&<TagChips tags={file.tags} compact/>}
                     {!tight&&<div className="file-metadata mt-1 flex min-w-0 items-center gap-2 overflow-hidden">
                         {cardDisplay.fileType&&<span className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md border ${

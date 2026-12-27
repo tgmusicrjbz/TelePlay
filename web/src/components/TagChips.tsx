@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 const palette = ['#a855f7','#0ea5e9','#14b8a6','#22c55e','#eab308','#f97316','#ef4444','#ec4899'];
-type CachedTagSettings = { tags:Array<{name:string;color:string;category?:string}>; show_file_tags:boolean; display_limit:number };
+type CachedTagSettings = { tags:Array<{name:string;color:string;category?:string;hidden?:boolean}>; show_file_tags:boolean; display_limit:number };
 
 function readSettings(): CachedTagSettings {
     try {
@@ -20,10 +20,12 @@ let cachedSettings=readSettings();
 let cachedColors=readStoredColors();
 const subscribers=new Set<()=>void>();
 const notify=()=>subscribers.forEach(listener=>listener());
-const refreshSettings=()=>{cachedSettings=readSettings();notify()};
+const hiddenSet = () => new Set(cachedSettings.tags.filter(tag=>tag.hidden).map(tag=>tag.name.toLocaleLowerCase('fa')));
+let hidden = hiddenSet();
+const refreshSettings=()=>{cachedSettings=readSettings();hidden=hiddenSet();notify()};
 const refreshColors=()=>{cachedColors=readStoredColors();notify()};
 const onStorage=(event:StorageEvent)=>{if(event.key==='komod-tag-settings')refreshSettings();else if(event.key==='komod-tag-colors')refreshColors()};
-const subscribe=(listener:()=>void)=>{subscribers.add(listener);if(subscribers.size===1){window.addEventListener('komod-tag-settings-changed',refreshSettings);window.addEventListener('komod-tag-colors-changed',refreshColors);window.addEventListener('storage',onStorage)}return()=>{subscribers.delete(listener);if(!subscribers.size){window.removeEventListener('komod-tag-settings-changed',refreshSettings);window.removeEventListener('komod-tag-colors-changed',refreshColors);window.removeEventListener('storage',onStorage)}}};
+const subscribe=(listener:()=>void)=>{subscribers.add(listener);if(subscribers.size===1){cachedSettings=readSettings();hidden=hiddenSet();window.addEventListener('komod-tag-settings-changed',refreshSettings);window.addEventListener('komod-tag-colors-changed',refreshColors);window.addEventListener('storage',onStorage)}return()=>{subscribers.delete(listener);if(!subscribers.size){window.removeEventListener('komod-tag-settings-changed',refreshSettings);window.removeEventListener('komod-tag-colors-changed',refreshColors);window.removeEventListener('storage',onStorage)}}};
 const useTagSettings=()=>useSyncExternalStore(subscribe,()=>cachedSettings,()=>cachedSettings);
 
 export function tagColor(tag: string): string {
@@ -35,7 +37,26 @@ export function tagColor(tag: string): string {
     return palette[Math.abs(hash) % palette.length];
 }
 
-export const getTagPresets = () => cachedSettings.tags.map(item => item.name);
+export function visibleCaption(text:string|null|undefined, names:Set<string>) {
+    if(!text || !names.size) return text;
+    return text.split('\n').map(line=>{
+        const list = line.match(/^(\s*(?:تگ(?:‌|\s)*ها|تگ|برچسب(?:‌|\s)*ها|برچسب|tags?)\s*[:：]\s*)(.*)$/i);
+        if(list){
+            const values=list[2].split(/[,،;؛\s]+/).filter(Boolean);
+            const kept=values.filter(value=>!names.has(value.replace(/^#/,'').slice(0,40).toLocaleLowerCase('fa')));
+            if(kept.length!==values.length) return kept.length?list[1]+kept.join('، '):'';
+        }
+        return line.replace(/(^|[^\p{L}\p{N}_/=#])#([^\s#.,،؛؟;:!?'"()[\]{}<>/\\+=*&^%$@~|\x60]+)/gu,
+            (match,before,name)=>names.has(name.slice(0,40).toLocaleLowerCase('fa'))?before:match);
+    }).join('\n').trim();
+}
+
+export function useVisibleCaption(text?:string|null) {
+    useTagSettings();
+    return visibleCaption(text,hidden);
+}
+
+export const getTagPresets = () => cachedSettings.tags.filter(tag=>!tag.hidden).map(item => item.name);
 
 export function saveTagColor(tag: string, color: string) {
     cachedColors={...cachedColors,[tag.toLocaleLowerCase('fa')]:color};
@@ -45,6 +66,7 @@ export function saveTagColor(tag: string, color: string) {
 
 export default function TagChips({ tags, editable = false, compact = false }: { tags?: string[]; editable?: boolean; compact?: boolean }) {
     const prefs=useTagSettings();
+    tags=tags?.filter(name=>!hidden.has(name.toLocaleLowerCase('fa')));
     if (!tags?.length) return null;
     if(compact&&!prefs.show_file_tags)return null;
     const visible=compact?tags.slice(0,Math.max(1,prefs.display_limit||2)):tags;

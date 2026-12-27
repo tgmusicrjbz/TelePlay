@@ -1,9 +1,10 @@
-import { setAccent, useAppearance } from '../lib/appearance';
+import { Check, CheckCircle2 } from './Checks';
+import { loadAccountAppearance, setAccent, useAppearance } from '../lib/appearance';
 import { AppearancePicker, AccentSettings, DesignSwitch } from './AppearanceSettings';
 import HeaderBreadcrumb from './HeaderBreadcrumb';
 import { avatarInitial, toPersianDigits } from '../lib/uiText';
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Check, CheckCircle2, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, X, XCircle } from 'lucide-react';
+import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, Warehouse, Wifi, WifiOff, X, XCircle } from 'lucide-react';
 import { AdminUser, Folder, PublicShareItem, StorageStats, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useUpdateProfilePhoto, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
@@ -55,7 +56,7 @@ const settingsSearchIndex: Array<{view:SettingsView;title:string;text:string;adm
     {view:'tags',title:'مدیریت تگ‌ها',text:'ساخت، دسته‌بندی، رنگ و تشخیص خودکار'},
     {view:'transfers',title:'مرکز انتقال‌ها',text:'دانلود، آپلود، لینک‌ها و ذخیره آفلاین'},
     {view:'links',title:'لینک‌ها و پایش',text:'توضیحات لینک و بررسی خودکار منابع'},
-    {view:'appearance',title:'ظاهر برنامه',text:'نوشن‌یار، کلاسیک، پوسته، رنگ تب‌ها و چیدمان نمایش'},
+    {view:'appearance',title:'ظاهر برنامه',text:'طراحی تخت، کلاسیک، پوسته، رنگ تب‌ها، فیلدهای فهرست و چیدمان کشوها'},
     {view:'markdown',title:'مطالعه و Markdown',text:'فونت، اندازه، تم متن و ابزار مطالعه'},
     {view:'shortcuts',title:'میان‌برهای صفحه‌کلید',text:'تعریف و تغییر میان‌برهای کمد و متن'},
     {view:'tts',title:'متن و صدا',text:'تبدیل متن به صدا و استخراج متن از صوت'},
@@ -203,19 +204,18 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         useAppearance.setState({ settingsView: view });
         return () => useAppearance.setState({ settingsView: 'home' });
     }, [view]);
-    useEffect(() => { if (user) syncCurrentAccount(user); }, [user]);
+    useEffect(() => { if (user) { syncCurrentAccount(user); loadAccountAppearance(); } }, [user]);
     useEffect(() => { if (credentials?.username) setCredentialUsername(credentials.username); }, [credentials?.username]);
     useEffect(() => { if (confirmation === 'others') void logoutOtherDevices(); }, [confirmation]);
     useEffect(() => {
         const openTTS = () => { localStorage.removeItem('komod-settings-target'); setView('tts'); };
         const openHome = () => setView('home');
-        const openAppearance=()=>setView('appearance');
+        const openAppearance=()=>{localStorage.removeItem('komod-settings-target');setActiveSubsection(null);setView('appearance')};
         window.addEventListener('komod-open-tts', openTTS);
         window.addEventListener('komod-open-settings-home', openHome);
         window.addEventListener('komod-open-appearance',openAppearance);
         return () => { window.removeEventListener('komod-open-tts', openTTS); window.removeEventListener('komod-open-settings-home', openHome);window.removeEventListener('komod-open-appearance',openAppearance); };
     }, []);
-    useEffect(()=>{window.dispatchEvent(new CustomEvent('komod-settings-view',{detail:{view}}))},[view]);
     useEffect(()=>{
         const url=new URL(window.location.href);
         if(window.location.pathname.startsWith('/studio'))url.pathname='/settings';
@@ -416,6 +416,26 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         requestAnimationFrame(()=>searchButton.current?.focus());
     };
     const groups = [
+        { title: "نمای کلی", text: "حساب و دسترسی سریع", icon: <Grid2X2/>, content: <>
+            <section className="page-heading overflow-hidden rounded-2xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85">
+                <div className="grid min-w-0 grid-cols-2 divide-x divide-white/[.07]">
+                    <ProfileSummaryCard user={user} title={displayName}/>
+                    <button className="min-w-0 text-right hover:bg-white/[.05]" onClick={()=>setView('storage')}><StorageSummary storage={storage}/></button>
+                </div>
+                {user?.is_admin && <div className="border-t border-white/[.07] px-3 py-2">
+                    <AdminVersionCard compact/>
+                </div>}
+            </section>
+            {visibleQuickSettings.length>0&&<section aria-label="دسترسی سریع تنظیمات" className="min-w-0">
+
+                <div className="min-w-0">
+                {visibleQuickSettings.length>0?<div className={`grid min-w-0 flex-1 gap-2 ${quickCardSize==='small'?'grid-cols-4':quickCardSize==='large'?'grid-cols-2':'grid-cols-3'}`}>{visibleQuickSettings.map(target=>{const item=settingsSearchIndex.find(entry=>entry.view===target)!;return <button type="button" key={target} data-contextual-tooltip onClick={()=>setView(target)} title={item.title} aria-label={item.title} className={`flex min-w-0 items-center justify-center gap-1.5 rounded-2xl border border-primary-400/15 bg-primary-500/[.06] px-2 font-semibold text-primary-100 transition hover:bg-primary-500/[.12] ${quickIconOnly?'min-h-12':'flex-col text-center'} ${quickCardSize==='small'?'min-h-14 text-[11px]':quickCardSize==='large'?'min-h-24 text-sm':'min-h-20 text-xs'}`}><span className="shrink-0 [&>svg]:h-5 [&>svg]:w-5">{target==='appearance'?<Palette/>:target==='files'?<FolderPlus/>:target==='tts'?<AudioLines/>:target==='sessions'?<MonitorSmartphone/>:target==='security'?<KeyRound/>:target==='storage'?<Database/>:target==='markdown'?<BookOpen/>:target==='transfers'?<ListRestart/>:target==='links'?<Globe2/>:target==='tags'?<Tags/>:target==='shortcuts'?<Keyboard/>:target==='accounts'?<Users/>:<Grid2X2/>}</span>{!quickIconOnly&&<span className="w-full min-w-0 break-words leading-5 [overflow-wrap:anywhere]">{item.title}</span>}</button>})}</div>:<p className="py-4 text-center text-xs text-dark-400">موردی انتخاب نشده است.</p>}
+
+                </div>
+
+            </section>}
+
+        </> },
         { title: "حساب و امنیت", text: "ورود، دستگاه‌ها و دسترسی دیگران", icon: <Shield/>, content: <>
                 <SettingsButton layout={homeLayout} icon={<Users/>} title="حساب‌ها" text="افزودن حساب، جابه‌جایی و پشتیبان" onClick={() => setView('accounts')} />
                 <SettingsButton layout={homeLayout} icon={<KeyRound/>} title="ورود و امنیت" text="رمز عبور، بازیابی و گاوصندوق" onClick={() => setView('security')} />
@@ -432,7 +452,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <SettingsButton layout={homeLayout} icon={<Globe2/>} title="لینک‌ها و پایش" text="توضیحات لینک و بررسی خودکار منابع" onClick={() => setView('links')} />
             </> },
         { title: "ظاهر و مطالعه", text: "شخصی‌سازی شکل برنامه و متن‌ها", icon: <Palette/>, content: <>
-                <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="نوشن‌یار، ظاهر کلاسیک و رنگ تب‌ها" onClick={() => setView('appearance')} />
+                <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="طراحی تخت، ظاهر کلاسیک و چیدمان فایل‌ها" onClick={() => setView('appearance')} />
                 <SettingsButton layout={homeLayout} icon={<FileText/>} title="مطالعه و Markdown" text="فونت، اندازه، ابزار مطالعه و تم متن" onClick={() => setView('markdown')} />
                 {desktopShortcuts&&<SettingsButton layout={homeLayout} icon={<Keyboard/>} title="میان‌برهای صفحه‌کلید" text="تعریف و تغییر کلیدهای کمد و ویرایش متن" onClick={() => setView('shortcuts')} />}
             </> },
@@ -457,11 +477,11 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
 
     return <SettingsSectionContext.Provider value={selectedSubsection}>
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
-        <div className={`app-section mx-auto w-full max-w-5xl p-4 pb-28 sm:p-6 md:pb-8 lg:p-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
+        <div className={`app-section mx-auto w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
         <header className="settings-header mb-4 flex min-w-0 items-start gap-3">
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className={`min-w-0 flex-1 ${view === 'tts' ? 'lg:hidden' : ''}`}><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
-            {view === 'home' && <div className="flex min-h-14 w-full items-center gap-1 rounded-2xl border border-white/[.08] bg-dark-900/70 p-1.5">
+            {view === 'home' && <div className="flex min-h-14 w-full min-w-0 flex-nowrap items-center gap-1 rounded-2xl border border-white/[.08] bg-dark-900/70 p-1.5">
                 {searchOpen ? <div className="relative w-full">
                     <Search aria-hidden="true" className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-dark-400"/>
                     <input type="search" autoFocus autoComplete="off" value={settingsQuery}
@@ -486,24 +506,6 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <div className="grid gap-1 sm:grid-cols-2">{settingsSearchResults.length?settingsSearchResults.map(item=><button type="button" key={item.view} onClick={()=>{setSearchOpen(false);setSettingsQuery('');setActiveSubsection(null);setView(item.view)}} className="flex min-h-14 items-center gap-3 rounded-xl px-3 text-right transition hover:bg-white/[.055] focus-visible:bg-white/[.055]"><Search className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{item.title}</strong><small className="block truncate text-dark-400">{item.text}</small></span><ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/></button>):<p className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}</div>
             </section>}
             {!settingsQuery.trim() && <>
-            <section className="page-heading overflow-hidden rounded-2xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85">
-                <div className="grid min-w-0 grid-cols-2 divide-x divide-white/[.07]">
-                    <ProfileSummaryCard user={user} title={displayName}/>
-                    <StorageSummary storage={storage}/>
-                </div>
-                {user?.is_admin && <div className="border-t border-white/[.07] px-3 py-2">
-                    <AdminVersionCard compact/>
-                </div>}
-            </section>
-            {visibleQuickSettings.length>0&&<section aria-label="دسترسی سریع تنظیمات" className="min-w-0">
-
-                <div className="min-w-0">
-                {visibleQuickSettings.length>0?<div className={`grid min-w-0 flex-1 gap-2 ${quickCardSize==='small'?'grid-cols-4':quickCardSize==='large'?'grid-cols-2':'grid-cols-3'}`}>{visibleQuickSettings.map(target=>{const item=settingsSearchIndex.find(entry=>entry.view===target)!;return <button type="button" key={target} data-contextual-tooltip onClick={()=>setView(target)} title={item.title} aria-label={item.title} className={`flex min-w-0 items-center justify-center gap-1.5 rounded-2xl border border-primary-400/15 bg-primary-500/[.06] px-2 font-semibold text-primary-100 transition hover:bg-primary-500/[.12] ${quickIconOnly?'min-h-12':'flex-col text-center'} ${quickCardSize==='small'?'min-h-14 text-[11px]':quickCardSize==='large'?'min-h-24 text-sm':'min-h-20 text-xs'}`}><span className="shrink-0 [&>svg]:h-5 [&>svg]:w-5">{target==='appearance'?<Palette/>:target==='files'?<FolderPlus/>:target==='tts'?<AudioLines/>:target==='sessions'?<MonitorSmartphone/>:target==='security'?<KeyRound/>:target==='storage'?<Database/>:target==='markdown'?<BookOpen/>:target==='transfers'?<ListRestart/>:target==='links'?<Globe2/>:target==='tags'?<Tags/>:target==='shortcuts'?<Keyboard/>:target==='accounts'?<Users/>:<Grid2X2/>}</span>{!quickIconOnly&&<span className="w-full min-w-0 break-words leading-5 [overflow-wrap:anywhere]">{item.title}</span>}</button>})}</div>:<p className="py-4 text-center text-xs text-dark-400">موردی انتخاب نشده است.</p>}
-
-                </div>
-
-            </section>}
-
             <div className="grid min-w-0 items-start gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
                 <nav aria-label="دسته‌های تنظیمات" className="settings-tabs sticky top-0 z-10 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-dark-900 p-1.5 md:top-3 md:flex-col">
                     {groups.map(({title,icon},index)=><button type="button" key={title}
@@ -524,7 +526,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 </nav>
                 <section className="min-w-0">
                     <h2 className="mb-4 px-1 text-sm text-dark-300">{selectedGroup.text}</h2>
-                    <div className={homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
+                    <div className={category===0?'space-y-4':homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                         {selectedGroup.content}
                     </div>
                 </section>
@@ -539,7 +541,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
             <Card id="accounts-backup" icon={<Database/>} title="پشتیبان حساب" subtitle="کشوها، پلی‌لیست‌ها، تگ‌ها و اطلاعات فایل‌ها را جابه‌جا کن."><div className="mt-4 grid gap-2 sm:grid-cols-2"><button className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] px-4 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/15" onClick={async()=>{try{const response=await api.get('/accounts/export',{responseType:'blob'});const url=URL.createObjectURL(response.data);const anchor=document.createElement('a');anchor.href=url;anchor.download=`komod-backup-${user?.telegram_id||'account'}.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{useAppStore.getState().addToast('گرفتن نسخه پشتیبان انجام نشد.','error');}}}><Download className="h-4 w-4"/>گرفتن نسخه پشتیبان</button><label className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] px-4 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/15 ${importingBackup?'pointer-events-none opacity-50':''}`}><RefreshCw className={`h-4 w-4 ${importingBackup?'animate-spin':''}`}/>{importingBackup?'در حال بازیابی…':'بازیابی نسخه'}<input type="file" accept="application/json,.json" className="hidden" onChange={event=>{void restoreBackup(event.target.files?.[0]);event.currentTarget.value='';}}/></label></div><p className="mt-3 text-xs leading-6 text-dark-500">رمزها و کلیدهای خصوصی داخل فایل پشتیبان قرار نمی‌گیرند.</p></Card>
         </div>}
 
-        {view === 'tags' && <SettingsLazy><TagSettingsPanel activeSection={selectedSubsection}/></SettingsLazy>}
+        {view === 'tags' && <SettingsLazy><TagSettingsPanel key={selectedSubsection} activeSection={selectedSubsection}/></SettingsLazy>}
         {view === 'transfers' && <SettingsLazy><TransferCenter/></SettingsLazy>}
         {view === 'studio' && <SettingsLazy><MediaStudioPage/></SettingsLazy>}
 
@@ -579,7 +581,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
 
         {(view === 'sessions' || view === 'access') && selectedSubsection === 'sessions-shares' && <PublicSharesPanel/>}
 
-        {view === 'storage' && storage && <StorageOverview storage={storage} desktop={desktopLayout}/>}
+        {view === 'storage' && storage && <StorageOverview storage={storage} personal={selectedSubsection==='storage-channel'}/>}
 
         {view === 'storage' && <div className="space-y-4"><Card id="storage-channel" icon={<Database/>} title="کانال‌های ذخیره‌سازی" subtitle="چند کانال خصوصی وصل کن و کانال فعال فایل‌های تازه را انتخاب کن.">
             <div className="mt-4 space-y-2">{storageChannel?.channels?.length ? storageChannel.channels.map(channel => <div key={channel.channel_id} className={`flex items-center gap-3 rounded-2xl border p-3 ${channel.active?'border-primary-400/30 bg-primary-500/10':'border-white/[.07] bg-dark-800/45'}`}><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${channel.active?'bg-primary-500/20 text-primary-200':'bg-white/[.05] text-dark-400'}`}>{channel.active?<Check className="h-5 w-5"/>:<Database className="h-5 w-5"/>}</span><button className="min-w-0 flex-1 text-right" disabled={channel.active||setStorageChannel.isPending} onClick={()=>void setStorageChannel.mutateAsync(channel.channel_id)}><strong className="block truncate text-sm">{channel.title||'کانال تنظیم‌شده'}</strong><small className="block truncate text-right font-player text-dark-500"><bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{channel.channel_id}</bdi></small></button>{channel.active&&<span className="rounded-lg bg-primary-500/15 px-2 py-1 text-[10px] text-primary-200">فعال</span>}<button className="btn-icon h-9 w-9 text-red-300" title="قطع اتصال کانال" aria-label="قطع اتصال کانال" disabled={removeStorageChannel.isPending} onClick={()=>void removeStorageChannel.mutateAsync(channel.channel_id)}><Trash2 className="h-4 w-4"/></button></div>) : <div className="rounded-2xl border border-white/[.07] bg-dark-800/45 p-4 text-center text-sm text-dark-500">هنوز کانال اختصاصی وصل نشده است.</div>}</div>
@@ -613,7 +615,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <DesignSwitch/>
             </Card>
             {notionYar ? <>
-                <Card id="appearance-surface" icon={<Sun/>} title="پوستهٔ نوشن‌یار"><AppearancePicker/></Card>
+                <Card id="appearance-surface" icon={<Sun/>} title="پوستهٔ طراحی تخت"><AppearancePicker/></Card>
                 <Card id="appearance-color" icon={<Palette/>} title="رنگ کمد و تب‌ها">
                     <AccentSettings/>
                     <ThemeColorControl/>
@@ -804,7 +806,7 @@ function settingsSectionLinks(view:SettingsView,canUseMonitors=false,admin=false
         links:[{id:'links-caption',label:'توضیحات لینک'},{id:'links-history',label:'گزارش افزودن'},...(admin?[{id:'links-automation',label:'دریافت و خودکارسازی'}]:[]),...(canUseMonitors?[{id:'links-monitors',label:'پایش منابع'}]:[])],
         storage:[{id:'storage-overview',label:'نمای کلی'},{id:'storage-channel',label:'فضای شخصی'},...(!desktop?[{id:'storage-delete',label:'حذف فایل'}]:[]) ],
         appearance:[{id:'appearance-surface',label:'پوسته برنامه'},{id:'appearance-color',label:'رنگ کمد'},{id:'appearance-quick',label:'دسترسی سریع'},{id:'appearance-display',label:'نمایش و چیدمان'}],
-        tags:[{id:'tags-library',label:'تگ‌های من'},{id:'tags-exclusions',label:'استثناهای خودکار'}],
+        tags:[{id:'tags-library',label:'تگ‌های من'},{id:'tags-captions',label:'تگ‌های توضیحات'},{id:'tags-exclusions',label:'استثناهای خودکار'}],
         admin:[{id:'admin-summary',label:'گزارش کلی'},{id:'admin-health',label:'سلامت سرویس‌ها'}],
         'admin-users':[{id:'admin-users-pending',label:'درخواست‌ها'},{id:'admin-users-active',label:'فعال‌ها'},{id:'admin-users-disabled',label:'غیرفعال‌ها'},{id:'admin-activity',label:'مصرف و دانلودها'},{id:'admin-add',label:'افزودن کاربر'}],
     };
@@ -885,15 +887,20 @@ function SectionJumpNav({items,active,onChange,neutral=false}:{items:Array<{id:s
 }
 function ThemeColorControl(){
     const notionYar = useAppearance(state => state.prefs.design === 'notionyar');
-    const [value,setValue]=useState(()=>localStorage.getItem('komod-custom-color')||'#A855F7');
+    const [value,setValue]=useState(()=>notionYar
+        ? useAppearance.getState().prefs.colors.global || getComputedStyle(document.documentElement).getPropertyValue('--ny-button-color').trim() || '#295de2'
+        : localStorage.getItem('komod-custom-color') || '#A855F7');
     const [name,setName]=useState('');
     const [open,setOpen]=useState(false);
     const [editingColor,setEditingColor]=useState<string|null>(null);
     const [colorMenu,setColorMenu]=useState<string|null>(null);
     const [saved,setSaved]=useState<SavedColor[]>(()=>{try{return (JSON.parse(localStorage.getItem('komod-saved-colors')||'[]') as Array<string|SavedColor>).map((item,index)=>typeof item==='string'?{color:item,name:`رنگ ${index+1}`}:item)}catch{return[]}});
-    const [hsl,setHsl]=useState(()=>hexToHsl(localStorage.getItem('komod-custom-color')||'#A855F7'));
+    const [hsl,setHsl]=useState(()=>hexToHsl(value));
     const normalized=()=>{const color=value.trim().startsWith('#')?value.trim():`#${value.trim()}`;return /^#[0-9a-f]{6}$/i.test(color)?color.toUpperCase():null};
-    const applyColor=(color:string)=>{setValue(color);setHsl(hexToHsl(color));if(notionYar){setAccent('global',color);return}localStorage.setItem('komod-custom-color',color);localStorage.setItem('komod-color-theme','custom');applyCustomTheme(color)};
+    const applyColor=(color:string)=>{setValue(color);setHsl(hexToHsl(color));
+        if(notionYar) setAccent('global',color);
+        else {localStorage.setItem('komod-color-theme','custom');applyCustomTheme(color)}
+    };
     const apply=()=>{const color=normalized();if(!color)return;applyColor(color)};
     const changeHsl=(part:0|1|2,next:number)=>{const updated:[number,number,number]=[...hsl] as [number,number,number];updated[part]=next;setHsl(updated);applyColor(hslToHex(...updated))};
     const save=()=>{const color=normalized();if(!color)return;apply();const next=[{color,name:name.trim()||`رنگ ${saved.length+1}`},...saved.filter(item=>item.color.toLowerCase()!==color.toLowerCase()&&item.color.toLowerCase()!==editingColor?.toLowerCase())].slice(0,12);setSaved(next);localStorage.setItem('komod-saved-colors',JSON.stringify(next));window.dispatchEvent(new Event(quickAccessChanged));setName('');setEditingColor(null)};
@@ -917,27 +924,50 @@ const storageTypes = {
     document:{label:'فایل',icon:FileStack,bar:'bg-amber-500',ink:'text-amber-600 dark:text-amber-300'},
 };
 
-function StorageOverview({storage,desktop}:{storage:StorageStats;desktop:boolean}) {
-    const [expanded,setExpanded]=useState<{mobile?:boolean;desktop?:boolean}>({});
-    const mode=desktop?'desktop':'mobile';
-    const open=expanded[mode]??desktop;
-    const rows=[...storage.by_type].sort((a,b)=>b.size-a.size).map(row=>({
-        ...row, ...(storageTypes[row.type]||{label:'سایر',icon:Package,bar:'bg-primary-500',ink:'text-primary-300'}),
-        ratio:storage.total_size?row.size/storage.total_size:0
-    }));
-    const percentage=(ratio:number)=>ratio>0&&ratio<.01?'کمتر از ۱٪':ratio.toLocaleString('fa-IR',{style:'percent'});
-    return <Card id="storage-overview" icon={<HardDrive/>} title="فضای کمد" subtitle={`${storage.total_files.toLocaleString('fa-IR')} فایل`}>
-        <button type="button" aria-expanded={open} onClick={()=>setExpanded(current=>({...current,[mode]:!open}))} className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-gradient-to-l from-primary-500/15 to-white/[.025] p-3 text-right">
-            <span className="min-w-0 flex-1"><small className="block text-dark-400">حجم مصرف‌شده</small><strong className="mt-1 block text-xl text-primary-200">{formatFileSize(storage.total_size)}</strong></span>
-            <span className="text-xs text-primary-200">{open?'بستن جزئیات':'دیدن جزئیات'}</span><ChevronDown aria-hidden="true" className={`h-4 w-4 text-primary-200 ${open?'rotate-180':''}`}/>
-        </button>
-        {open&&<div className="mt-3 space-y-2">
-            {rows.some(row=>row.ratio>0)&&<div className="flex h-2 overflow-hidden rounded-full bg-white/[.06]" aria-hidden="true">{rows.map(row=><span key={row.type} className={row.bar} style={{width:`${row.ratio*100}%`}}/>)}</div>}
-            {rows.map(({type,label,icon:Icon,ink,bar,count,size,ratio})=><div key={type} className="rounded-2xl border border-white/[.06] bg-dark-800/45 p-3">
-                <div className="flex flex-wrap items-center gap-2 text-sm"><Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${ink}`}/><strong className="flex-1">{label}</strong><span className="text-xs text-dark-300">{count.toLocaleString('fa-IR')} مورد · {formatFileSize(size)}</span><span className={`text-xs font-semibold ${ink}`}>{percentage(ratio)}</span></div>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[.06]" aria-hidden="true"><div className={`h-full rounded-full ${bar}`} style={{width:`${ratio*100}%`}}/></div>
-            </div>)}
-        </div>}
+function StorageOverview({storage,personal}:{storage:StorageStats;personal:boolean}) {
+    const [hover,setHover]=useState<string|null>(null);
+    const [selected,setSelected]=useState<string|null>(null);
+    const active = hover ?? selected;
+    let start = -Math.PI / 2;
+    const rows = [...storage.by_type].sort((a,b)=>b.size-a.size).map(row=>{
+        const ratio=storage.total_size ? row.size/storage.total_size : 0;
+        const end=start+ratio*2*Math.PI;
+        const point=(angle:number)=>[110+92*Math.cos(angle),110+92*Math.sin(angle)].join(' ');
+        const path = ratio===1 ? 'M110 18a92 92 0 1 1 0 184a92 92 0 1 1 0 -184'
+            : `M110 110 L${point(start)} A92 92 0 ${ratio>.5?1:0} 1 ${point(end)} Z`;
+        const middle = (start+end)/2;
+        start=end;
+        const percent = ratio>0&&ratio<.001?'کمتر از ۰٫۱٪':ratio.toLocaleString('fa-IR',{style:'percent',maximumFractionDigits:1});
+        return {...row,...(storageTypes[row.type]||{label:'سایر',icon:Package,bar:'bg-primary-500',ink:'text-primary-300'}),ratio,path,middle,percent};
+    });
+    const toggle = (type:string)=>setSelected(value=>value===type?null:type);
+    return <Card id="storage-overview" group={personal?'storage-channel':undefined} className="mb-4" icon={<HardDrive/>} title="فضای کمد" subtitle={`${storage.total_files.toLocaleString('fa-IR')} فایل`}>
+        <div className="mt-4 flex items-center justify-between gap-2">
+            <span className="text-sm text-dark-300">حجم مصرف‌شده</span>
+            <strong className="text-lg">{formatFileSize(storage.total_size)}</strong>
+        </div>
+        {storage.total_size>0 ? <div className="mt-2 grid items-center gap-x-6 sm:grid-cols-[minmax(10rem,35%)_1fr]">
+            <svg viewBox="0 0 220 220" className="mx-auto w-full max-w-56" role="img" aria-label="سهم هر نوع فایل از فضای مصرف‌شده" onMouseLeave={()=>setHover(null)}>
+                {rows.filter(row=>row.ratio>0).map(({type,ratio,path,middle,ink,label,percent,size})=>
+                    <g key={type} className={`cursor-pointer ${ink}`} onMouseEnter={()=>setHover(type)} onClick={()=>toggle(type)}>
+                        <title>{label} · {formatFileSize(size)} · {percent}</title>
+                        <path d={path} fill="transparent"/>
+                        <path d={path} fill="currentColor" className="motion-safe:transition-all motion-safe:duration-200"
+                            style={{opacity:active && active!==type ? .58 : 1,transform:active===type?`translate(${ratio===1?0:9*Math.cos(middle)}px,${ratio===1?-7:9*Math.sin(middle)-3}px)`:'none',
+                                filter:active===type?'drop-shadow(0 5px 4px rgb(0 0 0 / .2))':'none'}}/>
+                    </g>)}
+            </svg>
+            <div className="min-w-0" onMouseLeave={()=>setHover(null)}>
+                {rows.map(({type,label,icon:Icon,ink,count,size,percent})=><button key={type} type="button"
+                    aria-pressed={selected===type} onClick={()=>toggle(type)} onMouseEnter={()=>setHover(type)}
+                    onFocus={()=>setHover(type)} onBlur={()=>setHover(null)}
+                    className={`flex min-h-12 w-full items-center gap-2 rounded-xl px-2 text-right text-xs sm:text-sm ${active===type?'bg-white/[.08]':''}`}>
+                    <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${ink}`}/>
+                    <span className="min-w-0 flex-1">{label} <small className="text-dark-400">({count.toLocaleString('fa-IR')})</small></span>
+                    <span>{formatFileSize(size)}</span><strong className="min-w-12 text-left tabular-nums">{percent}</strong>
+                </button>)}
+            </div>
+        </div>:<p className="mt-3 text-sm text-dark-400">هنوز فضایی مصرف نشده است.</p>}
     </Card>;
 }
 function AdminStat({label,value,total,icon}:{label:string;value:string;total?:string;icon:React.ReactElement}) {

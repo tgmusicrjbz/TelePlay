@@ -1,6 +1,7 @@
+import { Check } from './Checks';
 import '../notionyar/appearance.css';
 import { useState } from 'react';
-import { Check, Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
+import { Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
 import { palettes, resolvedMode, setAccent, tabLabels, updateAppearance, useAppearance, type Scope, type Tab } from '../lib/appearance';
 import { getQuickColorOptions } from '../lib/quickAccess';
 import ModalShell from './ModalShell';
@@ -17,7 +18,7 @@ export function DesignSwitch() {
                 aria-pressed={prefs.design === design} onClick={() => updateAppearance({ design })}
                 className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-semibold ${prefs.design === design ? 'app-control-selected border-transparent' : 'border-white/10 text-dark-300'}`}>
                 {prefs.design === design && <Check size={18}/>}
-                {design === 'notionyar' ? 'نوشن‌یار' : 'کلاسیک'}
+                {design === 'notionyar' ? 'طراحی تخت' : 'کلاسیک'}
             </button>)}
         </div>
         {unsaved && <p role="status" className="mt-2 text-sm text-amber-300">امکان ذخیره در مرورگر نیست. تغییرات فقط تا زمان بازخوانی صفحه می‌ماند.</p>}
@@ -45,14 +46,14 @@ export function AppearancePicker({ compact = false }: { compact?: boolean }) {
                     {prefs.palette === palette && <Check size={16} aria-hidden/>}
                 </button>)}
         </div>
-        {!compact && <label className="ny-size">
-            <span>اندازهٔ نوشته‌ها</span>
+        {!compact && <div className="ny-size">
+            <label htmlFor="ny-font-scale">اندازهٔ نوشته‌ها</label>
             <output>{Math.round(prefs.scale * 100).toLocaleString('fa-IR')}٪</output>
-            <input aria-label="اندازهٔ نوشته‌ها" dir="ltr" type="range" min=".85" max="1.5" step=".05"
+            <input id="ny-font-scale" dir="ltr" type="range" min=".85" max="1.5" step=".05"
                 value={prefs.scale} onChange={e => updateAppearance({ scale: e.target.valueAsNumber })}/>
             <button type="button" className="ny-button" disabled={prefs.scale === 1}
                 onClick={() => updateAppearance({ scale: 1 })}>اندازهٔ پیش‌فرض</button>
-        </label>}
+        </div>}
     </div>;
 }
 
@@ -60,7 +61,7 @@ const labels = { global: 'کل برنامه', ...tabLabels };
 
 function AccentEditor({ scope, initial, close }: { scope: Scope; initial: string; close: () => void }) {
     const [value, setValue] = useState(initial);
-    const hex = value.trim().replace(/^#?/, '#');
+    const hex = '#' + value.trim().replace(/^#/, '');
     const valid = /^#[\da-f]{6}$/i.test(hex);
     const save = () => {
         if (!valid) return;

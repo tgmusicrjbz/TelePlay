@@ -1,4 +1,5 @@
-import { CalendarDays, CheckCircle2, ChevronDown, Copy, Instagram, KeyRound, Link2, Loader2, MapPin, MessageCircleMore, RefreshCcw, RefreshCw, Save, Settings2, UserRound, XCircle } from 'lucide-react';
+import { Check, CheckCircle2 } from './Checks';
+import { CalendarDays, ChevronDown, Copy, Instagram, KeyRound, Link2, Loader2, MapPin, MessageCircleMore, RefreshCcw, RefreshCw, Save, Settings2, UserRound, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminUser, InstagramInboxSender, formatPersianDate, useAdminUsers, useInstagramInboxSenders, useInstagramInboxStatus, useRefreshInstagramToken, useResetInstagramDailyUsage, useRetryInstagramPairingMessage, useUpdateInstagramDefaults, useUpdateInstagramInboxSender } from '../lib/api';
 import { useAppStore } from '../lib/store';
@@ -121,7 +122,7 @@ export default function InstagramInboxSettings(){
                 </div>
             </div>}
             {status&&!status.reply_configured&&<p className="mt-2 rounded-lg bg-amber-500/[.07] px-2.5 py-2 text-[10px] text-amber-200">ارسال پاسخ دایرکت هنوز تنظیم نشده است.</p>}
-            {status?.connection_health&&<div className={`mt-2 rounded-xl border px-3 py-2.5 text-[10px] ${healthOk?'border-emerald-400/15 bg-emerald-500/[.06] text-emerald-200':'border-red-400/15 bg-red-500/[.07] text-red-200'}`}><div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{status.connection_health.token_ok?'✓ توکن معتبر':'✕ توکن نامعتبر'}</span><span>{status.connection_health.account_matches?'✓ حساب درست':'✕ شناسه حساب'}</span><span>{status.connection_health.messages_subscribed?'✓ دریافت پیام فعال':'✕ دریافت پیام غیرفعال'}</span></div>{status.connection_health.error&&<p className="mt-1.5 leading-5 text-current/80">{status.connection_health.error}</p>}</div>}
+            {status?.connection_health&&<div className={`mt-2 rounded-xl border px-3 py-2.5 text-[10px] ${healthOk?'border-emerald-400/15 bg-emerald-500/[.06] text-emerald-200':'border-red-400/15 bg-red-500/[.07] text-red-200'}`}><div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{status.connection_health.token_ok?<><Check className="inline h-3 w-3"/> توکن معتبر</>:'✕ توکن نامعتبر'}</span><span>{status.connection_health.account_matches?<><Check className="inline h-3 w-3"/> حساب درست</>:'✕ شناسه حساب'}</span><span>{status.connection_health.messages_subscribed?'✓ دریافت پیام فعال':'✕ دریافت پیام غیرفعال'}</span></div>{status.connection_health.error&&<p className="mt-1.5 leading-5 text-current/80">{status.connection_health.error}</p>}</div>}
             {tokenStatus&&<div className="mt-2.5 rounded-xl border border-white/[.07] bg-dark-950/35 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-dark-200"><KeyRound className="h-4 w-4 text-fuchsia-300"/><span>وضعیت توکن اینستاگرام</span></div>

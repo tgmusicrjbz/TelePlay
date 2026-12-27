@@ -24,19 +24,20 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
             const rect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor;
             const { offsetWidth: width, offsetHeight: height } = panel;
             const edge = 8;
+            if (trigger && !trigger.isConnected) { closeRef.current(); return; }
             if (compact && (rect.bottom <= 0 || rect.top >= innerHeight)) {
                 closeRef.current();
                 return;
             }
-            const beside = compact && rect.right + edge + width <= innerWidth - edge;
+            const aligned = compact && rect.left + width <= innerWidth - edge ? rect.left : rect.right - width;
             const below = rect.bottom + edge;
             const upper = rect.top - height - edge;
             const preferred = above ? upper : below;
             const alternate = above ? below : upper;
             const fits = (top: number) => top >= edge && top + height <= innerHeight - edge;
             setPosition({
-                left: beside ? rect.right + edge : Math.max(edge, Math.min(rect.right - width, innerWidth - width - edge)),
-                top: Math.max(edge, Math.min(beside ? (rect.top + rect.bottom - height) / 2 : fits(preferred) ? preferred : fits(alternate) ? alternate : preferred, innerHeight - height - edge)),
+                left: Math.max(edge, Math.min(aligned, innerWidth - width - edge)),
+                top: Math.max(edge, Math.min(fits(preferred) ? preferred : fits(alternate) ? alternate : preferred, innerHeight - height - edge)),
             });
         };
         const observer = new ResizeObserver(place);
@@ -69,9 +70,9 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
     }, [anchor, focusKey, positioned]);
 
     return createPortal(<div ref={ref} dir="rtl" role="dialog" aria-label={label} tabIndex={-1}
-        className={`fixed max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl text-right outline-none ${compact
+        className={`fixed !transition-none !animate-none max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl text-right outline-none ${compact
             ? 'playlist-menu z-[2147483000] w-[min(12rem,calc(100vw-1rem))] p-1'
-            : 'black-glass-menu z-[310] w-[min(18rem,calc(100vw-1rem))] border border-white/[.08] p-1.5 shadow-2xl'}`}
+            : 'cabinet-context-menu z-[310] w-[min(18rem,calc(100vw-1rem))] border border-white/[.08] p-1.5 shadow-2xl'}`}
         onPointerDown={event => event.stopPropagation()}
         style={position ?? { visibility: 'hidden', left: 0, top: 0 }}
         onClick={event => event.stopPropagation()}>

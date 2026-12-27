@@ -1,5 +1,6 @@
+import { Check } from './Checks';
 import { useEffect, useRef, useState } from 'react';
-import { Braces, Check, RotateCcw } from 'lucide-react';
+import { Braces, RotateCcw } from 'lucide-react';
 import { useAccountPreferences, useUpdateAccountPreferences } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CaptionVariableChips from './CaptionVariableChips';

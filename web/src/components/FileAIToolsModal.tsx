@@ -1,5 +1,6 @@
+import { Check } from './Checks';
 import { useEffect, useState } from 'react';
-import { Check, ClipboardCopy, MessageCircle, Send, Sparkles, Tags } from 'lucide-react';
+import { ClipboardCopy, MessageCircle, Send, Sparkles, Tags } from 'lucide-react';
 import { FileInsights, FileQuestionTurn, useAskFileQuestion, useFileInsights, useSuggestFileMetadata, useUpdateFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import ModalShell from './ModalShell';

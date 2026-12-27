@@ -1,7 +1,8 @@
+import { Check } from './Checks';
 import { useQuery } from '@tanstack/react-query';
 import { toPersianDigits } from '../lib/uiText';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Folder as DrawerIcon, KeyRound, ChevronDown, AudioLines, Check, ChevronLeft, ChevronRight, ClipboardCopy, Coins, FileAudio, Film, FolderOpen, Grid3X3, Home, LayoutGrid, List, Loader2, Maximize2, Pause, Play, Plus, Redo2, RotateCcw, Save, Sparkles, Square, Trash2, Undo2, Upload, Volume2, Wand2, X } from 'lucide-react';
+import { Folder as DrawerIcon, KeyRound, ChevronDown, AudioLines, ChevronLeft, ChevronRight, ClipboardCopy, Coins, FileAudio, Film, FolderOpen, Grid3X3, Home, LayoutGrid, List, Loader2, Maximize2, Pause, Play, Plus, Redo2, RotateCcw, Save, Sparkles, Square, Trash2, Undo2, Upload, Volume2, Wand2, X } from 'lucide-react';
 import { AIModelOption, api, Folder, formatFileSize, STTJobStatus, TelegramFile, useAllFiles, useCancelSTTJob, useClearFinishedSTTJobs, useClearFinishedTTSJobs, useControlTTSJob, useCreateSTTJob, useCreateTTSJob, useDeleteGeminiKeys, useDismissSTTJob, useDismissTTSJob, useFolderTree, useGeminiKeys, useRefineSTTText, useSTTJobs, useTestGeminiKeys, useTTSJobs, useTTSSettings, useUpdateGeminiKeys, useUpdateTTSSettings, useUploadFile } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import ModalShell from './ModalShell';

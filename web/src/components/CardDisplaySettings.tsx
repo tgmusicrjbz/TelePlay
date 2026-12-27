@@ -1,9 +1,9 @@
 import { type ReactNode, useState } from 'react';
 import { Film } from 'lucide-react';
 import { useTagSettings } from '../lib/api';
-import { CardDisplayPreferences, getCardDisplayPreferences, saveCardDisplayPreferences } from '../lib/cardDisplay';
+import { DisplayFields, getCardDisplayPreferences, saveCardDisplayPreferences } from '../lib/cardDisplay';
 
-const options: Array<[keyof CardDisplayPreferences, string]> = [
+const options: Array<[keyof DisplayFields, string]> = [
     ['fileDescription','توضیحات فایل'], ['fileType','نوع فایل'], ['fileSize','حجم فایل'], ['fileDuration','مدت پخش'],
     ['fileProgress','پیشرفت پخش'], ['folderCount','تعداد فایل‌های کشو'], ['folderDescription','توضیحات کشو'], ['statusBadges','نشان‌ها'],
 ];
@@ -11,14 +11,41 @@ const options: Array<[keyof CardDisplayPreferences, string]> = [
 export default function CardDisplaySettings({ children }: { children?: ReactNode }) {
     const [prefs, setPrefs] = useState(getCardDisplayPreferences);
     const { data: tags } = useTagSettings();
-    const toggle = (key: keyof CardDisplayPreferences) => {
+    const toggle = (key: keyof DisplayFields) => {
         const next = { ...prefs, [key]: !prefs[key] };
         setPrefs(next);
         saveCardDisplayPreferences(next);
     };
 
+    const list = prefs.desktopList ?? prefs;
+    const changeList = (key: keyof DisplayFields) => {
+        const { desktopList, splitDrawerContents: _split, ...fields } = prefs;
+        const next = { ...prefs, desktopList:{ ...(desktopList ?? fields), [key]:!list[key] } };
+        setPrefs(next);
+        saveCardDisplayPreferences(next);
+    };
+    const listOptions: typeof options = [...options, ['fileTags','تگ‌ها'], ['fileDate','تاریخ ویرایش فایل'], ['folderDate','تاریخ ویرایش کشو']];
     const shownTags = ['نمونه','ویدیو','آموزش','کمد','مطالعه','ذخیره'].slice(0,tags?.display_limit ?? 0);
     return <div className="mt-4 space-y-3">
+        <fieldset>
+            <legend className="mb-2 text-sm">محتوای داخل کشو</legend>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-dark-950/50 p-1">
+                {['کنار هم','کشوها و فایل‌ها جدا'].map((label,index)=><button type="button" key={label}
+                    aria-pressed={prefs.splitDrawerContents===Boolean(index)}
+                    className={`min-h-11 rounded-lg px-2 text-xs ${prefs.splitDrawerContents===Boolean(index)?'app-control-selected':'text-dark-300'}`}
+                    onClick={()=>{const next={...prefs,splitDrawerContents:Boolean(index)};setPrefs(next);saveCardDisplayPreferences(next)}}>{label}</button>)}
+            </div>
+        </fieldset>
+        <details className="border-y border-white/10 py-2">
+            <summary className="cursor-pointer py-2 text-sm font-semibold">فیلدهای نمای فهرست در دسکتاپ</summary>
+            <div className="grid gap-x-3 sm:grid-cols-2">
+                {listOptions.map(([key,label])=><label key={key} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                    <input className="h-4 w-4 accent-primary-500" type="checkbox" checked={list[key]} onChange={()=>changeList(key)}/>{label}
+                </label>)}
+            </div>
+            {prefs.desktopList && <button className="btn-secondary mt-2 text-xs" onClick={()=>{const next={...prefs,desktopList:undefined};setPrefs(next);saveCardDisplayPreferences(next)}}>هماهنگ با کارت‌ها</button>}
+        </details>
+        <h4 className="text-sm font-semibold">نمای کارت‌ها و فهرست موبایل</h4>
         <div className="grid gap-2 sm:grid-cols-2">
             {children}
             {options.map(([key,label]) => <button type="button" role="switch" aria-checked={prefs[key]} key={key} onClick={() => toggle(key)} className="flex items-center gap-3 rounded-2xl border border-white/[.07] bg-dark-800/45 p-3 text-right transition hover:bg-dark-800/70">

@@ -1,5 +1,6 @@
+import { Check } from './Checks';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, DownloadCloud, Eye, ListMusic, Minus, Pause, Play, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, DownloadCloud, Eye, ListMusic, Minus, Pause, Play, Trash2, X } from 'lucide-react';
 import { cancelOfflineJob, OFFLINE_PROGRESS_EVENT, OfflineJobProgress, toggleOfflineJobPause } from '../lib/offline';
 
 export default function OfflineDownloadProgressPanel() {

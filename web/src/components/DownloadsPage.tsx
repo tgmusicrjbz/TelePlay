@@ -1,6 +1,7 @@
+import { Check } from './Checks';
 import FileTypePill from './FileTypePill';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Folder, ArrowDownUp, Check, Eye, File, FileText, Film, FolderInput, FolderPlus, Grid2X2, GripVertical, HardDriveDownload, Image, LayoutGrid, List, ListMusic, MoreVertical, Music, Pencil, Play, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Folder, ArrowDownUp, Eye, File, FileText, Film, FolderInput, FolderPlus, Grid2X2, GripVertical, HardDriveDownload, Image, LayoutGrid, List, ListMusic, MoreVertical, Music, Pencil, Play, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { formatFileSize, formatPersianDate } from '../lib/api';
 import { assignOfflineFolder, createOfflineFolder, createOfflinePlaylist, estimateOfflineStorage, listOfflineFolders, listOfflineMedia, listOfflinePlaylists, listOfflineTexts, OfflineFolder, OfflineMedia, OfflinePlaylist, OfflineStorageEstimate, OfflineText, OFFLINE_CHANGED_EVENT, offlineDeviceSyncEnabled, offlinePlaybackFile, offlinePlaylistFiles, pullOfflineManifest, pushOfflineManifest, removeOfflineFolder, removeOfflineMedia, removeOfflinePlaylist, removeOfflineSelection, removeOfflineText, renameOfflineFolder, requestOfflineStoragePersistence, setOfflineDeviceSyncEnabled, updateOfflinePlaylist } from '../lib/offline';
 import { useAppStore } from '../lib/store';

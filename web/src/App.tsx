@@ -1,3 +1,4 @@
+import { Check } from './components/Checks';
 import PasswordInput from './components/PasswordInput';
 import { Routes, Route, Navigate, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -512,7 +513,7 @@ function LoginPage() {
                             {codeSource==='device'&&code&&<div>
                                 <p className="mb-2 text-xs leading-6 text-dark-400">اگر دکمه باز نشد، این دستور را در گفت‌وگوی خصوصی ربات بفرست:</p>
                                 <button type="button" onClick={copyLoginCommand} className="flex min-h-11 w-full items-center justify-between rounded-xl border border-primary-400/15 bg-primary-500/[.07] px-3 text-left font-mono text-sm tracking-wide text-primary-100" dir="ltr">
-                                    <span>/login {code}</span><span className="font-sans text-[11px] text-primary-300">{commandCopied?'کپی شد ✓':'کپی'}</span>
+                                    <span>/login {code}</span><span className="font-sans text-[11px] text-primary-300">{commandCopied?<>کپی شد <Check className="inline h-3 w-3"/></>:'کپی'}</span>
                                 </button>
                             </div>}
                             <form onSubmit={handleTelegramCodeLogin} className="space-y-2">

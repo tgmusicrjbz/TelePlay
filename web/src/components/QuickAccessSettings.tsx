@@ -1,5 +1,6 @@
+import { CheckSquare } from './Checks';
 import { useEffect, useState } from 'react';
-import { CheckSquare, ChevronDown, Folder as FolderIcon, Square } from 'lucide-react';
+import { ChevronDown, Folder as FolderIcon, Square } from 'lucide-react';
 import { useFolderTree, type Folder } from '../lib/api';
 import { useAppearance } from '../lib/appearance';
 import { appearanceThemes, type AppearanceMode } from '../lib/theme';

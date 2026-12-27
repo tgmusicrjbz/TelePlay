@@ -1,5 +1,6 @@
+import { CheckCircle2 } from './Checks';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronLeft, MessageSquareText, RotateCcw, Save, Search, Undo2 } from 'lucide-react';
+import { ArrowRight, ChevronLeft, MessageSquareText, RotateCcw, Save, Search, Undo2 } from 'lucide-react';
 import { AdminBotMessage, useAdminBotMessages, useResetAdminBotMessage, useUpdateAdminBotMessage } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CustomSelect from './CustomSelect';

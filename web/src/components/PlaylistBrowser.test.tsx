@@ -51,5 +51,5 @@ it('starts a cached playlist offline and retains the saved catalog view', async 
     await waitFor(() => expect(useAppStore.getState().playQueue).toHaveLength(2));
     expect(get).not.toHaveBeenCalled();
     expect(useAppStore.getState().playQueue.map(f => f._playlistItemId).sort()).toEqual([21, 22]);
-    expect(useAppStore.getState().originalQueue?.map(f => f._playlistItemId)).toEqual([21, 22]);
+    expect(useAppStore.getState().queueSource).toBe('playlist');
 });

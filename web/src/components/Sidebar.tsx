@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useAppearance } from '../lib/appearance';
 import { AudioLines, Download, ListMusic, Settings, Warehouse } from 'lucide-react';
 import CustomSelect from './CustomSelect';
 import { useWorkspaces } from '../lib/api';
@@ -18,13 +18,8 @@ const items: NavItem[] = [
 
 export default function Sidebar() {
     const { activeSection, setActiveSection } = useAppStore();
-    const [settingsView, setSettingsView] = useState('home');
-
-    useEffect(() => {
-        const sync = (event: Event) => setSettingsView((event as CustomEvent<{ view: string }>).detail?.view || 'home');
-        window.addEventListener('komod-settings-view', sync);
-        return () => window.removeEventListener('komod-settings-view', sync);
-    }, []);
+    const { prefs, settingsView } = useAppearance();
+    const tabColor = (section: NavSection) => prefs.design === 'notionyar' ? prefs.colors[section] : undefined;
 
     const { data: workspaces = [] } = useWorkspaces();
     const activeWorkspaceId = Number(localStorage.getItem('komod-active-workspace') || 0);
@@ -80,7 +75,7 @@ export default function Sidebar() {
                 {visibleItems.map(({ section, label, icon: Icon }) => {
                     const selected = isSelected(section);
                     return <button type="button" key={section} data-section={section} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} className={`komod-side-item group ${selected ? 'is-active' : ''}`}>
-                        <span className="komod-side-icon"><Icon className="h-5 w-5" strokeWidth={selected ? 2.35 : 1.9} /></span>
+                        <span className="komod-side-icon"><Icon className="h-5 w-5" strokeWidth={selected ? 2.35 : 1.9} />{tabColor(section) && <i aria-hidden style={{backgroundColor:tabColor(section)}}/>}</span>
                         <span>{label}</span>
                     </button>;
                 })}
@@ -91,7 +86,7 @@ export default function Sidebar() {
             {dockItems.map(({ section, shortLabel, label, icon: Icon }) => {
                 const selected = isSelected(section);
                 return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} data-section={section} className={`komod-dock-item ${isSharedWorkspace && section==='speech'?'col-span-2':''} ${selected ? 'is-active' : ''}`}>
-                    <span className="komod-dock-icon"><Icon className="h-[1.35rem] w-[1.35rem]" strokeWidth={selected ? 2.45 : 1.9} /></span>
+                    <span className="komod-dock-icon"><Icon className="h-[1.35rem] w-[1.35rem]" strokeWidth={selected ? 2.45 : 1.9} />{tabColor(section) && <i aria-hidden style={{backgroundColor:tabColor(section)}}/>}</span>
                     <span className="komod-dock-label">{shortLabel}</span>
                 </button>;
             })}

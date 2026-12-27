@@ -1,6 +1,7 @@
+import { Check } from './Checks';
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { ChevronDown, Search } from 'lucide-react';
 
 interface Option<T extends string | number | null> { value: T; label: string; color?: string; icon?: ReactNode; }
 

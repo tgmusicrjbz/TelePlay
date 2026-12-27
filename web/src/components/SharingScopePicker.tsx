@@ -1,5 +1,6 @@
+import { CheckSquare } from './Checks';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { CheckSquare, ChevronDown, FileText, MinusSquare, Square, Trash2, Warehouse } from 'lucide-react';
+import { ChevronDown, FileText, MinusSquare, Square, Trash2, Warehouse } from 'lucide-react';
 import { api, useFile, useFiles, type Folder, type TelegramFile } from '../lib/api';
 import ModalShell from './ModalShell';
 

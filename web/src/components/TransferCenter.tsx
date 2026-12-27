@@ -1,5 +1,6 @@
+import { Check } from './Checks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Check, Download, DownloadCloud, FileAudio, Link2, Pause, Play, RefreshCw, Square, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Download, DownloadCloud, FileAudio, Link2, Pause, Play, RefreshCw, Square, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { EmptyState } from './StatePanel';
 import { cancelOfflineJob, moveQueuedOfflineJob, toggleOfflineJobPause } from '../lib/offline';

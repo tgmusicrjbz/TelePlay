@@ -74,10 +74,16 @@ function injectOfflineBuildAssets() {
                 '</head>', library ? `    <meta name="komod-library-module" content="/${library.file}" />\n  </head>` : '</head>',
             )
             const worker = await readFile(workerPath, 'utf8')
+            // Keep the emergency fallback independent of React and hashed styles.
+            const fallbackPath = path.join(outputDirectory, 'offline.html')
+            const tokens = await Promise.all(['themes', 'tokens'].map(name =>
+                readFile(path.resolve(__dirname, 'src/notionyar', name + '.css'), 'utf8')))
+            const fallback = (await readFile(fallbackPath, 'utf8')).replace('/*__NY_OFFLINE_TOKENS__*/', tokens.join('\n'))
+            await writeFile(fallbackPath, fallback, 'utf8')
             const buildId = createHash('sha256')
                 .update(indexHtml)
                 .update(await readFile(path.join(outputDirectory, 'boot.js')))
-                .update(await readFile(path.join(outputDirectory, 'offline.html')))
+                .update(fallback)
                 .update(await readFile(path.join(outputDirectory, 'offline.js')))
                 .update(worker)
                 .update(assets.join('\n'))

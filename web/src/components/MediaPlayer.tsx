@@ -1,3 +1,5 @@
+import { useVisibleCaption } from './TagChips';
+import CoverImage from './CoverImage';
 /**
  * MediaPlayer - full screen video/audio player
  */
@@ -319,13 +321,18 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         else addToast(step > 0 ? 'ویدیوی بعدی در صف نیست.' : 'ویدیوی قبلی در صف نیست.', 'info');
     }, [neighbors,addToast]);
     const RepeatIcon = repeatMode === 'one' ? Repeat1 : repeatMode === 'all' ? Repeat2 : Repeat;
-    const shuffled = useAppStore(state => state.originalQueue !== null);
+    const [shuffleFlash, setShuffleFlash] = useState(false);
+    const shuffleTimer = useRef<ReturnType<typeof setTimeout>>();
+    useEffect(() => () => clearTimeout(shuffleTimer.current), []);
     const repeatLabel = repeatMode === 'one' ? 'تکرار همین مورد' : repeatMode === 'all' ? 'تکرار صف' : 'تکرار خاموش';
     const canShuffle = playQueue.length > 1;
     const shuffleAndContinue = () => {
         if (playQueue.length < 2) return;
         shuffleQueue();
-        addToast(shuffled ? 'ترتیب اصلی صف برگشت.' : playQueue.length > 2 ? 'ادامهٔ صف تصادفی شد و پخش پیوسته روشن است.' : 'پخش پیوسته برای مورد بعدی روشن شد.', 'info');
+        clearTimeout(shuffleTimer.current);
+        setShuffleFlash(true);
+        shuffleTimer.current = setTimeout(() => setShuffleFlash(false), 550);
+        addToast(playQueue.length > 2 ? 'ادامهٔ صف تصادفی شد و پخش پیوسته روشن است.' : 'پخش پیوسته برای مورد بعدی روشن شد.', 'info');
     };
     const rememberAudioSwitch = () => {
         const media = videoRef.current;
@@ -1165,6 +1172,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         } catch { sessionStorage.removeItem('komod-pack-preview-origin'); }
         setMinimized(false);
     };
+    const caption=useVisibleCaption(extendedFile?.description ?? file.description);
     const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
     const cleanFileName = withoutFileExtension(normalizedFileName);
     const playlistName = file._playlistId && queueSource === 'playlist'
@@ -1445,7 +1453,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     </button>;
 
     const transport = <div dir="ltr" className={isVideo ? 'video-dock-center' : 'audio-dock-center'}>
-        {!isVideo && <button type="button" className={`icon-btn ${shuffled ? 'active' : ''}`} aria-pressed={shuffled} disabled={!canShuffle} onClick={shuffleAndContinue} title={shuffled ? 'بازگشت به ترتیب اصلی' : 'پخش تصادفی'} aria-label="پخش تصادفی"><Shuffle /></button>}
+        {!isVideo && <button type="button" className={`icon-btn ${shuffleFlash ? 'active' : ''}`} disabled={!canShuffle} onClick={shuffleAndContinue} title="پخش تصادفی" aria-label="پخش تصادفی"><Shuffle /></button>}
         <button type="button" className="icon-btn" disabled={!hasQueue} onClick={playPrevious} title="قبلی" aria-label="قبلی"><SkipBack /></button>
         <button type="button" className={`icon-btn ${isVideo ? '' : 'seek-desktop-only'}`} onClick={() => handleSkip(-10)} title="۱۰ ثانیه عقب" aria-label="۱۰ ثانیه عقب"><PlayerSeekIcon backward /></button>
         <button type="button" className="play-btn" onClick={togglePlay} aria-label={isPlaying ? 'مکث' : 'پخش'} title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause /> : (
@@ -1463,10 +1471,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             <button role="switch" aria-checked={autoAdvance} disabled={!hasQueue} onClick={() => setAutoAdvance(!autoAdvance)}>
                 <ListEnd />پخش پیوسته <span className="komod-menu-switch" aria-hidden="true" />
             </button>
-            <button className={isVideo ? '' : 'komod-mobile-action audio-nonportrait-action'} data-player-sleep-menu
+            {!isVideo && !readOnlyWorkspace && file.id > 0 && <button className="komod-mobile-action audio-nonportrait-action" onClick={openPlaylistDrawer}><ListPlus />افزودن به پلی‌لیست</button>}
+            {isVideo && <button data-player-sleep-menu
                 onClick={() => toggleMenu('sleep', menuAnchor.current)}><Clock3 />تایمر خواب
                 {sleepMode !== 'off' && <i className="komod-menu-dot" aria-label="فعال" />}
-            </button>
+            </button>}
             {isVideo && repeatButton}
             {portrait && <>
                 <button onClick={() => { speedTrigger.current = null; toggleMenu('speed'); }}>
@@ -1618,7 +1627,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <div dir="ltr" className="relative z-10 flex h-full w-full items-stretch">
                     <div dir="rtl" className="relative flex h-full w-[8.75rem] shrink-0 items-center justify-center gap-1.5 p-1">
                         <button onClick={restoreFromMinimized} className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-white/10 bg-dark-800 shadow-inner" title="بازکردن پخش‌کننده" aria-label="بازکردن پخش‌کننده">
-                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
+                            {authorizedThumbnailUrl && !thumbnailFailed ? <CoverImage src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
                         </button>
                         <button onClick={togglePlay} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg shadow-primary-500/20 transition hover:bg-primary-500" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>
                             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -1646,7 +1655,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <div dir="rtl" className="mini-bar-content relative z-10 mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-2.5 sm:gap-4 sm:px-4">
                     <button onClick={restoreFromMinimized} className="mini-bar-media flex min-w-0 flex-1 items-center gap-2 text-right sm:max-w-sm" title="بازکردن پخش‌کننده">
                         <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-dark-800">
-                            {authorizedThumbnailUrl && !thumbnailFailed ? <img src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
+                            {authorizedThumbnailUrl && !thumbnailFailed ? <CoverImage src={authorizedThumbnailUrl} alt="" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} /> : <span className="flex h-full w-full items-center justify-center text-lg">{isVideo ? <Film size={19}/> : <Music2 size={19}/>}</span>}
                         </span>
                         <span className="min-w-0"><strong dir="auto" className="block truncate text-right text-xs text-dark-100 sm:text-sm">{cleanFileName}</strong><small dir="ltr" className="font-player mt-0.5 block truncate text-right text-[10px] tabular-nums text-dark-300 sm:text-xs">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</small></span>
                     </button>
@@ -1694,7 +1703,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 {fullscreenButton}{lockButton}{moreButton(true)}
                             </div>
                             <footer>
-                                <VideoCaption key={playbackEntryKey} title={cleanFileName} text={(extendedFile?.description ?? file.description)?.trim()}/>
+                                <VideoCaption key={playbackEntryKey} title={cleanFileName} text={caption?.trim()}/>
                                 {progress}
                             </footer>
                             {popover}
@@ -1747,7 +1756,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         </div>
                     </div> : <div className="audio-layout">
                         <header className="audio-header komod-hide-when-locked">
-                            <div className="audio-header-right">{!inline && closeButton}<span className="audio-desktop-playlist">{playlistButton}</span></div>
+                            <div className="audio-header-right">{!inline && closeButton}<span className="audio-desktop-timer">{sleepButton}</span></div>
                             <div className="audio-header-center">{counter}</div>
                             <div className="audio-header-left"><span className="audio-counter-by-minimize">{counter}</span>{!inline && minimizeButton}</div>
                         </header>
@@ -1756,7 +1765,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 <div data-player-cover className="audio-cover">
                                     <div data-player-cover-art className="komod-cover-art">
                                         {authorizedThumbnailUrl && !thumbnailFailed
-                                            ? <img src={authorizedThumbnailUrl} alt="" onError={() => setThumbnailFailed(true)} />
+                                            ? <CoverImage src={authorizedThumbnailUrl} alt="" onError={() => setThumbnailFailed(true)} />
                                             : <span className="audio-vinyl" aria-hidden="true"/>}
                                     </div>
                                 </div>
@@ -1768,12 +1777,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                     </div>
                                 </div>
                                 <div className="audio-mobile-util-row komod-hide-when-locked" data-player-audio-actions>
-                                    {queueButton}<span className="komod-portrait-action">{sleepButton}</span>{speedButton(true)}{playlistButton}{lockButton}{moreButton(true)}
+                                    {queueButton}<span className="komod-portrait-action">{playlistButton}</span>{speedButton(true)}{sleepButton}{lockButton}{moreButton(true)}
                                 </div>
                                 <div className="audio-progress-box">{progress}</div>
                                 <div className="audio-dock-wrap">
                                     <div className={`glass-dock audio-dock ${controlsLocked ? 'locked-transparent' : ''}`}>
-                                        <div className="audio-dock-right komod-hide-when-locked">{moreButton()}{sleepButton}{speedButton()}</div>
+                                        <div className="audio-dock-right komod-hide-when-locked">{moreButton()}{playlistButton}{speedButton()}</div>
                                         <div className="komod-hide-when-locked">{transport}</div>
                                         <div className="audio-dock-left dock-left-relative komod-hide-when-locked">{queueButton}{volumeButton}{volumeBar}</div>
                                     </div>

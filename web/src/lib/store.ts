@@ -164,7 +164,6 @@ interface AppState {
     playerRestoredFromStorage: boolean;
     setPlayerMinimized: (minimized: boolean) => void;
     playQueue: TelegramFile[];
-    originalQueue: TelegramFile[] | null;
     queueIndex: number;
     queueSource: QueueSource;
     repeatMode: 'off' | 'all' | 'one';
@@ -284,8 +283,8 @@ export const useAppStore = create<AppState>((set) => ({
     setPreviewFile: (file) => {
         try {setPlayerDismissed(!file)} catch { /* Playback works without storage. */ }
         set(file
-            ? { previewFile: file, playQueue: [], originalQueue: null, queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false }
-            : { previewFile: null, playQueue: [], originalQueue: null, queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false });
+            ? { previewFile: file, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false }
+            : { previewFile: null, playQueue: [], queueIndex: -1, queueSource: 'other', isPlayerMinimized: false, playerRestoredFromStorage: false });
     },
     contentPreviewFile: null,
     isContentPreviewMinimized: false,
@@ -344,7 +343,6 @@ export const useAppStore = create<AppState>((set) => ({
     playerRestoredFromStorage: Boolean(restoredPlayer.current),
     setPlayerMinimized: (minimized) => set({ isPlayerMinimized: minimized }),
     playQueue: restoredPlayer.queue,
-    originalQueue: null,
     queueIndex: restoredPlayer.queueIndex,
     queueSource: restoredPlayer.queueSource || 'other',
     repeatMode: restoredPlayer.repeatMode,
@@ -352,10 +350,9 @@ export const useAppStore = create<AppState>((set) => ({
     startQueue: (files, index = 0, queueSource = 'other', restored = false, shuffled = false) => set((state) => {
         try {setPlayerDismissed(false)} catch { /* optional persistence */ }
         const entries = normalizeQueueEntries(files);
-        const originalQueue = shuffled && entries.length > 1 ? entries : null;
-        const queue = originalQueue ? shuffleItems(originalQueue) : entries;
+        const queue = shuffled && entries.length > 1 ? shuffleItems(entries) : entries;
         const safeIndex = queue.length ? Math.min(Math.max(index, 0), queue.length - 1) : -1;
-        return { playQueue: queue, originalQueue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: restored, playerRestoredFromStorage: restored, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
+        return { playQueue: queue, queueIndex: safeIndex, queueSource, previewFile: queue[safeIndex] || null, isPlayerMinimized: restored, playerRestoredFromStorage: restored, autoAdvance: queue.length > 1 ? true : state.autoAdvance };
     }),
     playQueueItem: (index) => set((state) => {
         if (index < 0 || index >= state.playQueue.length) return state;
@@ -383,38 +380,34 @@ export const useAppStore = create<AppState>((set) => ({
     },
     shuffleQueue: () => set((state) => {
         if (state.playQueue.length < 2) return state;
-        if (state.originalQueue) {
-            const queueIndex = state.originalQueue.indexOf(state.playQueue[state.queueIndex]);
-            if (queueIndex >= 0) return { playQueue: state.originalQueue, queueIndex, originalQueue: null };
-        }
         const result = shuffleRemainingQueue(state.playQueue, state.queueIndex);
-        return { playQueue: result.queue, originalQueue: state.playQueue, queueIndex: result.currentIndex, previewFile: result.queue[result.currentIndex] || state.previewFile, autoAdvance: true };
+        return { playQueue: result.queue, queueIndex: result.currentIndex, previewFile: result.queue[result.currentIndex] || state.previewFile, autoAdvance: true };
     }),
     reverseQueue: () => set((state) => {
         if (state.playQueue.length < 2) return state;
         const next = [...state.playQueue].reverse();
         const queueIndex = state.playQueue.length - 1 - state.queueIndex;
-        return { playQueue: next, originalQueue: null, queueIndex, previewFile: next[queueIndex] || state.previewFile };
+        return { playQueue: next, queueIndex, previewFile: next[queueIndex] || state.previewFile };
     }),
     removeQueueItem: (index) => set((state) => {
         if (index < 0 || index >= state.playQueue.length || index === state.queueIndex) return state;
         const next = state.playQueue.filter((_, itemIndex) => itemIndex !== index);
         const queueIndex = index < state.queueIndex ? state.queueIndex - 1 : state.queueIndex;
-        return { playQueue: next, originalQueue: null, queueIndex, previewFile: next[queueIndex] || state.previewFile };
+        return { playQueue: next, queueIndex, previewFile: next[queueIndex] || state.previewFile };
     }),
     moveQueueItem: (from, to) => set((state) => {
         const result = moveQueueEntry(state.playQueue, from, to, state.queueIndex);
         if (!result) return state;
-        return { playQueue: result.queue, originalQueue: null, queueIndex: result.currentIndex, previewFile: result.queue[result.currentIndex] || state.previewFile };
+        return { playQueue: result.queue, queueIndex: result.currentIndex, previewFile: result.queue[result.currentIndex] || state.previewFile };
     }),
     appendQueueItems: (files) => set((state) => {
         const existing = new Set(state.playQueue.map(item => item.id));
         const additions = files.filter(item => !existing.has(item.id) && ['audio','video'].includes(item.file_type));
-        return additions.length ? {originalQueue:null,playQueue:[...state.playQueue,...additions.map(createQueueEntry)]} : state;
+        return additions.length ? {playQueue:[...state.playQueue,...additions.map(createQueueEntry)]} : state;
     }),
     setRepeatMode: (repeatMode) => set({ repeatMode }),
     setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
-    clearQueue: () => set({ playQueue: [], originalQueue: null, queueIndex: -1, queueSource: 'other' }),
+    clearQueue: () => set({ playQueue: [], queueIndex: -1, queueSource: 'other' }),
 
     // Search
     searchQuery: '',

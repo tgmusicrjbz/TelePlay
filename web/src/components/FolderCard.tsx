@@ -1,10 +1,12 @@
+import { Check } from './Checks';
+import CoverImage from './CoverImage';
 import { formatPersianDate } from '../lib/api';
 import DrawerIcon from './DrawerIcon';
 /**
  * FolderCard component - displays a folder in grid or list view with drag-drop support
  */
 import { useRef, useState } from 'react';
-import { Check, Folder as FolderIcon, MoreVertical, Pin, Star } from 'lucide-react';
+import { Folder as FolderIcon, MoreVertical, Pin, Star } from 'lucide-react';
 import { Folder } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { useCardDisplayPreferences } from '../lib/cardDisplay';
@@ -24,7 +26,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
     const [isDragOver, setIsDragOver] = useState(false);
     const showMenu = useAppStore(state=>state.activeContextMenu?.type==='folder'&&state.activeContextMenu.item.id===folder.id);
     const setActiveContextMenu = useAppStore(state=>state.setActiveContextMenu);
-    const cardDisplay=useCardDisplayPreferences();
+    const cardDisplay=useCardDisplayPreferences(viewMode==='list');
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressed = useRef(false);
     const token = localStorage.getItem('access_token') || '';
@@ -128,7 +130,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                             ? 'bg-primary-500/20 border-primary-500/40' 
                             : 'bg-primary-500/10 border-primary-500/20 group-hover:bg-primary-500/20'}`}
                 >
-                    <span className="absolute inset-0 flex items-center justify-center transition duration-300">{coverUrl ? <img src={coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover"/> : folder.icon ? <span className="text-2xl leading-none"><DrawerIcon value={folder.icon} className="h-[1em] w-[1em]"/></span> : <FolderIcon style={folderColor ? {color:folderColor}:undefined} className={`w-6 h-6 transition-colors ${selected ? 'text-primary-300' : 'text-primary-400 group-hover:text-primary-300'}`} />}</span>
+                    <span className="absolute inset-0 flex items-center justify-center transition duration-300">{coverUrl ? <CoverImage src={coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover"/> : folder.icon ? <span className="text-2xl leading-none"><DrawerIcon value={folder.icon} className="h-[1em] w-[1em]"/></span> : <FolderIcon style={folderColor ? {color:folderColor}:undefined} className={`w-6 h-6 transition-colors ${selected ? 'text-primary-300' : 'text-primary-400 group-hover:text-primary-300'}`} />}</span>
                     {cardDisplay.statusBadges&&(folder.is_pinned || folder.is_favorite) && <span className="absolute -right-1 -top-1 z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-dark-900/95 p-1 shadow-lg">{folder.is_pinned && <Pin className="h-3 w-3 fill-current text-primary-300"/>}{folder.is_favorite && <Star className="h-3 w-3 fill-current text-amber-300"/>}</span>}
                 </div>
 
@@ -140,9 +142,9 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                     {cardDisplay.folderDescription&&folder.description && <p dir="auto" className="text-xs text-dark-400 truncate mt-1" title={folder.description}>{folder.description}</p>}
                 </div>
 
-                <div className="hidden w-[14rem] shrink-0 grid-cols-[1fr_2fr] items-center gap-2 text-xs text-dark-300 md:grid lg:w-[19rem]">
+                <div className="hidden max-w-[52%] shrink-0 items-center gap-4 text-xs text-dark-300 md:flex">
                     <span>{cardDisplay.folderCount && `${folder.file_count.toLocaleString('fa-IR')} فایل`}</span>
-                    {folder.updated_at && <time className="truncate text-dark-400" dateTime={folder.updated_at}>{formatPersianDate(folder.updated_at)}</time>}
+                    {cardDisplay.folderDate && folder.updated_at && <time className="truncate text-dark-400" dateTime={folder.updated_at}>{formatPersianDate(folder.updated_at)}</time>}
                 </div>
                 {selectionMode && <span className="hidden w-8 shrink-0 md:block" aria-hidden="true"/>}
                 {!selectionMode && <div className="relative z-30 flex items-center gap-2">
@@ -196,7 +198,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                             ? 'bg-gradient-to-br from-primary-500/20 to-primary-500/10 border-primary-500/40' 
                             : 'bg-gradient-to-br from-primary-500/10 to-primary-500/5 border-primary-500/20 group-hover:border-primary-500/30'}`}
                 >
-                    <span className="absolute inset-0 flex items-center justify-center transition duration-300">{coverUrl ? <img src={coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover"/> : folder.icon ? <span className="text-xl leading-none"><DrawerIcon value={folder.icon} className="h-[1em] w-[1em]"/></span> : <FolderIcon style={folderColor ? {color:folderColor}:undefined} className={`w-5 h-5 transition-colors ${selected ? 'text-primary-300' : 'text-primary-400'}`} />}</span>
+                    <span className="absolute inset-0 flex items-center justify-center transition duration-300">{coverUrl ? <CoverImage src={coverUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover"/> : folder.icon ? <span className="text-xl leading-none"><DrawerIcon value={folder.icon} className="h-[1em] w-[1em]"/></span> : <FolderIcon style={folderColor ? {color:folderColor}:undefined} className={`w-5 h-5 transition-colors ${selected ? 'text-primary-300' : 'text-primary-400'}`} />}</span>
                     {cardDisplay.statusBadges&&(folder.is_pinned || folder.is_favorite) && <span className="absolute -right-1 -top-1 z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-dark-900/95 p-0.5 shadow-lg">{folder.is_pinned && <Pin className="h-2.5 w-2.5 fill-current text-primary-300"/>}{folder.is_favorite && <Star className="h-2.5 w-2.5 fill-current text-amber-300"/>}</span>}
                 </div>
                 <div className="relative z-30 flex items-center gap-1">

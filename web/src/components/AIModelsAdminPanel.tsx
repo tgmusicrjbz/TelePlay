@@ -1,5 +1,6 @@
+import { Check } from './Checks';
 import { useEffect, useMemo, useState } from 'react';
-import { AudioLines, BrainCircuit, Check, FileAudio, FileText, Plus, ShieldCheck } from 'lucide-react';
+import { AudioLines, BrainCircuit, FileAudio, FileText, Plus, ShieldCheck } from 'lucide-react';
 import { AIModelOption, useAIModelCatalog, useUpdateAIModelCatalog } from '../lib/api';
 
 const parseIds=(value:string)=>Array.from(new Set(value.split(/[\n,]+/).map(item=>item.trim()).filter(Boolean))).slice(0,12);

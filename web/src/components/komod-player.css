@@ -63,8 +63,10 @@
 
 /* The rate itself is the speed control. */
 .komod-player .speed-pill > span {
-  min-width: 36px;
-  padding: 2px 5px;
+  width: 38px;
+  text-align: center;
+  padding: 2px 0;
+  font-size: 11px;
   border: 1.5px solid currentColor;
   border-radius: 9px;
   font-weight: 750;
@@ -82,7 +84,7 @@
 
 .komod-player .speed-pill {
   height: 36px;
-  padding: 0 10px;
+  padding: 0 4px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -1477,7 +1479,7 @@
 .komod-player .audio-cover { box-shadow: 0 20px 42px rgb(0 0 0 / .3); }
 .komod-player .audio-header .icon-btn { background: rgb(var(--app-white) / .065); }
 .komod-player .audio-header-right { gap: .6rem; }
-.komod-player .audio-desktop-playlist, .komod-player .audio-source { display: none; }
+.komod-player .audio-desktop-timer, .komod-player .audio-source { display: none; }
 .komod-player .audio-layout :is(.icon-btn, .speed-pill, .time-label, .counter-pill) { color: rgb(var(--dark-200)); }
 .komod-player .audio-layout .counter-pill { background: transparent; border: 0; font-size: .85rem; }
 .komod-player .audio-layout :is(.counter-pill strong, .icon-btn.active, .speed-pill.active) { color: var(--audio-ink); }
@@ -1562,8 +1564,8 @@
   .komod-player .audio-dock-center :is([aria-label="قبلی"], [aria-label="بعدی"]) svg { width: 23px; height: 23px; fill: currentColor; }
 }
 @container komod-player (min-width: 760px) and (min-height: 481px) {
-  .komod-player .audio-desktop-playlist { display: inline-flex; }
-  .komod-player .audio-mobile-util-row [data-player-panel-trigger="playlist"] { display: none; }
+  .komod-player .audio-desktop-timer { display: inline-flex; }
+  .komod-player .audio-mobile-util-row [data-player-panel-trigger="sleep"] { display: none; }
   .komod-player .audio-dock { padding: 0; }
   .komod-player .audio-dock-center { gap: 4px; }
 }

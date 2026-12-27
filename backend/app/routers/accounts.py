@@ -397,18 +397,43 @@ def workspace_response(user: User, permission: str, grant: WorkspaceGrant | None
     return WorkspaceResponse(user_id=user.id, telegram_id=user.telegram_id, name=user_name(user), username=user.username, permission=permission, **scope)
 
 
-def clean_tag_definitions(raw_tags) -> list[dict[str, str]]:
-    result: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for item in raw_tags:
-        name = str(item.name if hasattr(item, "name") else item.get("name", "")).strip().lstrip("#")[:40]
-        color = str(item.color if hasattr(item, "color") else item.get("color", "#a855f7")).lower()
-        category = str(item.category if hasattr(item, "category") else item.get("category", "")).strip()[:40]
+def clean_tag_definitions(raw_tags, *, validate=False) -> list[dict]:
+    definitions = {}
+    for entry in raw_tags:
+        item = entry.model_dump() if hasattr(entry, "model_dump") else entry
+        if not isinstance(item, dict):
+            continue
+        name = " ".join(str(item.get("name", "")).strip().lstrip("#").split())[:40]
+        color = str(item.get("color", "#a855f7")).lower()
+        category = str(item.get("category", "")).strip()[:40]
+        parent = str(item.get("parent") or "").strip()[:40]
         key = name.casefold()
-        if name and key not in seen:
-            result.append({"name": name, "color": color, "category": category})
-            seen.add(key)
-    return result[:100]
+        if not name or key in definitions:
+            if validate:
+                raise HTTPException(422, "نام تگ خالی یا تکراری است.")
+            continue
+        definitions[key] = dict(name=name, color=color, category=category, parent=parent, hidden=item.get("hidden") is True)
+        if len(definitions) == 1000:
+            break
+    resolved = set()
+    for key, item in definitions.items():
+        chain = set()
+        cursor = key
+        while cursor and cursor not in resolved:
+            if cursor in chain or cursor not in definitions:
+                if validate:
+                    raise HTTPException(422, "تگ والد نامعتبر است یا چرخه می‌سازد.")
+                definitions[last]["parent"] = ""
+                break
+            chain.add(cursor)
+            last = cursor
+            cursor = definitions[cursor]["parent"].casefold()
+        resolved.update(chain)
+    for item in definitions.values():
+        if item["parent"]:
+            parent = definitions[item["parent"].casefold()]
+            item["parent"] = parent["name"]
+    return list(definitions.values())
 
 
 def automatic_tag_color(name: str) -> str:
@@ -427,7 +452,7 @@ def clean_tag_exclusions(raw_tags) -> list[str]:
         if name and key not in seen:
             result.append(name)
             seen.add(key)
-    return result[:100]
+    return result[:1000]
 
 
 @router.get("/accounts/tags", response_model=TagSettingsResponse)
@@ -461,7 +486,7 @@ async def get_tag_settings(current_user: User = Depends(get_current_user), db: A
             counts[key] = counts.get(key, 0) + occurrences
     configured = {item["name"].casefold() for item in definitions}
     for key, name in sorted(discovered.items(), key=lambda item: item[1].casefold()):
-        if key not in configured and len(definitions) < 100:
+        if key not in configured and len(definitions) < 1000:
             definitions.append({"name": name, "color": automatic_tag_color(name), "category": ""})
             configured.add(key)
     return TagSettingsResponse(
@@ -474,7 +499,18 @@ async def get_tag_settings(current_user: User = Depends(get_current_user), db: A
 
 @router.put("/accounts/tags", response_model=TagSettingsResponse)
 async def update_tag_settings(payload: TagSettingsUpdate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    definitions = clean_tag_definitions(payload.tags)
+    definitions = clean_tag_definitions(payload.tags, validate=True)
+    if payload.rename:
+        previous = payload.rename.previous.casefold()
+        target = next((t["name"] for t in definitions if t["name"] == payload.rename.name), None)
+        if not target or any(t["name"].casefold() == previous and t["name"] != target for t in definitions):
+            raise HTTPException(422, "نام جدید تگ معتبر نیست.")
+        files = await db.stream_scalars(select(File).where(File.user_id == current_user.id, File.tags_json != "[]"))
+        async for file in files:
+            values = load_json_array(file.tags_json)
+            updated = [target if str(tag).casefold() == previous else tag for tag in values]
+            if values != updated:
+                file.tags_json = json.dumps(list(dict.fromkeys(updated)), ensure_ascii=False)
     current_user.tag_settings_json = json.dumps(definitions, ensure_ascii=False)
     current_user.tag_exclusions_json = json.dumps(clean_tag_exclusions(payload.excluded_tags), ensure_ascii=False)
     current_user.show_file_tags = payload.show_file_tags
@@ -494,15 +530,10 @@ async def _delete_tag_definitions(names: list[str], current_user: User, db: Asyn
     except (TypeError, ValueError, json.JSONDecodeError):
         stored = []
     definitions = [item for item in clean_tag_definitions(stored if isinstance(stored, list) else []) if item["name"].casefold() not in keys]
+    for item in definitions:
+        if item["parent"].casefold() in keys:
+            item["parent"] = ""
     current_user.tag_settings_json = json.dumps(definitions, ensure_ascii=False)
-    try:
-        exclusions = clean_tag_exclusions(json.loads(current_user.tag_exclusions_json or "[]"))
-    except (TypeError, ValueError, json.JSONDecodeError):
-        exclusions = []
-    # Deleting a tag means deleting it everywhere. Exclusions are a separate
-    # user choice and must not be changed as a side effect of deletion.
-    exclusions = [item for item in exclusions if item.casefold() not in keys]
-    current_user.tag_exclusions_json = json.dumps(clean_tag_exclusions(exclusions), ensure_ascii=False)
     from ..caption_metadata import remove_tags_from_caption
     files = (await db.execute(select(File).where(File.user_id == current_user.id))).scalars().all()
     for file in files:
@@ -518,6 +549,39 @@ async def _delete_tag_definitions(names: list[str], current_user: User, db: Asyn
             file.description = cleaned_description
     await db.commit()
     return await get_tag_settings(current_user, db)
+
+
+@router.get("/accounts/tags/captions")
+async def caption_tags(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    from ..caption_metadata import extract_tags_from_caption
+    descriptions = await db.stream_scalars(select(File.description).where(
+        File.user_id == current_user.id, File.is_hidden.is_(False), File.description.is_not(None),
+    ).execution_options(yield_per=200))
+    tags = {}
+    async for description in descriptions:
+        for name in extract_tags_from_caption(description, limit=None):
+            item = tags.setdefault(name.casefold(), {"name": name, "count": 0})
+            item["count"] += 1
+    return sorted(tags.values(), key=lambda item: (-item["count"], item["name"]))
+
+
+@router.post("/accounts/tags/captions/remove")
+async def remove_caption_tags(payload: TagBatchDelete, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    from ..caption_metadata import remove_tags_from_caption
+    keys = set(clean_tag_exclusions(payload.names))
+    if not keys:
+        raise HTTPException(422, "حداقل یک تگ معتبر انتخاب کن.")
+    files = await db.stream_scalars(select(File).where(
+        File.user_id == current_user.id, File.is_hidden.is_(False), File.description.is_not(None),
+    ).execution_options(yield_per=200))
+    count = 0
+    async for file in files:
+        cleaned = remove_tags_from_caption(file.description, keys)
+        if cleaned != file.description:
+            file.description = cleaned
+            count += 1
+    await db.commit()
+    return {"updated": count}
 
 
 @router.delete("/accounts/tags/{tag_name}", response_model=TagSettingsResponse)

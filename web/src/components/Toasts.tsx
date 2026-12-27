@@ -1,5 +1,6 @@
+import { CheckCircle } from './Checks';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { X, CheckCircle, AlertCircle, Info } from 'lucide-react';
+import { X, AlertCircle, Info } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 
 export default function Toasts() {

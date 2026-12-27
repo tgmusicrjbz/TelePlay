@@ -1,6 +1,7 @@
+import { CheckCircle2 } from './Checks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, AudioLines, CheckCircle2, Download, Film, Image, Layers3, Minimize2, RefreshCw, Scissors, Sparkles, Trash2, Upload, X, XCircle } from 'lucide-react';
+import { ArrowLeftRight, AudioLines, Download, Film, Image, Layers3, Minimize2, RefreshCw, Scissors, Sparkles, Trash2, Upload, X, XCircle } from 'lucide-react';
 import { api, Folder, formatFileSize, MediaStudioCapabilities, MediaStudioOperation, TelegramFile, useCancelMediaStudioJob, useClearMediaStudioHistory, useCreateMediaStudioJob, useDeleteMediaStudioJob, useFiles, useFolderTree, useMediaStudioCapabilities, useMediaStudioJobs, useRetryMediaStudioJob, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CustomSelect from './CustomSelect';

@@ -1,5 +1,6 @@
+import { Check, CheckSquare } from './Checks';
 import { useEffect, useRef, useState } from 'react';
-import { Folder as DrawerIcon, AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Bold, BookOpen, Boxes, Check, CheckSquare, ChevronLeft, ChevronRight, Code2, DownloadCloud, Eye, EyeOff, Grid3X3, Heading2, ImagePlus, Italic, Link2, List, ListChecks, Loader2, Maximize2, Minimize2, Minus, PanelBottomClose, Pencil, PencilLine, Plus, Quote, Save, Search, Send, Square, Table2, Trash2, Upload, X } from 'lucide-react';
+import { Folder as DrawerIcon, AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Bold, BookOpen, Boxes, ChevronLeft, ChevronRight, Code2, DownloadCloud, Eye, EyeOff, Grid3X3, Heading2, ImagePlus, Italic, Link2, List, ListChecks, Loader2, Maximize2, Minimize2, Minus, PanelBottomClose, Pencil, PencilLine, Plus, Quote, Save, Search, Send, Square, Table2, Trash2, Upload, X } from 'lucide-react';
 import { api, canPreviewText, Folder, Pack, PackSummary, sendFilesToTelegram, TelegramFile, useAddPackItems, useCreatePack, useDeleteFiles, useDeletePack, useFiles, useFolderTree, usePack, usePacks, useRemovePackItem, useRemovePackItems, useReorderPack, useUpdatePack, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CustomSelect from './CustomSelect';
