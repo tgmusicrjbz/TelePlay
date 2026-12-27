@@ -1,6 +1,7 @@
+import {collapsePlayer,playerFrame} from '../lib/playerMotion';
 import { createPortal } from 'react-dom';
 import { useChatMedia, stepChatMedia, openChatMedia } from '../lib/chatMedia';
-import { Loader2, MessageCircle, Pencil } from 'lucide-react';
+import { Loader2, Pencil } from 'lucide-react';
 import { useUpdateFile } from '../lib/api';
 import './player-viewport.css';
 import SheetPresence, { motionEnabled } from './SheetPresence';
@@ -678,7 +679,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
     const { data: audioInfo } = useAudioInfo(file);
-    const artist = (extendedFile?.id===file.id?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
+    const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
     const changeArtist=useUpdateFile();
     const [artistDraft,setArtistDraft]=useState<string|null>(null);
     useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
@@ -770,12 +771,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const flight=useRef<Animation>();
     const restoreBounds=useRef<DOMRect>();
     const minimizeBounds=useRef<DOMRect>();
-    const frameAt=(full:DOMRect,small:DOMRect)=>{
-        const dx=small.x+small.width/2-full.x-full.width/2;
-        const dy=small.y+small.height/2-full.y-full.height/2;
-        const scale=Math.min(.92,small.width/Math.max(1,full.width),Math.sqrt(small.height/Math.max(1,full.height)));
-        return {transform:`translate3d(${dx}px,${dy}px,0) scale(${scale})`,opacity:.08};
-    };
     useLayoutEffect(()=>{
         const player=containerRef.current;
         if(!player)return;
@@ -785,12 +780,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const bounds=restoreBounds.current;
             restoreBounds.current=undefined;
             if(motionEnabled())flight.current=player.animate?.([
-                frameAt(player.getBoundingClientRect(),bounds),{transform:'none',opacity:1}
+                playerFrame(player.getBoundingClientRect(),bounds),{transform:'none',opacity:1}
             ],{duration:260,easing:'cubic-bezier(.23,1,.32,1)'});
         }else if(isMinimized&&minimizeBounds.current){
             minimizeBounds.current=undefined;
             const target=chatDock?.firstElementChild??player;
-            if(motionEnabled())target.animate?.([{opacity:.35},{opacity:1}],{duration:120,easing:'cubic-bezier(.23,1,.32,1)'});
+            if(motionEnabled())target.animate?.([{opacity:.35,scale:'.97'},{opacity:1,scale:'1'}],{duration:120,easing:'cubic-bezier(.23,1,.32,1)'});
         }
         return ()=>{flight.current?.cancel();flight.current=undefined};
     },[isMinimized,playbackEntryKey,chatDock]);
@@ -800,10 +795,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const mode=localStorage.getItem('komod-mini-player-default')==='bar'?'bar':'badge';
         setMiniPlayerMode(mode);
         closePanels();
-        if(player.animate&&motionEnabled()){
-            const start={transform:getComputedStyle(player).transform,opacity:getComputedStyle(player).opacity};
-            flight.current?.cancel();
-            const full=player.getBoundingClientRect();
+        if(typeof player.animate==='function'&&motionEnabled()){
             // Measure with the same responsive CSS as the destination, including safe areas.
             const probe=document.createElement('div');
             probe.className=chatDock?'h-14 w-full':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
@@ -813,7 +805,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const bounds=probe.getBoundingClientRect();
             probe.remove();
             minimizeBounds.current=bounds;
-            const animation=player.animate([start,frameAt(full,bounds)],{duration:220,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'});
+            const animation=collapsePlayer(player,bounds,flight.current);
             flight.current=animation;
             try{await animation.finished}catch{minimizeBounds.current=undefined;return}
             if(flight.current!==animation)return;
@@ -873,7 +865,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             // The pack viewer and the global minimized player are two mounts of
             // the same media, so either one may consume the hand-off position.
             const restoring = manualSeekEntry.current !== playbackEntryKey && !seekDrag.current;
-            if (restoring && queueSource !== 'playlist' && Number.isFinite(resumeAt) && resumeAt > 0 && (!nextDuration || resumeAt<nextDuration*.95)) {
+            if (restoring && queueSource !== 'playlist' && Number.isFinite(resumeAt) && resumeAt > 0) {
+                // A live handoff is more recent than the periodic device checkpoint.
+                sourceResumePosition.current=0;
+                manualSeekEntry.current=playbackEntryKey;
                 videoRef.current.currentTime = nextDuration > 0 ? Math.min(resumeAt, Math.max(0, nextDuration - .1)) : resumeAt;
                 setCurrentTime(videoRef.current.currentTime);
             }
@@ -897,7 +892,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 videoRef.current.currentTime = nextDuration > 0 ? Math.min(sourceResumePosition.current, Math.max(0, nextDuration - .1)) : sourceResumePosition.current;
                 setCurrentTime(videoRef.current.currentTime);
                 sourceResumePosition.current = 0;
-            } else if (restoring && queueSource !== 'playlist' && videoRef.current.currentTime < 1) {
+            } else if (restoring && !resumeAt && queueSource !== 'playlist' && videoRef.current.currentTime < 1) {
                 const checkpoint=readPlaybackCheckpoint();
                 if (checkpoint>0 && (!nextDuration || checkpoint<nextDuration*.95)) {
                     videoRef.current.currentTime=checkpoint;
@@ -1708,7 +1703,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     });
                 }}>
                     <label className="text-sm">نام خواننده
-                        <input autoFocus className="input mt-2 w-full" maxLength={512} value={artistDraft} onChange={e=>setArtistDraft(e.target.value)} placeholder="تشخیص خودکار"/>
+                        <input autoFocus className="input mt-2 w-full focus:!outline-none" maxLength={512} value={artistDraft} onChange={e=>setArtistDraft(e.target.value)} placeholder="تشخیص خودکار"/>
                     </label>
                     {changeArtist.isError&&<p role="alert" className="text-sm text-red-300">نام ذخیره نشد. دوباره تلاش کن.</p>}
                     <button type="submit" className="btn-primary mt-2 w-full" disabled={changeArtist.isPending}>ذخیره</button>
@@ -1974,7 +1969,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                 {!inline && minimizeButton}
                             </header>
                             <div className="portrait-actions" data-palette={!actionColor} style={{color:actionColor || "#fff"}}>
-                                {caption&&<button className="icon-btn" aria-label="نمایش کپشن" title="نمایش کپشن" onClick={()=>setShowCaption(true)}><MessageCircle/></button>}
+                                {caption&&<button className="icon-btn" aria-label="نمایش کپشن" data-player-panel-trigger="caption" title="نمایش کپشن" onClick={()=>setShowCaption(true)}><CommentIcon/></button>}
                                 {queueButton}
                                 <button type="button" disabled={landscapeRequested} className="icon-btn" onClick={()=>void toggleFullscreen(true)} aria-label="چرخش صفحه" title="چرخش صفحه"><ScreenRotationIcon/></button>
                                 {fullscreenButton}{moreButton(true)}
@@ -2027,7 +2022,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                         </div>
                                     </div>
                                 </div>
-                                {!bottomSheet && popover}
+                                <SheetPresence variant={openPanel}>{!bottomSheet && popover}</SheetPresence>
                             </div>
                             <div className="video-mobile-util-row komod-hide-when-locked">
                                 {queueButton}{pipButton}{speedButton(true)}{lockButton}{moreButton(true)}
@@ -2089,12 +2084,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                         <div className="komod-hide-when-locked">{transport}</div>
                                         <div className="audio-dock-left dock-left-relative komod-hide-when-locked">{queueButton}{volumeButton}{volumeBar}</div>
                                     </div>
-                                    {!bottomSheet && popover}
+                                    <SheetPresence variant={openPanel}>{!bottomSheet && popover}</SheetPresence>
                                 </div>
                             </div>
                         </div>
                     </div>}
-                    <SheetPresence>{bottomSheet && popover}</SheetPresence>
+                    <SheetPresence variant={openPanel}>{bottomSheet && popover}</SheetPresence>
                     {unlock}
                 </div>
             )}
@@ -2116,9 +2111,16 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     );
 }
 
+function CommentIcon() {
+    return <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round">
+        <path d="M21.4 11.3c0 5-4.2 8.8-9.4 8.8-1.5 0-2.9-.3-4.2-.9L2.5 21l1.7-5a8.4 8.4 0 0 1-1.6-4.7C2.6 6.4 6.8 2.6 12 2.6s9.4 3.8 9.4 8.7Z"/>
+        <path d="M8 11.4h.01m4 0h.01m4 0h.01" strokeWidth="2.4" strokeLinecap="round"/>
+    </svg>;
+}
+
 function ScreenRotationIcon() {
     return <svg viewBox="0 0 24 24" aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="7.5" y="4" width="9" height="16" rx="2" transform="rotate(-45 12 12)" />
-        <path d="M13 2a10 10 0 0 1 9 9m0-4v4h-4M11 22a10 10 0 0 1-9-9m0 4v-4h4"/>
+        <rect x="7.8" y="4.6" width="8.4" height="14.8" rx="1.7" transform="rotate(-45 12 12)" />
+        <path d="M14 1.8a10.4 10.4 0 0 1 8.2 8.2M19 8l3.2 2 .3-3.7M10 22.2a10.4 10.4 0 0 1-8.2-8.2M5 16l-3.2-2-.3 3.7"/>
     </svg>;
 }

@@ -1,6 +1,6 @@
 import CabinetPopover from './CabinetPopover';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
+import { ArrowDown, CheckSquare, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
 import { api, canPreviewText, formatDuration, PackItem, TelegramFile } from '../lib/api';
 import { openChatMedia, useChatMedia } from '../lib/chatMedia';
 import ChatComposer, {type ChatEdit} from './ChatComposer';
@@ -36,10 +36,18 @@ interface ChatProps {
     thumbnail:(file:TelegramFile)=>React.ReactNode;
     selected?:Set<number>;
     toggle:(id:number)=>void;
+    clearSelection?:()=>void;
 }
 
-export default function PackChat({pack,menu,thumbnail,selected,toggle,drawer=false,close,actions,onEditRoom,refresh}:ChatProps) {
+export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelection,drawer=false,close,actions,onEditRoom,refresh}:ChatProps) {
     const [options,setOptions]=useState<{anchor:HTMLElement;id:number}>();
+    const hold=useRef<{timer:number;x:number;y:number}>();
+    const held=useRef(false);
+    function cancelHold(){
+        clearTimeout(hold.current?.timer);
+        hold.current=undefined;
+    }
+    useEffect(()=>cancelHold,[]);
     const [edit,setEdit]=useState<ChatEdit>();
     const [searchOpen,setSearchOpen]=useState(!close);
     const [tag,setTag]=useState('');
@@ -106,6 +114,21 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,drawer=fal
         }
     },[pack.items]);
     const reset=()=>{setQuery('');setTag('');setKind('');setSearchOpen(false)};
+    useEffect(()=>{
+        if(!close)return;
+        const onKey=(event:KeyboardEvent)=>{
+            const state=useAppStore.getState();
+            if(event.defaultPrevented||event.key!=='Escape'||options||profile||state.activeContextMenu||
+               (state.previewFile&&!state.isPlayerMinimized)||(state.contentPreviewFile&&!state.isContentPreviewMinimized)||
+               document.querySelector('[role="dialog"]'))return;
+            if(selected)clearSelection?.();
+            else if(edit)setEdit(undefined);
+            else if(searchOpen)reset();
+            else close();
+        };
+        window.addEventListener('keydown',onKey);
+        return ()=>window.removeEventListener('keydown',onKey);
+    },[close,options,edit,profile,searchOpen,selected,clearSelection]);
     const loading = files.some(({file})=>texts[file.id]===undefined);
     const failed = files.some(({file})=>texts[file.id]===null);
     const jump = () => {
@@ -158,7 +181,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,drawer=fal
             <div className="mx-auto flex min-h-11 max-w-3xl items-center gap-2 rounded-2xl bg-dark-800 px-3 focus-within:ring-1 focus-within:ring-primary-400">
                 <Search size={17} className="text-dark-300"/>
                 <input autoFocus={Boolean(close)} type="search" aria-label="جست‌وجو در پیام‌ها" placeholder="متن، کپشن، نام فایل یا تگ" value={query}
-                    onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')reset()}}
+                    onChange={e=>setQuery(e.target.value)}
                     className="chat-input min-w-0 flex-1 text-sm"/>
                 <span role="status" className="text-xs text-dark-300">{loading?'در حال خواندن…':results.length.toLocaleString('fa-IR')+(filtered?' نتیجه':' پیام')}</span>
                 <button aria-label="بستن جست‌وجو" onClick={reset} className="btn-icon"><X size={17}/></button>
@@ -187,7 +210,38 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,drawer=fal
                     const sticker=/\.webp$/i.test(file.file_name);
                     return <div key={item.id}>
                         {date&&date!==results[i-1]?.date&&<div className="mb-3 mt-2 text-center"><time className="rounded-full bg-dark-800 px-3 py-1 text-xs text-dark-200">{date}</time></div>}
-                        <article className="chat-message relative w-fit min-w-[10rem] max-w-[94%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[78%]">
+                        <article data-selected={selected?.has(item.id)}
+                            className="chat-message relative w-fit min-w-[10rem] max-w-[94%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[78%]"
+                            onPointerDown={e=>{
+                                cancelHold();
+                                held.current=false;
+                                if(!e.currentTarget.contains(e.target as Node)||e.button>0||e.isPrimary===false||
+                                    (e.target as Element).closest('footer button,input,a'))return;
+                                hold.current={x:e.clientX,y:e.clientY,timer:window.setTimeout(()=>{
+                                    held.current=true;
+                                    setOptions(undefined);
+                                    window.getSelection()?.removeAllRanges();
+                                    toggle(item.id);
+                                },460)};
+                            }}
+                            onPointerMove={e=>{
+                                const point=hold.current;
+                                if(point&&Math.hypot(e.clientX-point.x,e.clientY-point.y)>10)cancelHold();
+                            }}
+                            onPointerLeave={cancelHold} onPointerUp={cancelHold} onPointerCancel={cancelHold}
+                            onContextMenu={e=>{if(held.current||hold.current)e.preventDefault()}}
+                            onClickCapture={e=>{
+                                const target=e.target as Element;
+                                if(!e.currentTarget.contains(target))return;
+                                if(held.current||selected){
+                                    e.preventDefault();e.stopPropagation();
+                                    if(!held.current)toggle(item.id);
+                                    held.current=false;
+                                }else if(!target.closest('a,button,input')&&!window.getSelection()?.toString()){
+                                    const anchor=e.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup]');
+                                    if(anchor)setOptions({anchor,id:item.id});
+                                }
+                            }}>
                             {(!isText||!body)&&<button type="button" className={visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
                                 <span className={visual?'relative grid max-w-full place-items-center overflow-hidden bg-dark-950/40 '+(sticker?'h-40 w-40':'h-[clamp(10rem,32dvh,21rem)] w-[min(78vw,26rem)]'):'relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-100'}>
                                     {visual||playable||file.thumbnail_url?thumbnail(file):<Icon size={22}/>}
@@ -202,10 +256,11 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,drawer=fal
                             {tags.length>0&&<div className="flex flex-wrap gap-2 px-3 pt-1">{tags.map(t=><button className="text-sm text-primary-200" key={t} onClick={()=>{setTag(t);setSearchOpen(true)}}>#{t}</button>)}</div>}
                             <footer className="flex items-center gap-0.5 px-1 text-xs text-dark-300">
                                 {selected&&<input type="checkbox" className="mx-2 h-5 w-5 accent-primary-500" aria-label={'انتخاب '+file.file_name} checked={selected.has(item.id)} onChange={()=>toggle(item.id)}/>}
-                                <button className="btn-icon" aria-haspopup="dialog" title="گزینه‌های پیام" onClick={e=>setOptions({anchor:e.currentTarget,id:item.id})}><MoreVertical size={17}/></button>
+                                {!selected&&<button className="btn-icon" aria-haspopup="dialog" title="گزینه‌های پیام" onClick={e=>setOptions({anchor:e.currentTarget,id:item.id})}><MoreVertical size={17}/></button>}
                                 {!readOnly&&!selected&&(!isText||typeof body==='string')&&<button className="btn-icon" title={isText?'ویرایش متن':'ویرایش کپشن'} onClick={()=>setEdit({item,field:isText?'body':'caption',value:isText?body||'':item.caption||file.description||''})}><Pencil size={16}/></button>}
                                 {options?.id===item.id&&<CabinetPopover compact anchor={options.anchor} label="گزینه‌های پیام" onClose={()=>setOptions(undefined)}>
                                     <div className="[&>button]:w-full" onClick={()=>setOptions(undefined)}>
+                                        <button className="context-menu-item" onClick={()=>toggle(item.id)}><CheckSquare size={17}/>انتخاب پیام</button>
                                         {content&&<button className="context-menu-item" onClick={()=>void copy(content)}><Copy size={17}/>کپی متن</button>}
                                         {!readOnly&&!selected&&<>
                                             {isText&&<button className="context-menu-item" onClick={()=>setEdit({item,field:'caption',value:item.caption||file.description||''})}><Pencil size={17}/>ویرایش کپشن</button>}
@@ -221,9 +276,9 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,drawer=fal
                 })}
             </div>
         </div>
-        {away&&!filtered&&<button type="button" className="btn-icon absolute bottom-24 left-4 rounded-full bg-dark-700 shadow-lg" onClick={jump} title="آخرین پیام"><ArrowDown size={18}/></button>}
+        {away&&!filtered&&<div className="relative h-0"><button type="button" className="btn-icon absolute bottom-3 left-4 rounded-full bg-dark-700 shadow-lg" onClick={jump} title="آخرین پیام"><ArrowDown size={18}/></button></div>}
         {!readOnly&&<div hidden={Boolean(selected)} className="shrink-0">
-            <ChatComposer pack={pack} drawer={drawer} edit={edit} onCancel={()=>setEdit(undefined)} onSaved={(changed,value)=>{
+            <ChatComposer selecting={Boolean(selected)} pack={pack} drawer={drawer} edit={edit} onCancel={()=>setEdit(undefined)} onSaved={(changed,value)=>{
                 if(changed?.field==='body'){
                     const id=changed.item.file.id;
                     setTexts(current=>({...current,[id]:value||''}));

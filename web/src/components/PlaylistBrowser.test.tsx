@@ -53,3 +53,25 @@ it('starts a cached playlist offline and retains the saved catalog view', async 
     expect(useAppStore.getState().playQueue.map(f => f._playlistItemId).sort()).toEqual([21, 22]);
     expect(useAppStore.getState().queueSource).toBe('playlist');
 });
+
+it('saves a custom featured order independently of the playlist catalog',()=>{
+    function show(){
+        const client=new QueryClient({defaultOptions:{queries:{staleTime:Infinity}}});
+        client.setQueryData(['playlists'],[playlist,{...playlist,id:14,name:'صبح'}]);
+        return render(<QueryClientProvider client={client}><PlaylistBrowser/></QueryClientProvider>);
+    }
+    const view=show();
+    fireEvent.click(view.getByLabelText('انتخاب و ترتیب کاورها'));
+    fireEvent.click(view.getByLabelText('پایین بردن شب'));
+    fireEvent.click(view.getByText('ذخیره'));
+    view.unmount();
+    const reopened=show();
+    const cards=within(reopened.getByLabelText('تازه‌ترین پلی‌لیست‌ها')).getAllByRole('article');
+    expect(cards[0]).toHaveTextContent('صبح');
+    expect(cards[1]).toHaveTextContent('شب');
+    fireEvent.click(reopened.getByLabelText('انتخاب و ترتیب کاورها'));
+    fireEvent.click(reopened.getByRole('checkbox',{name:'صبح'}));
+    fireEvent.click(reopened.getByText('ذخیره'));
+    expect(within(reopened.getByLabelText('تازه‌ترین پلی‌لیست‌ها')).queryByText('صبح')).toBeNull();
+    reopened.unmount();
+});

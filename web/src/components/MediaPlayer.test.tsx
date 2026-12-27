@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { api, type TelegramFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import MediaPlayer from './MediaPlayer';
+import {useChatMedia} from '../lib/chatMedia';
 
 vi.mock('../lib/api', async importOriginal => ({
     ...await importOriginal<typeof import('../lib/api')>(),
@@ -12,6 +13,7 @@ vi.mock('../lib/api', async importOriginal => ({
 const save = vi.fn();
 
 afterEach(() => {
+    useChatMedia.setState({dock:null,files:[]});
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -401,4 +403,31 @@ it('keeps the quick sheet open on release, changes speed and opens the queue', (
     fireEvent.click(player.getByText('صف پخش'));
     expect(player.getByRole('dialog',{name:'صف پخش'})).toBeInTheDocument();
     player.unmount();
+});
+
+it('docks controls in the chat and restores without recreating the media element',()=>{
+    const dock=document.createElement('div');
+    useChatMedia.setState({dock});
+    const view=renderPortraitPlayer(null,'audio');
+    const media=view.container.querySelector('audio');
+    fireEvent.click(view.getByLabelText('کوچک‌نمایی'));
+    expect(dock.querySelector('[aria-label="پخش در چت"]')).toHaveTextContent('test-1');
+    expect(dock.querySelector('[aria-label="توقف و بستن"]')).not.toBeNull();
+    fireEvent.click(dock.querySelector('[aria-label="بازکردن پخش‌کننده"]')!);
+    expect(useAppStore.getState().isPlayerMinimized).toBe(false);
+    expect(view.container.querySelector('audio')).toBe(media);
+    view.unmount();
+});
+
+it('renders the saved artist immediately and submits an artist-only change',async()=>{
+    const patch=vi.spyOn(api,'patch').mockResolvedValue({data:{id:1,artist:'نام تازه',file_name:'test-1.mp3'}});
+    const view=renderPortraitPlayer(null,'audio',{artist:'خواننده قبلی'});
+    expect(view.getByText('خواننده قبلی')).toBeVisible();
+    fireEvent.click(view.getAllByTitle('گزینه‌های بیشتر')[0]);
+    fireEvent.click(view.getByText('ویرایش نام خواننده'));
+    fireEvent.change(view.getByPlaceholderText('تشخیص خودکار'),{target:{value:'نام تازه'}});
+    fireEvent.click(view.getByText('ذخیره'));
+    await view.findByText('نام تازه');
+    expect(patch).toHaveBeenCalledWith('/files/1',{artist:'نام تازه'});
+    view.unmount();
 });

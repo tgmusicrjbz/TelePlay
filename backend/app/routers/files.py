@@ -38,7 +38,7 @@ from ..auth import get_current_user, has_vault_access, require_scoped_folder, re
 from ..telegram import delete_from_storage_channel, get_message_from_channel
 from .. import telegram
 from ..config import get_settings
-from ..media_metadata import extract_embedded_cover
+from ..media_metadata import extract_audio_metadata
 from ..downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from ..drive_importer import drive_importer, extract_google_drive_file_id, infer_google_workspace_mime
 from ..drive_exporter import drive_exporter
@@ -1250,6 +1250,7 @@ async def upload_file(
                 search_text=duplicate.search_text, content_hash=content_hash, is_shortcut=True, is_embedded=embedded,
                 file_size=duplicate.file_size, mime_type=duplicate.mime_type,
                 file_type=duplicate.file_type, duration=duplicate.duration,
+                artist=duplicate.artist if not duplicate.is_hidden else None,
                 width=duplicate.width, height=duplicate.height,
                 thumbnail_file_id=duplicate.thumbnail_file_id,
                 audio_variant_file_id=duplicate.audio_variant_file_id,
@@ -1271,9 +1272,14 @@ async def upload_file(
             return FileResponse(**add_urls_to_file(shortcut))
         await db.commit()  # No duplicate. Release the read transaction before upload.
         embedded_cover_path: str | None = None
-        if file_type == "audio" and Path(filename).suffix.lower() == ".mp3":
-            cover_bytes = await asyncio.to_thread(extract_embedded_cover, temporary_path)
-            if cover_bytes:
+        # The original is local during upload. Read its tags once, before
+        # subsequent playback would need a separate round trip to storage.
+        embedded_artist = None
+        if file_type == "audio":
+            metadata = await asyncio.to_thread(extract_audio_metadata, temporary_path)
+            embedded_artist = metadata.artist
+            cover_bytes = metadata.cover
+            if cover_bytes and Path(filename).suffix.lower() == ".mp3":
                 embedded_cover_path = str(Path(temporary_dir) / "embedded-cover.jpg")
                 Path(embedded_cover_path).write_bytes(cover_bytes)
         target_channel_id = current_user.storage_channel_id or settings.telegram_storage_channel_id
@@ -1316,7 +1322,7 @@ async def upload_file(
             file_size=media.file_size or file_size,
             mime_type=getattr(media, "mime_type", None) or upload.content_type,
             file_type=file_type,
-            artist=(getattr(media, "performer", None) or "").strip()[:512] or None,
+            artist=embedded_artist or (getattr(media, "performer", None) or "").strip()[:512] or None,
             duration=getattr(media, "duration", None),
             width=getattr(media, "width", None),
             height=getattr(media, "height", None),

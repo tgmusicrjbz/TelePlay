@@ -601,7 +601,8 @@ async def get_audio_info(
         raise HTTPException(status_code=503, detail="Audio metadata temporarily unavailable") from exc
     performer = getattr(message.audio, "performer", None)
     response.headers["Cache-Control"] = "private, no-store"
-    return {"artist": metadata.artist or (performer or "").strip() or None, "lyrics": metadata.lyrics}
+    return {"artist": getattr(file, "artist", None) or metadata.artist or (performer or "").strip() or None,
+            "lyrics": metadata.lyrics}
 
 
 @router.get("/{file_id:int}/thumbnail")

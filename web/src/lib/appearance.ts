@@ -12,7 +12,15 @@ export const tabLabels = {
 export type Tab = keyof typeof tabLabels;
 export type Scope = Tab | 'global';
 export type Mode = 'dark' | 'light' | 'system';
+export const defaultDock:Tab[]=['speech','playlists','files','downloads','settings'];
+export function dockOrder(value:unknown):Tab[]{
+    if(!Array.isArray(value))return defaultDock;
+    const items=[...new Set(value.filter((k):k is Tab=>typeof k==='string'&&Object.prototype.hasOwnProperty.call(tabLabels,k)))];
+    return items.includes('settings')&&items.includes('files')&&items.length<=5?items:defaultDock;
+}
 type Preferences = {
+    dock:Tab[];
+    dockStyle:'morph'|'classic';
     design: 'notionyar' | 'classic';
     palette: keyof typeof palettes;
     mode: Mode;
@@ -43,6 +51,8 @@ export function readAppearance(key: string): Preferences {
         if (validColor(value)) colors[scope] = value;
     }
     return {
+        dock:dockOrder(saved.dock),
+        dockStyle:saved.dockStyle==='classic'?'classic':'morph',
         design: saved.design === 'classic' ? 'classic' : 'notionyar',
         mode: saved.mode === 'system' || saved.mode === 'light' || saved.mode === 'dark' ? saved.mode : mode,
         palette: typeof saved.palette === 'string' && Object.prototype.hasOwnProperty.call(palettes, saved.palette) ? saved.palette : 'midnight',

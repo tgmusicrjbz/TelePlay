@@ -1,11 +1,12 @@
-import { useAppearance } from '../lib/appearance';
-import { AudioLines, Download, ListMusic, Settings, Warehouse, Archive } from 'lucide-react';
+import './dock.css';
+import { appearanceTab, useAppearance, type Tab } from '../lib/appearance';
+import { AudioLines, Download, ListMusic, Settings, Warehouse, Archive, UsersRound, Activity, Sparkles } from 'lucide-react';
 import CustomSelect from './CustomSelect';
 import { useWorkspaces } from '../lib/api';
 import { switchWorkspace } from '../lib/workspaces';
 import { useAppStore } from '../lib/store';
 
-type NavSection = 'files' | 'playlists' | 'rooms' | 'speech' | 'downloads' | 'settings';
+type NavSection = Tab;
 type NavItem = { section: NavSection; label: string; shortLabel: string; icon: typeof Warehouse };
 
 const items: NavItem[] = [
@@ -14,6 +15,11 @@ const items: NavItem[] = [
     { section: 'speech', label: 'متن و صدا', shortLabel: 'متن و صدا', icon: AudioLines },
     { section: 'downloads', label: 'دانلودها', shortLabel: 'دانلود', icon: Download },
     { section: 'settings', label: 'تنظیمات', shortLabel: 'تنظیمات', icon: Settings },
+];
+const destinations:NavItem[]=[...items,
+    {section:'rooms',label:'هم‌پخش',shortLabel:'هم‌پخش',icon:UsersRound},
+    {section:'studio',label:'استودیوی رسانه',shortLabel:'استودیو',icon:Sparkles},
+    {section:'activity',label:'فعالیت',shortLabel:'فعالیت',icon:Activity},
 ];
 
 export default function Sidebar() {
@@ -28,28 +34,27 @@ export default function Sidebar() {
     // هم‌پخش موقتاً از ناوبری ثابت برداشته شده و از ابزارها/منوهای مربوط
     // به پلی‌لیست قابل دسترسی می‌ماند. این کار در موبایل افقی هم جا را آزاد می‌کند.
     const visibleItems = isSharedWorkspace ? items.filter(item => item.section !== 'playlists') : items;
-    const dockOrder: NavSection[] = ['speech','playlists','files','downloads','settings'];
-    const dockItems = [...visibleItems].sort((a,b)=>dockOrder.indexOf(a.section)-dockOrder.indexOf(b.section));
-    const isSelected = (section: NavSection) => section === 'speech'
-        ? activeSection === 'settings' && settingsView === 'tts'
-        : activeSection === section && (section !== 'settings' || settingsView !== 'tts');
+    const dockItems=prefs.dock.filter(id=>!isSharedWorkspace||id!=='playlists').map(id=>destinations.find(item=>item.section===id)!);
+    const current=appearanceTab(activeSection,settingsView);
+    const selectedFor=(list:NavItem[])=>list.some(item=>item.section===current)?current:activeSection;
+    const isSelected=(section:NavSection)=>section===selectedFor(visibleItems);
 
     const selectSection = (section: NavSection) => {
-        if (section === 'speech') {
-            localStorage.setItem('komod-settings-target', 'tts');
-            const url = new URL(window.location.href);
-            url.pathname = '/settings';
-            url.searchParams.set('settings','tts');
+        if (section === 'speech' || section==='studio') {
+            localStorage.removeItem('komod-settings-target');
+            const url=new URL(window.location.href);
+            url.pathname='/settings';
+            if(section==='speech')url.searchParams.set('settings','tts');
+            else url.searchParams.set('settings','studio');
             url.searchParams.delete('section');
-            window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+            window.history.pushState({}, '', url.pathname+url.search+url.hash);
             setActiveSection('settings');
             window.dispatchEvent(new PopStateEvent('popstate'));
-            window.setTimeout(() => window.dispatchEvent(new Event('komod-open-tts')), 0);
             return;
         }
         if (section === 'settings') localStorage.setItem('komod-settings-target', 'home');
         setActiveSection(section);
-        const path = section === 'playlists' ? '/playlists' : section === 'rooms' ? '/rooms' : section === 'downloads' ? '/downloads' : section === 'settings' ? '/settings' : '/';
+        const path = section==='activity'?'/activity':section === 'playlists' ? '/playlists' : section === 'rooms' ? '/rooms' : section === 'downloads' ? '/downloads' : section === 'settings' ? '/settings' : '/';
         if (window.location.pathname !== path) window.history.pushState({}, '', path);
         window.dispatchEvent(new PopStateEvent('popstate'));
         if (section === 'settings') window.dispatchEvent(new Event('komod-open-settings-home'));
@@ -82,10 +87,11 @@ export default function Sidebar() {
             </nav>
         </aside>
 
-        <nav dir="rtl" className="komod-bottom-dock grid-cols-5 md:hidden" aria-label="نوار اصلی">
+        <nav dir="rtl" className="komod-bottom-dock md:hidden" data-style={prefs.dockStyle}
+            style={{gridTemplateColumns:'repeat('+dockItems.length+',minmax(0,1fr))'}} aria-label="نوار اصلی">
             {dockItems.map(({ section, shortLabel, label, icon: Icon }) => {
-                const selected = isSelected(section);
-                return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} data-section={section} className={`komod-dock-item ${isSharedWorkspace && section==='speech'?'col-span-2':''} ${selected ? 'is-active' : ''}`}>
+                const selected = section===selectedFor(dockItems);
+                return <button type="button" key={section} aria-label={label} aria-current={selected ? 'page' : undefined} onClick={() => selectSection(section)} data-section={section} className={`komod-dock-item ${selected ? 'is-active' : ''}`}>
                     <span className="komod-dock-icon">
                         {section === 'files' ? (
                             <Archive aria-hidden="true" strokeWidth={2} />

@@ -37,6 +37,20 @@ PROFILE_PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
 PROFILE_PHOTO_MAX_BYTES = 3 * 1024 * 1024
 
 
+@router.patch("/accounts/profile")
+async def update_display_name(
+    display_name: str = Body(..., embed=True, min_length=1, max_length=80),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    name = " ".join(display_name.split())
+    if not name:
+        raise HTTPException(status_code=422, detail="نام نمایشی نمی‌تواند خالی باشد.")
+    current_user.display_name = name
+    await db.commit()
+    return {"display_name": name}
+
+
 @router.get("/accounts/profile-photo")
 async def profile_photo(current_user: User = Depends(get_current_user)):
     if not current_user.profile_photo:

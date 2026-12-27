@@ -117,14 +117,26 @@ export function compactClasses(sourceFiles) {
                     }
                 }
             }
+            // Share frequent property names within application chunks. Keep
+            // vendor initialization and public object shapes unchanged.
+            const application = !chunk.name?.endsWith('-vendor') && chunk.name!=='markdown-parser'
+            function property(key,start,end) {
+                if(key.length<5 || key==='__proto__')return
+                if(!propNames.has(key))propNames.set(key,[])
+                propNames.get(key).push({start,end})
+            }
             function visit(node){
-                // Reuse long, common React prop names as computed keys. Only
-                // literal object keys change, never the external React API.
-                if(ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) &&
-                    ['className','children','onClick','disabled','onChange'].includes(node.name.text)){
+                if(ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name)||ts.isStringLiteral(node.name))){
                     const key=node.name.text
-                    if(!propNames.has(key))propNames.set(key,[])
-                    propNames.get(key).push({start:node.name.getStart(file),end:node.name.end})
+                    if(application || ['className','children','onClick','disabled','onChange'].includes(key))
+                        property(key,node.name.getStart(file),node.name.end)
+                }
+                if(application && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)){
+                    // obj.key -> obj[k], obj?.key -> obj?.[k]. Leave comments,
+                    // numeric receivers and nonstandard punctuation alone.
+                    const start=node.name.getStart(file)-(node.questionDotToken?0:1)
+                    if(!ts.isNumericLiteral(node.expression) && (node.questionDotToken || code[start]==='.'))
+                        property(node.name.text,start,node.name.end)
                 }
                 if(ts.isPropertyAssignment(node) && node.name.text==='className') return expression(node.initializer)
                 if(ts.isStringLiteral(node) && node.text.length>=3){
@@ -147,7 +159,7 @@ export function compactClasses(sourceFiles) {
             while(code.includes(prefix))prefix+='_'
             const declarations=[]
             for(const [key,uses] of propNames){
-                if(uses.length<8)continue
+                if(uses.length<4 || (key.length-4)*uses.length<=key.length+6)continue
                 const name=prefix+declarations.length
                 declarations.push(name+'='+JSON.stringify(key))
                 for(const use of uses)edits.push({...use,value:'['+name+']'})

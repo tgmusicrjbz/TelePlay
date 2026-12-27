@@ -13,7 +13,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./profile-photo-test.
 os.environ.setdefault("JWT_SECRET", "test-secret")
 
 from app.models import User
-from app.routers.accounts import delete_profile_photo, update_profile_photo
+from app.routers.accounts import delete_profile_photo, update_profile_photo, update_display_name
 
 
 class _Database:
@@ -33,6 +33,16 @@ def _upload(content: bytes, mime: str) -> UploadFile:
 
 
 class ProfilePhotoTests(unittest.IsolatedAsyncioTestCase):
+    async def test_self_service_name_preserves_login_details(self):
+        user = User(telegram_id=123, username="unchanged")
+        database = _Database()
+        result = await update_display_name("  مهتاب  آبی ", user, database)
+        self.assertEqual(result["display_name"], "مهتاب آبی")
+        self.assertEqual(user.username, "unchanged")
+        with self.assertRaises(HTTPException):
+            await update_display_name("   ", user, database)
+        self.assertEqual(database.commits, 1)
+
     async def test_photo_is_saved_and_can_be_deleted(self):
         user = User(telegram_id=123)
         database = _Database()

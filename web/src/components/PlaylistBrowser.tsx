@@ -387,7 +387,7 @@ function TrackRow({ item, index, current, manage, selected, reorderDisabled, onT
 
 function FeaturedPicker({playlists,initial,close,save}:{playlists:PlaylistSummary[];initial:number[];close:()=>void;save:(ids:number[]|null)=>void}){
     const [ids,setIds]=useState(initial);
-    const ordered=[...ids.map(id=>playlists.find(item=>item.id===id)!),...playlists.filter(item=>!ids.includes(item.id)&&item.item_count)];
+    const ordered=[...ids.flatMap(id=>playlists.filter(item=>item.id===id)),...playlists.filter(item=>!ids.includes(item.id)&&item.item_count)];
     return <ModalShell title="کاورهای بالای پلی‌لیست‌ها" subtitle="تا سه مورد برای این دستگاه انتخاب کن. با برداشتن همه، این بخش پنهان می‌شود." onClose={close} zIndex={320}
         footer={<><button className="btn-primary" onClick={()=>save(ids)}>ذخیره</button><button className="btn-secondary" onClick={()=>save(null)}>تازه‌ترین‌ها</button></>}>
         {ordered.map((item,index)=>{
@@ -429,7 +429,7 @@ function BulkAdd({playlist,onClose}:{playlist:Playlist;onClose:()=>void}){
     },[folders]);
     const add=useAddPlaylistItems();
     const existing=new Set(playlist.items.map(item=>item.file.id));
-    const visible=data?.files||[];
+    const visible=(data?.files||[]).filter(file=>file.file_type==='audio'||file.file_type==='video');
     const available=visible.filter(file=>!existing.has(file.id));
     const all=available.length>0&&available.every(file=>selected.has(file.id));
     const pages=data?Math.ceil(data.total/data.per_page):0;

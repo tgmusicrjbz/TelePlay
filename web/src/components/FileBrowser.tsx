@@ -224,6 +224,7 @@ export default function FileBrowser() {
     const [combineIncludeNames,setCombineIncludeNames]=useState(true);
     const [packFileIds,setPackFileIds]=useState<number[]>([]);
     const [drawerChat,setDrawerChat]=useState(false);
+    const [editOnOpen,setEditOnOpen]=useState(false);
     const [openPackId, setOpenPackId] = useState<number|null>(null);
     const [restorePackFileId,setRestorePackFileId]=useState<number|null>(null);
     const [selectionMode, setSelectionMode] = useState(false);
@@ -1290,7 +1291,7 @@ export default function FileBrowser() {
 
     useEffect(()=>{
         const handleConfiguredShortcut=(event:KeyboardEvent)=>{
-            if(activeSection!=='files'||showTextComposer||showAddMenu||showImportLink||showImportDrive||showNewFolder||previewFile)return;
+            if(activeSection!=='files'||drawerChat||openPackId!==null||showTextComposer||showAddMenu||showImportLink||showImportDrive||showNewFolder||previewFile)return;
             const action=shortcutAction(event,'cabinet');if(!action)return;
             event.preventDefault();
             switch(action){
@@ -1316,6 +1317,8 @@ export default function FileBrowser() {
             const target = e.target as HTMLElement | null;
             if (target && (['INPUT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)) return;
 
+            // Shortcuts must not act on the library behind the viewer.
+            if(drawerChat||openPackId!==null)return;
             // Escape - close modals or clear selection
             if (e.key === 'Escape') {
                 if (previewFile) setPreviewFile(null);
@@ -1386,7 +1389,7 @@ export default function FileBrowser() {
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [
-        previewFile, showNewFolder, moveItems, deleteConfirm,
+        previewFile, showNewFolder, moveItems, deleteConfirm, drawerChat, openPackId,
         selectedFileIds, displayFiles, breadcrumbs, clipboard,
         currentFolderId, handlePaste, handleRefresh,
         setPreviewFile, setShowNewFolder, setMoveItems, setDeleteConfirm,
@@ -1643,7 +1646,7 @@ export default function FileBrowser() {
         if(!pack)return;
         setMobileMore(null);
         setOpenPackId(pack.id);
-        if(edit)window.setTimeout(()=>window.dispatchEvent(new Event('komod-pack-edit')),80);
+        setEditOnOpen(edit);
     };
     const saveSelectedPacks = async () => {
         const selected=[...selectedPacksForActions];
@@ -2100,7 +2103,7 @@ export default function FileBrowser() {
                                     ))}
 
                                     {/* Mixed-media packs live beside folders. */}
-                                    {showPacks && visiblePacks.map(pack => <PackCard key={`pack-${pack.id}`} pack={pack} viewMode={viewMode} selected={selectedPackIds.has(pack.id)} selectionMode={selectionMode} onSelect={()=>{setSelectionMode(true);setSelectedPackIds(current=>{const next=new Set(current);if(next.has(pack.id))next.delete(pack.id);else next.add(pack.id);return next})}} onOpen={()=>setOpenPackId(pack.id)}/>)}
+                                    {showPacks && visiblePacks.map(pack => <PackCard key={`pack-${pack.id}`} pack={pack} viewMode={viewMode} selected={selectedPackIds.has(pack.id)} selectionMode={selectionMode} onSelect={()=>{setSelectionMode(true);setSelectedPackIds(current=>{const next=new Set(current);if(next.has(pack.id))next.delete(pack.id);else next.add(pack.id);return next})}} onOpen={edit=>{setEditOnOpen(Boolean(edit));setOpenPackId(pack.id)}}/>)}
 
                                     {!splitDrawerContents && renderCabinetFiles()}
                                     </div>
@@ -2219,7 +2222,7 @@ export default function FileBrowser() {
             <Suspense fallback={null}>
                 <SheetPresence>{showCreatePack && <CreatePackModal fileIds={packFileIds.length?packFileIds:selectedFilesForActions.map(file=>file.id)} parentFolderId={effectiveFolderId} packs={packs} onClose={()=>{setShowCreatePack(false);setPackFileIds([])}} onCreated={pack=>{setShowCreatePack(false);setPackFileIds([]);cancelSelection();setOpenPackId(pack.id);addToast('جعبه به‌روز شد 📦','success')}}/>}</SheetPresence>
                 {drawerChat&&currentDrawer&&<DrawerChat key={currentDrawer.id} folder={currentDrawer} close={()=>setDrawerChat(false)}/>}
-                {openPackId!==null&&<PackViewer packId={openPackId} initialFileId={restorePackFileId} onClose={()=>{setOpenPackId(null);setRestorePackFileId(null)}} onOpenFile={handleFileOpen}/>}
+                {openPackId!==null&&<PackViewer packId={openPackId} editOnOpen={editOnOpen} initialFileId={restorePackFileId} onClose={()=>{setOpenPackId(null);setEditOnOpen(false);setRestorePackFileId(null)}} onOpenFile={handleFileOpen}/>}
             </Suspense>
             <SheetPresence>{showVaultPrompt && <div className="fixed inset-0 z-[190] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowVaultPrompt(false)}><div data-mobile-sheet className="w-full max-w-sm rounded-t-3xl border border-white/10 bg-dark-900 p-5 sm:rounded-3xl" onClick={event=>event.stopPropagation()}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><EyeOff className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">گاوصندوق</h2><p className="text-xs text-dark-400">موارد مخفی را کنار بقیهٔ فایل‌ها ببین.</p></div><button className="btn-icon" onClick={()=>setShowVaultPrompt(false)}><X className="h-5 w-5"/></button></div>{!sessionStorage.getItem('komod-vault-token')&&<PasswordInput autoFocus value={vaultPassword} onChange={event=>setVaultPassword(event.target.value)} className="input mt-4 w-full" placeholder="رمز گاوصندوق"/>}<div className="mt-4 grid gap-2"><button disabled={unlockVault.isPending||(!sessionStorage.getItem('komod-vault-token')&&!vaultPassword)} onClick={()=>void showVaultItems()} className="btn-primary min-h-11 disabled:opacity-40">نمایش موارد مخفی</button>{showHidden&&<button onClick={closeVaultItems} className="min-h-10 rounded-xl text-sm text-red-300 hover:bg-red-500/10">بستن گاوصندوق</button>}</div></div></div>}</SheetPresence>
             <AddToolsMenu open={showAddMenu} onClose={()=>setShowAddMenu(false)} onUpload={()=>uploadInputRef.current?.click()} onCreateText={()=>{setTextFolder(incomingFolderForType('text'));setTextEditorPreview(false);setShowTextComposer(true)}} onCreateFolder={()=>setShowNewFolder(true)} onImportLink={openImportLink} onImportDrive={openImportDrive} onOpenTTS={()=>openSpeechTools('tts')} onOpenSTT={()=>openSpeechTools('stt')} onWatchTogether={openWatchTogether}/>

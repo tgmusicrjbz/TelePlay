@@ -77,7 +77,7 @@ describe('NotionYar appearance', () => {
             palette: '__proto__', mode: 'bright', scale: 25, colors: { global: 'red', files: '#012345', login: '#ffffff' },
         }));
         expect(readAppearance(preferenceKey())).toEqual({
-            design: 'notionyar', palette: 'midnight', mode: 'dark', scale: 1.5, colors: { files: '#012345' },
+            dock:['speech','playlists','files','downloads','settings'], dockStyle:'morph', design: 'notionyar', palette: 'midnight', mode: 'dark', scale: 1.5, colors: { files: '#012345' },
         });
         localStorage.setItem(preferenceKey(), '{');
         expect(readAppearance(preferenceKey()).scale).toBe(1);
@@ -89,4 +89,16 @@ describe('NotionYar appearance', () => {
         expect(useAppearance.getState().unsaved).toBe(true);
         expect(useAppearance.getState().prefs.colors.playlists).toBe('#ffee00');
     });
+});
+
+it('retains valid custom dock order while protecting settings and cabinet',()=>{
+    const key=preferenceKey();
+    const save=(dock:string[])=>localStorage.setItem(key,JSON.stringify({dock,dockStyle:'classic'}));
+    save(['settings','rooms','rooms','unknown','files']);
+    expect(readAppearance(key)).toMatchObject({dock:['settings','rooms','files'],dockStyle:'classic'});
+    save(['activity','files']);
+    expect(readAppearance(key).dock).toContain('settings');
+    save(['studio','settings']);
+    expect(readAppearance(key).dock).toContain('files');
+    localStorage.removeItem(key);
 });

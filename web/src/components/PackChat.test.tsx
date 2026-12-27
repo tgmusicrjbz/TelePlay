@@ -11,14 +11,15 @@ const pack = { id:7, parent_folder_id:null, items:[
     {id:2,file:{id:43,file_type:'image',file_name:'book.jpg',description:'كتاب خوب',prefer_text_view:true}},
 ]} as Pack;
 
-function show() {
+function show(toggle=vi.fn()) {
     vi.spyOn(api,'get').mockResolvedValue({data:{content:'برنامهٔ سفر'}});
     return render(<QueryClientProvider client={new QueryClient()}>
-        <PackChat pack={pack} menu={vi.fn()} toggle={vi.fn()} thumbnail={()=>null}/>
+        <PackChat pack={pack} menu={vi.fn()} toggle={toggle} thumbnail={()=>null}/>
     </QueryClientProvider>);
 }
 afterEach(()=>{
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     useAppStore.getState().setPreviewFile(null);
     useChatMedia.setState({files:[],dock:null});
     useAppStore.getState().setContentPreviewFile(null);
@@ -99,3 +100,31 @@ it('keeps mixed swipe order independent from continuous video playback',()=>{
     expect(useAppStore.getState().playQueue.map(f=>f.id)).toEqual([3]);
 });
 
+it('selects on hold, ignores scroll and opens message options on empty space',async()=>{
+    const toggle=vi.fn();
+    const view=show(toggle);
+    await view.findByText('برنامهٔ سفر');
+    const bubble=view.getByText('دیدن عکس').closest('article')!;
+    const button=view.getByText('دیدن عکس');
+    const pointer=(x:number)=>({button:0,clientX:x,clientY:12,isPrimary:true});
+    vi.useFakeTimers();
+    try{
+        fireEvent.pointerDown(button,pointer(12));
+        fireEvent.pointerCancel(button);
+        vi.advanceTimersByTime(600);
+        expect(toggle).not.toHaveBeenCalled();
+        fireEvent.pointerDown(button,pointer(12));
+        vi.advanceTimersByTime(500);
+        fireEvent.pointerUp(button);
+        fireEvent.click(button);
+        expect(toggle).toHaveBeenCalledTimes(1);
+        expect(toggle).toHaveBeenCalledWith(2);
+        expect(useAppStore.getState().contentPreviewFile).toBeNull();
+    }finally{vi.useRealTimers()}
+    vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}});
+    const anchor=bubble.querySelector('button[aria-haspopup]')!;
+    vi.spyOn(anchor,'getBoundingClientRect').mockReturnValue(new DOMRect(24,80,32,32));
+    fireEvent.click(bubble.querySelector('footer')!);
+    expect(view.getByText('انتخاب پیام')).toBeVisible();
+    view.unmount();
+});

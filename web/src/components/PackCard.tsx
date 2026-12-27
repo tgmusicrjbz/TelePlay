@@ -37,7 +37,7 @@ function PackCover({ pack }: { pack: PackSummary }) {
     </span>;
 }
 
-export default function PackCard({ pack, viewMode, onOpen, selected=false, selectionMode=false, onSelect }: { pack: PackSummary; viewMode: 'grid'|'dense'|'compact'|'list'; onOpen: () => void; selected?:boolean; selectionMode?:boolean; onSelect?:(multi:boolean)=>void }) {
+export default function PackCard({ pack, viewMode, onOpen, selected=false, selectionMode=false, onSelect }: { pack: PackSummary; viewMode: 'grid'|'dense'|'compact'|'list'; onOpen: (edit?:boolean) => void; selected?:boolean; selectionMode?:boolean; onSelect?:(multi:boolean)=>void }) {
     const [menuOpen,setMenuOpen]=useState(false);
     const [saving,setSaving]=useState(false);
     const [sending,setSending]=useState(false);
@@ -49,7 +49,7 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
     const meta=`${pack.item_count.toLocaleString('fa-IR')} آیتم`;
     const activate=(event?:React.MouseEvent|React.KeyboardEvent)=>{event?.stopPropagation();if(selectionMode)onSelect?.(true);else onOpen()};
     const openContextMenu=(event:React.MouseEvent)=>{if(selectionMode)return;event.preventDefault();event.stopPropagation();setMenuAnchor({left:event.clientX,right:event.clientX,top:event.clientY,bottom:event.clientY});setMenuOpen(true)};
-    const openEdit=()=>{setMenuOpen(false);onOpen();window.setTimeout(()=>window.dispatchEvent(new Event('komod-pack-edit')),80)};
+    const openEdit=()=>{setMenuOpen(false);onOpen(true)};
     const saveOffline=async()=>{setMenuOpen(false);setSaving(true);try{const {data}=await api.get<Pack>(`/packs/${pack.id}`);await savePackOffline(data);addToast(`جعبه «${pack.name}» آفلاین شد.`)}catch(error){addToast(error instanceof Error?error.message:'ذخیره جعبه انجام نشد.','error')}finally{setSaving(false)}};
     const sendToTelegram=async()=>{setMenuOpen(false);setSending(true);try{const {data}=await api.get<Pack>(`/packs/${pack.id}`);await sendFilesToTelegram(data.items.map(item=>item.file.id));addToast('محتوای جعبه به تلگرام فرستاده شد.')}catch(error:any){addToast(error?.response?.data?.detail||'ارسال جعبه انجام نشد.','error')}finally{setSending(false)}};
     const toggleBlur=async()=>{setMenuOpen(false);try{await update.mutateAsync({id:pack.id,is_blurred:!pack.is_blurred});addToast(pack.is_blurred?'کارت جعبه واضح شد.':'کارت جعبه محو شد.')}catch(error:any){addToast(error?.response?.data?.detail||'تغییر نمایش جعبه انجام نشد.','error')}};

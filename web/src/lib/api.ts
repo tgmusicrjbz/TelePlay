@@ -690,6 +690,9 @@ export const useUpdateFile = () => {
         onError: (_error,variables,context) => {queryClient.setQueryData(['file',variables.id],context?.detail);context?.lists.forEach(([key,value])=>queryClient.setQueryData(key,value));},
         onSuccess: (updated,variables) => {
             queryClient.setQueryData(['file',variables.id],updated);
+            if('artist' in variables){
+                queryClient.invalidateQueries({queryKey:['audio-info',localStorage.getItem('komod-current-account'),updated.user_id,updated.id]});
+            }
             queryClient.setQueriesData<FileListResponse>({queryKey:['files']},current=>current?{
                 ...current,
                 files:current.files.map(item=>item.id===variables.id?{...item,...updated}:item),
@@ -748,19 +751,26 @@ export const useAllFiles = (fileType?: string, search?: string, sort = 'created:
 };
 
 type ProfilePhotoState = { has_profile_photo:boolean; profile_photo_updated_at:string|null };
-const updateCachedProfilePhoto=(client:ReturnType<typeof useQueryClient>,state:ProfilePhotoState)=>{
+const updateCachedProfile=(client:ReturnType<typeof useQueryClient>,state:ProfilePhotoState|Pick<User,"display_name">)=>{
     client.setQueryData<User>(['currentUser'],current=>{
         if(!current)return current;
         const next={...current,...state};syncCurrentAccount(next);return next;
     });
 };
+export const useUpdateDisplayName=()=>{
+    const client=useQueryClient();
+    return useMutation({
+        mutationFn:async(display_name:string)=>(await api.patch<{display_name:string}>('/accounts/profile',{display_name})).data,
+        onSuccess:state=>updateCachedProfile(client,state)
+    });
+};
 export const useUpdateProfilePhoto=()=>{const client=useQueryClient();return useMutation({
     mutationFn:async(file:globalThis.File)=>{const form=new FormData();form.append('upload',file,file.name);return (await api.post<ProfilePhotoState>('/accounts/profile-photo',form)).data},
-    onSuccess:state=>updateCachedProfilePhoto(client,state),
+    onSuccess:state=>updateCachedProfile(client,state),
 })};
 export const useDeleteProfilePhoto=()=>{const client=useQueryClient();return useMutation({
     mutationFn:async()=>{await api.delete('/accounts/profile-photo');return {has_profile_photo:false,profile_photo_updated_at:null} satisfies ProfilePhotoState},
-    onSuccess:state=>updateCachedProfilePhoto(client,state),
+    onSuccess:state=>updateCachedProfile(client,state),
 })};
 
 export const useSuggestFileMetadata = () => useMutation({

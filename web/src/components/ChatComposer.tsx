@@ -9,6 +9,7 @@ type Props = {
     pack: Pick<Pack,'id'|'parent_folder_id'>;
     drawer:boolean;
     edit?:ChatEdit;
+    selecting?:boolean;
     onCancel:()=>void;
     onSaved:(edit?:ChatEdit,value?:string)=>void;
 };
@@ -76,7 +77,7 @@ function Voice({attach,fail}:{attach:(file:File)=>void;fail:(message:string)=>vo
     </>;
 }
 
-export default function ChatComposer({pack,drawer,edit,onCancel,onSaved}:Props) {
+export default function ChatComposer({pack,drawer,edit,onCancel,onSaved,selecting}:Props) {
     const [draft,setDraft]=useState('');
     const [edited,setEdited]=useState('');
     const [attachment,setAttachment]=useState<File>();
@@ -107,6 +108,7 @@ export default function ChatComposer({pack,drawer,edit,onCancel,onSaved}:Props) 
     function attach(file?:File){setAttachment(file);uploaded.current=undefined;setError('')}
     async function save(){
         if(busy||(!edit&&!text&&!attachment))return;
+        if(edit?.field==='body'&&!text){setError('متن یادداشت نمی‌تواند خالی باشد.');return}
         setBusy(true);setError('');
         try{
             if(edit){
@@ -153,16 +155,16 @@ export default function ChatComposer({pack,drawer,edit,onCancel,onSaved}:Props) 
                     {([['عکس، فیلم یا صدا','image/*,video/*,audio/*',Image],['استیکر یا گیف','image/webp,image/gif,image/png',Sticker],['فایل','',FilePlus]] as const).map(([name,accept,Icon])=>
                         <button key={name} type="button" className="context-menu-item w-full" onClick={()=>{setAnchor(null);if(picker.current){picker.current.accept=accept;picker.current.click()}}}><Icon size={19}/>{name}</button>)}
                 </CabinetPopover>}
-                <textarea ref={input} dir="auto" rows={Math.min(6,Math.max(edit?3:1,value.split('\n').length))} maxLength={edit?.field==='body'?undefined:20000} disabled={busy}
+                <textarea ref={input} dir="auto" rows={Math.min(6,Math.max(edit?3:1,value.split('\n').length))} maxLength={edit?.field==='body'?1000000:20000} disabled={busy}
                     aria-label="متن پیام" placeholder={edit?label:attachment?'کپشن پیوست':'پیام تازه'} value={value}
                     className="chat-input min-h-11 min-w-0 flex-1 resize-none px-3 py-2.5 text-right text-sm leading-6"
-                    onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))void save();if(edit&&e.key==='Escape')onCancel()}}
+                    onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))void save();}}
                     onChange={e=>{if(edit)setEdited(e.target.value);else{setDraft(e.target.value);if(!attachment)uploaded.current=undefined}setError('')}}/>
             </div>
             {edit||text||attachment?<button type="submit" aria-label={edit?'ذخیره تغییرات':drawer?'ذخیره در کشو':'ذخیره در جعبه'} disabled={busy}
                 className="btn-primary flex h-11 w-11 shrink-0 items-center justify-center !rounded-full !p-0 disabled:opacity-40">
                 {edit?<Check size={20}/>:<Send className="-scale-x-100" size={19}/>}
-            </button>:<Voice attach={attach} fail={setError}/>}
+            </button>:!selecting&&<Voice attach={attach} fail={setError}/>}
         </div>
     </form>;
 }

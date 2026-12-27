@@ -1,3 +1,4 @@
+import './markdown-reader.css';
 import { Children, createElement, Fragment, isValidElement, memo, useEffect, useMemo, useState } from 'react';
 import { Copy, FileText } from 'lucide-react';
 import {lazy, Suspense} from 'react';

@@ -49,6 +49,16 @@ async function verifyCompactClasses() {
     const module = await import('data:text/javascript,' + encodeURIComponent(result.code));
     assert.equal(module.props.title, 'رنگ تب');
     assert.deepEqual(module.call((...values)=>values), ['رنگ تب','رنگ تب']);
+    const access = plugin.renderChunk(`
+        export const props={className:'items-center', 'aria-label':'پیام', file_type:'audio'};
+        export const read=f=>[f?.file_type,f?.file_type,f?.file_type,f?.file_type];
+        export const write=f=>{ f.file_type='video';return f.file_type };
+    `,{fileName:'access.js',name:'example'});
+    const fields = await import('data:text/javascript,' + encodeURIComponent(access.code));
+    assert.deepEqual(fields.read(undefined), Array(4).fill(undefined));
+    assert.deepEqual(fields.read(fields.props), Array(4).fill('audio'));
+    assert.equal(fields.write(fields.props),'video');
+    assert.equal(fields.props.file_type,'video');
 }
 
 await verifyCompactClasses();
