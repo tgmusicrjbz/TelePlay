@@ -1776,9 +1776,10 @@ async def list_files(
         query = query.where(or_(*clauses))
     if hidden_only:
         require_vault_access(request, current_user)
-        query = query.where(File.is_hidden.is_(True))
+        query = query.where(File.is_hidden.is_(True), File.pending_review.is_(False))
     elif include_hidden:
         require_vault_access(request, current_user)
+        query = query.where(File.pending_review.is_(False))
     else:
         query = query.where(File.is_hidden.is_(False))
 
@@ -2236,6 +2237,7 @@ async def update_file(
     if update_data.is_hidden is not None:
         if update_data.is_hidden and not current_user.vault_password_hash:
             raise HTTPException(status_code=409, detail="ابتدا برای گاوصندوق رمز تعیین کن")
+        file.pending_review = False
         file.is_hidden = update_data.is_hidden
         if file.is_hidden:
             file.public_hash = None
@@ -2536,6 +2538,7 @@ async def batch_update_files(
         return cleaned[:1024] or None
     for file in files:
         if update_data.is_hidden is not None:
+            file.pending_review = False
             file.is_hidden = update_data.is_hidden
             if update_data.is_hidden:
                 file.public_hash = None

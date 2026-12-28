@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatPersianDate } from '../lib/api';
-import { Copy } from 'lucide-react';
+import { Copy, KeyRound } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 
 const exampleBody = JSON.stringify({url:'https://www.youtube.com/watch?v=...'}, null, 2);
@@ -52,8 +52,8 @@ export default function LinkAutomationSettings({ telegramId }: { telegramId: num
         finally { setBusy(false); }
     }
 
-    return <div className="glass-card rounded-2xl p-4 sm:p-5">
-        <h3 className="font-bold">ارسال لینک با API</h3>
+    return <div className="settings-surface settings-panel">
+        <div className="settings-heading"><span><KeyRound size={20}/></span><h2 className="font-bold">ارسال لینک با API</h2></div>
         <p className="mt-2 text-sm leading-6 text-dark-400">این کلید فقط برای افزودن لینک یوتیوب و اینستاگرام به همین حساب است (آیدی تلگرام: <bdi dir="ltr" className="inline-block">{telegramId}</bdi>). اگر چند حساب داری، برای هر کدام در صفحهٔ همان حساب کلید جدا بساز.</p>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-dark-300">
             <span role="status" className={`rounded-full px-2.5 py-1 ${status?.enabled?'bg-emerald-500/10 text-emerald-300':'bg-white/[.06]'}`}>{status?status.enabled?'فعال':'بدون کلید':error?'نامشخص':'در حال بررسی…'}</span>

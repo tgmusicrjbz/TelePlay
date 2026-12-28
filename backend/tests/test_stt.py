@@ -186,6 +186,41 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["state"], "cancelled")
         self.assertTrue(queue.controls[job.id])
 
+    async def test_direct_stt_uses_private_message_without_creating_library_files(self):
+        from sqlalchemy import select
+        async with async_session() as db:
+            user = User(telegram_id=889900)
+            db.add(user)
+            await db.commit()
+        message = SimpleNamespace(chat=SimpleNamespace(id=user.telegram_id), voice=SimpleNamespace(
+            mime_type="audio/ogg", duration=12), video=None, video_note=None)
+
+        async def download(original, file_name):
+            self.assertIs(original, message)
+            Path(file_name).write_bytes(b"OggS sample")
+            return file_name
+
+        client = SimpleNamespace(get_messages=AsyncMock(return_value=message), download_media=download,
+                                 send_document=AsyncMock())
+        queue = STTQueue(GeminiSTTProvider([]))
+        job = STTJob(user.id, 0, "صدا", None, private_message_id=321, telegram_id=user.telegram_id,
+                     output_mode="temporary")
+        with (
+            patch("app.stt.settings.transcribe_api_key", SecretStr("worker-test")),
+            patch("app.stt.telegram.tg_client", client),
+            patch("app.stt.transcribe_file", new_callable=AsyncMock, return_value="متن کامل."),
+        ):
+            try:
+                await queue.enqueue(job)
+                await queue.queue.join()
+            finally:
+                await queue.stop()
+        client.get_messages.assert_awaited_once_with(user.telegram_id, 321)
+        self.assertEqual(client.send_document.await_args.args[0], user.telegram_id)
+        self.assertEqual((await job_status(job.id, user.id, "stt"))["state"], "done")
+        async with async_session() as db:
+            self.assertIsNone(await db.scalar(select(File.id)))
+
     async def test_worker_only_queue_uploads_long_voice_without_splitting(self):
         async with async_session() as db:
             user = User(telegram_id=778898)

@@ -125,6 +125,7 @@ async def configure_main_client(c) -> None:
         private_commands = [
             BotCommand("start", "باز کردن منوی اصلی"),
             BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد"),
+            BotCommand("clear", "پاک‌سازی گفت‌وگوی خصوصی با ربات"),
             BotCommand("target", "انتخاب محل ذخیرهٔ فایل بعدی"),
             BotCommand("tts", "ساخت صدا از متن"),
             BotCommand("stt", "استخراج متن از صدا"),
@@ -244,8 +245,10 @@ async def get_message_from_channel(message_id: int, channel_id: int | None = Non
     return None if getattr(message, "empty", False) else message
 
 
-async def forward_to_storage_channel(message: Message, channel_id: int | None = None) -> Message:
+async def forward_to_storage_channel(message: Message, channel_id: int | None = None, *, caption: str | None = None) -> Message:
     """Forward a message to the storage channel."""
+    if caption is not None:
+        return await message.copy(storage_channel(channel_id), caption=caption)
     return await message.copy(storage_channel(channel_id))
 
 

@@ -605,6 +605,7 @@ class TTSJob:
     status_message_id: int | None = None
     request_message_id: int | None = None
     id: str = ""
+    output_metadata: dict | None = None
 
 
 class PreviewStore:
@@ -741,6 +742,7 @@ class TTSQueue:
                 output_mode=str(payload.get("output_mode") or "save"),
                 output_chat_id=payload.get("output_chat_id"),
                 api_keys=decrypt_user_keys(user.gemini_api_keys_encrypted),
+                output_metadata=payload.get("output_metadata"),
                 output_caption=payload.get("output_caption"),
                 status_chat_id=payload.get("status_chat_id"),
                 status_message_id=payload.get("status_message_id"),
@@ -780,6 +782,7 @@ class TTSQueue:
             "folder_id": job.folder_id,
             "preferences": job.preferences,
             "output_mode": job.output_mode,
+            "output_metadata": job.output_metadata,
             "output_chat_id": job.output_chat_id,
         }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         for existing_id, status in self.statuses.items():
@@ -803,7 +806,7 @@ class TTSQueue:
                 "text": job.text, "title": job.title, "folder_id": job.folder_id,
                 "preferences": job.preferences, "output_mode": job.output_mode,
                 "output_chat_id": job.output_chat_id,
-                "output_caption": job.output_caption,
+                "output_metadata": job.output_metadata, "output_caption": job.output_caption,
                 "status_chat_id": job.status_chat_id,
                 "status_message_id": job.status_message_id,
                 "request_message_id": job.request_message_id,
@@ -1050,8 +1053,8 @@ class TTSQueue:
                     user_id=user.id, folder_id=folder_id, file_id=media.file_id,
                     file_unique_id=media.file_unique_id, channel_message_id=message.id,
                     storage_channel_id=target_channel, file_name=output_path.name,
-                    description="🤖 تولیدشده با هوش مصنوعی", file_size=media.file_size or os.path.getsize(output_path),
-                    tags_json=json.dumps(["متن‌به‌صدا"], ensure_ascii=False),
+                    description=(job.output_metadata or {}).get("description") or "🤖 تولیدشده با هوش مصنوعی", file_size=media.file_size or os.path.getsize(output_path),
+                    tags_json=json.dumps((job.output_metadata or {}).get("tags") or ["متن‌به‌صدا"], ensure_ascii=False),
                     mime_type=getattr(media, "mime_type", None) or ("audio/ogg" if is_voice else "audio/wav"),
                     file_type="audio", duration=getattr(media, "duration", None),
                     thumbnail_file_id=(select_best_thumbnail(getattr(media, "thumbs", None)).file_id if select_best_thumbnail(getattr(media, "thumbs", None)) else None),
@@ -1061,13 +1064,14 @@ class TTSQueue:
                 await db.refresh(record)
                 try:
                     await telegram.tg_client.copy_message(
-                        job.telegram_id,
+                        job.output_chat_id or job.telegram_id,
                         target_channel,
                         message.id,
                         reply_to_message_id=job.request_message_id,
                     )
                 except Exception:
-                    logger.warning("TTS output was saved but could not be copied to user %s", job.telegram_id, exc_info=True)
+                    self.statuses[job.id].update(delivery_failed=True)
+                    logger.warning("TTS output was saved but could not be copied to chat %s", job.output_chat_id or job.telegram_id, exc_info=True)
                 return record
 
 

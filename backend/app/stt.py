@@ -545,6 +545,8 @@ class STTJob:
     status_message_id: int | None = None
     request_message_id: int | None = None
     id: str = ""
+    output_metadata: dict | None = None
+    private_message_id: int | None = None
 
 
 class STTQueue:
@@ -598,6 +600,8 @@ class STTQueue:
                 stt_model=str(payload.get("stt_model") or settings.gemini_stt_model),
                 text_model=str(payload.get("text_model") or "gemini-3.8-flash"),
                 stt_mode=str(payload.get("stt_mode") or "verbatim"),
+                private_message_id=payload.get("private_message_id"),
+                output_metadata=payload.get("output_metadata"),
                 output_caption=payload.get("output_caption"), status_chat_id=payload.get("status_chat_id"),
                 status_message_id=payload.get("status_message_id"),
                 request_message_id=payload.get("request_message_id"),
@@ -630,10 +634,13 @@ class STTQueue:
         fingerprint = hashlib.sha256(json.dumps({
             "user_id": job.user_id,
             "source_file_id": job.source_file_id,
+            "private_message_id": job.private_message_id,
+            "telegram_id": job.telegram_id,
             "folder_id": job.folder_id,
             "prompt": job.prompt,
             "post_prompts": job.post_prompts or [],
             "output_mode": job.output_mode,
+            "output_metadata": job.output_metadata,
             "stt_model": job.stt_model,
             "text_model": job.text_model,
             "stt_mode": job.stt_mode,
@@ -651,10 +658,11 @@ class STTQueue:
             payload={"id": job.id, "user_id": job.user_id, "source_file_id": job.source_file_id,
                      "title": job.title, "folder_id": job.folder_id, "prompt": job.prompt, "post_prompts": job.post_prompts or [],
                      "output_mode": job.output_mode, "telegram_id": job.telegram_id,
+                     "private_message_id": job.private_message_id,
                      "cleanup_source": job.cleanup_source, "stt_model": job.stt_model,
                      "delete_telegram_source": job.delete_telegram_source,
                      "text_model": job.text_model, "stt_mode": job.stt_mode,
-                     "output_caption": job.output_caption, "status_chat_id": job.status_chat_id,
+                     "output_metadata": job.output_metadata, "output_caption": job.output_caption, "status_chat_id": job.status_chat_id,
                      "status_message_id": job.status_message_id,
                      "request_message_id": job.request_message_id, "fingerprint": fingerprint},
             status=self.statuses[job.id],
@@ -760,8 +768,23 @@ class STTQueue:
         if not provider.api_keys and (not worker_can_transcribe or any(job.post_prompts or [])):
             raise RuntimeError("برای این نوع رونویسی یا ویرایش متن، کلید Gemini لازم است.")
         async with async_session() as db:
-            source = (await db.execute(select(File).where(File.id == job.source_file_id, File.user_id == job.user_id))).scalar_one_or_none()
             user = await db.get(User, job.user_id)
+            message = None
+            if job.private_message_id and user:
+                # Load direct requests in the signed-in user's private chat.
+                # The transient descriptor is never inserted into the library.
+                await db.commit()
+                message = await telegram.tg_client.get_messages(user.telegram_id, job.private_message_id)
+                media = next((getattr(message, kind, None) for kind in ("audio", "voice", "document", "video", "video_note")
+                              if getattr(message, kind, None)), None)
+                if media is None or getattr(message.chat, "id", None) != user.telegram_id:
+                    raise RuntimeError("پیام صوتی اصلی دیگر در دسترس نیست.")
+                mime = getattr(media, "mime_type", None) or ("audio/ogg" if message.voice else "video/mp4")
+                source = File(file_name=getattr(media, "file_name", None) or "audio",
+                              mime_type=mime, duration=getattr(media, "duration", None),
+                              file_type="video" if mime.startswith("video/") or message.video or message.video_note else "audio")
+            else:
+                source = await db.scalar(select(File).where(File.id == job.source_file_id, File.user_id == job.user_id))
             if source is None or user is None:
                 raise RuntimeError("فایل صوتی پیدا نشد.")
             has_audio_variant = source.file_type == "video" and bool(source.audio_variant_message_id)
@@ -771,7 +794,8 @@ class STTQueue:
             )
             message_id = source.audio_variant_message_id if has_audio_variant else source.channel_message_id
             await db.commit()  # Release the connection before external work and status writes.
-            message = await telegram.tg_client.get_messages(channel_id, message_id)
+            if message is None:
+                message = await telegram.tg_client.get_messages(channel_id, message_id)
             if not message:
                 raise RuntimeError("نسخه اصلی فایل در دسترس نیست.")
             with tempfile.TemporaryDirectory(prefix="komod-stt-") as directory:
@@ -902,8 +926,6 @@ class STTQueue:
             timestamp_prompt = "\n".join([job.prompt, *(job.post_prompts or [])])
             markdown = normalize_transcript(markdown, keep_timestamps=prompt_requests_timestamps(timestamp_prompt))
             if job.output_mode == "temporary":
-                self.statuses[job.id].update(state="done", message="متن آماده است", progress=100, content=markdown, finished_at=datetime.utcnow().isoformat())
-                await self._persist_status(job.id)
                 if job.telegram_id:
                     with tempfile.TemporaryDirectory(prefix="komod-stt-preview-") as directory:
                         path = Path(directory) / f"{sanitize_filename(job.title or 'متن')}.md"
@@ -914,12 +936,12 @@ class STTQueue:
                             caption=(job.output_caption if job.output_caption is not None else job.title)[:1024],
                             reply_to_message_id=job.request_message_id,
                         )
+                self.statuses[job.id].update(state="done", message="متن آماده است", progress=100, content=markdown, finished_at=datetime.utcnow().isoformat())
+                await self._persist_status(job.id)
                 return
             self.statuses[job.id].update(state="saving", message="ذخیره Markdown", progress=85)
             await self._persist_status(job.id)
             stored = await self._store(db, user, job, markdown)
-            self.statuses[job.id].update(state="done", message="متن ذخیره شد", progress=100, content=markdown, file_id=stored.id, finished_at=datetime.utcnow().isoformat())
-            await self._persist_status(job.id)
             if job.telegram_id:
                 try:
                     await telegram.tg_client.copy_message(
@@ -929,7 +951,10 @@ class STTQueue:
                         reply_to_message_id=job.request_message_id,
                     )
                 except Exception:
+                    self.statuses[job.id].update(delivery_failed=True)
                     logger.warning("STT output was saved but could not be sent to user %s", job.telegram_id, exc_info=True)
+            self.statuses[job.id].update(state="done", message="متن ذخیره شد", progress=100, content=markdown, file_id=stored.id, finished_at=datetime.utcnow().isoformat())
+            await self._persist_status(job.id)
 
     async def _store(self, db, user: User, job: STTJob, markdown: str) -> File:
         folder_id = job.folder_id
@@ -946,7 +971,7 @@ class STTQueue:
             target = user.storage_channel_id or settings.telegram_storage_channel_id
             message = await telegram.tg_client.send_document(target, str(path), caption=job.title[:1024])
             media = message.document
-            record = File(activity_source="stt",user_id=user.id, folder_id=folder_id, file_id=media.file_id, file_unique_id=media.file_unique_id, channel_message_id=message.id, storage_channel_id=target, file_name=path.name, description="🎙️ رونویسی‌شده با هوش مصنوعی", search_text=markdown, tags_json=json.dumps(["صدا‌به‌متن"], ensure_ascii=False), file_size=media.file_size or os.path.getsize(path), mime_type="text/markdown", file_type="text")
+            record = File(activity_source="stt",user_id=user.id, folder_id=folder_id, file_id=media.file_id, file_unique_id=media.file_unique_id, channel_message_id=message.id, storage_channel_id=target, file_name=path.name, description=(job.output_metadata or {}).get("description") or "🎙️ رونویسی‌شده با هوش مصنوعی", search_text=markdown, tags_json=json.dumps((job.output_metadata or {}).get("tags") or ["صدا‌به‌متن"], ensure_ascii=False), file_size=media.file_size or os.path.getsize(path), mime_type="text/markdown", file_type="text")
             db.add(record); await db.commit(); await db.refresh(record)
             return record
 

@@ -4,6 +4,7 @@ import CoverImage from './CoverImage';
  * FileCard component - displays a single file in grid or list view
  */
 import { memo, useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { useCardHold } from './useCardHold';
 import { Play, MoreVertical, StickyNote, Film, Music, FileText, Image, Star, Pin, Link2 } from 'lucide-react';
 import { TelegramFile, formatPersianDate, formatFileSize, formatDuration, useUpdateFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
@@ -133,9 +134,7 @@ const CardBody = memo(function CardBody({
             <StickyNote aria-hidden="true" className="h-3 w-3"/>رونویسی
         </span>
     );
-    const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const longPressed = useRef(false);
-    useEffect(()=>()=>{if(longPressTimer.current)clearTimeout(longPressTimer.current)},[]);
+    const {held:longPressed, handlers:hold, cancel:cancelHold} = useCardHold(onSelect);
     const toggleFavorite = async (event: React.MouseEvent) => {
         event.stopPropagation();
         await updateFile.mutateAsync({ id: file.id, is_favorite: !file.is_favorite });
@@ -143,6 +142,7 @@ const CardBody = memo(function CardBody({
     };
 
     const handleContextMenu = (e: React.MouseEvent) => {
+        cancelHold();
         e.preventDefault();
         e.stopPropagation();
         if (longPressed.current) return;
@@ -158,11 +158,6 @@ const CardBody = memo(function CardBody({
         if (selectionMode) onSelect(true);
         else onPlay();
     };
-    const beginLongPress = () => {
-        longPressed.current = false;
-        longPressTimer.current = setTimeout(() => { longPressed.current = true; onSelect(true); }, 500);
-    };
-    const endLongPress = () => { if (longPressTimer.current) clearTimeout(longPressTimer.current); longPressTimer.current = null; };
 
     // Generate authenticated stream URL for thumbnail
     const token = localStorage.getItem('access_token');
@@ -207,10 +202,7 @@ const CardBody = memo(function CardBody({
                 data-selected={selected}
                 onClick={handleClick}
                 onContextMenu={handleContextMenu}
-                onPointerDown={beginLongPress}
-                onPointerUp={endLongPress}
-                onPointerCancel={endLongPress}
-                onPointerLeave={endLongPress}
+                {...hold}
                 ref={attach} data-file-id={file.id}
             >
             <BlurredPreview active={Boolean(file.is_blurred)} card compact />
@@ -286,10 +278,7 @@ const CardBody = memo(function CardBody({
             data-selected={selected}
             onClick={handleClick}
             onContextMenu={handleContextMenu}
-            onPointerDown={beginLongPress}
-            onPointerUp={endLongPress}
-            onPointerCancel={endLongPress}
-            onPointerLeave={endLongPress}
+            {...hold}
             ref={attach} data-file-id={file.id}
         >
             <BlurredPreview active={Boolean(file.is_blurred)} card />

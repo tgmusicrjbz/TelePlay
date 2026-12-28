@@ -2,6 +2,7 @@
 Shared business logic and database queries.
 """
 import re
+from contextvars import ContextVar
 from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, exists, and_, or_
@@ -9,6 +10,16 @@ from sqlalchemy.orm import selectinload
 
 from .models import File, WatchProgress, Folder, Playlist
 from .json_fields import load_json_array
+
+remote_library = ContextVar("remote_library", default=False)
+
+
+def media_url(file_id: int, user_id: int, suffix: str = "") -> str:
+    if remote_library.get():
+        return f"/api/v1/stream/{file_id}{suffix}"
+    separator = "&" if "?" in suffix else "?"
+    return f"/api/stream/{file_id}{suffix}{separator}workspace={user_id}"
+
 
 def telegram_text_with_links(value) -> str:
     """Return Telegram text as Markdown so hidden text links survive previews."""
@@ -90,17 +101,17 @@ def add_urls_to_file(file: File) -> dict:
         "is_hidden": bool(file.is_hidden),
         "is_blurred": bool(file.is_blurred),
         "is_shortcut": bool(file.is_shortcut),
-        "audio_stream_url": f"/api/stream/{file.id}/audio?workspace={file.user_id}" if file.audio_variant_message_id else None,
+        "audio_stream_url": media_url(file.id, file.user_id, "/audio") if file.audio_variant_message_id else None,
         "audio_variant_size": file.audio_variant_size,
-        "compatible_video_stream_url": f"/api/stream/{file.id}/compatible?workspace={file.user_id}" if file.compatible_video_message_id else None,
+        "compatible_video_stream_url": media_url(file.id, file.user_id, "/compatible") if file.compatible_video_message_id else None,
         "compatible_video_size": file.compatible_video_size,
         "public_expires_at": file.public_expires_at,
         "public_allow_download": file.public_allow_download,
         "public_view_limit": file.public_view_limit,
         "public_view_count": file.public_view_count,
         "public_password_protected": bool(file.public_password_hash),
-        "stream_url": f"/api/stream/{file.id}?workspace={file.user_id}",
-        "thumbnail_url": f"/api/stream/{file.id}/thumbnail?quality=best&workspace={file.user_id}" if file.thumbnail_file_id else None,
+        "stream_url": media_url(file.id, file.user_id),
+        "thumbnail_url": media_url(file.id, file.user_id, "/thumbnail?quality=best") if file.thumbnail_file_id else None,
         "last_pos": file.watch_progress[0].position if file.watch_progress else 0,
     }
     

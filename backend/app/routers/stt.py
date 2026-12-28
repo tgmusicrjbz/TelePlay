@@ -94,6 +94,12 @@ async def get_refine_job(job_id: str, current_user: User = Depends(get_current_u
 
 @router.post("/jobs", status_code=202)
 async def create_stt_job(payload: STTCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await enqueue_stt_job(payload, current_user, db)
+
+
+async def enqueue_stt_job(
+    payload: STTCreate, current_user: User, db: AsyncSession, *, output_chat_id: int | None = None,
+):
     personal_keys = decrypt_user_keys(current_user.gemini_api_keys_encrypted)
     if not stt_queue.available and not personal_keys:
         raise HTTPException(status_code=503, detail="سرویس رونویسی روی سرور تنظیم نشده است.")
@@ -128,7 +134,7 @@ async def create_stt_job(payload: STTCreate, current_user: User = Depends(get_cu
     job = STTJob(
         user_id=current_user.id, source_file_id=source.id, title=payload.title.strip(),
         folder_id=folder_id, prompt=payload.prompt.strip(), post_prompts=post_prompts,
-        output_mode=payload.output_mode, api_keys=personal_keys,
+        output_mode=payload.output_mode, api_keys=personal_keys, telegram_id=output_chat_id,
         stt_model=stt_model, text_model=text_model,
         stt_mode=preferences["stt_mode"],
     )

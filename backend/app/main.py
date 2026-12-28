@@ -38,6 +38,9 @@ from .routers import files_router, folders_router, streaming_router, auth_router
 from .routers.delivery import router as delivery_router
 from .routers.media_studio import router as media_studio_router
 from .routers.link_automation import router as link_automation_router
+from .routers.remote import api as remote_api
+from .routers.bot_inbox import router as bot_inbox_router
+from .routers.remote_keys import router as remote_keys_router
 
 settings = get_settings()
 
@@ -351,6 +354,9 @@ app.include_router(shares_short_router)
 app.include_router(group_cabinets_router, prefix="/api")
 app.include_router(media_studio_router, prefix="/api")
 app.include_router(link_automation_router, prefix="/api")
+app.include_router(bot_inbox_router, prefix="/api")
+app.include_router(remote_keys_router, prefix="/api")
+app.mount("/api/v1", remote_api)
 
 
 

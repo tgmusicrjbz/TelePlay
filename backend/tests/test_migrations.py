@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20261227_0029"
+HEAD_REVISION = "20261228_0033"
 
 
 def migration_env(database_path: Path) -> dict[str, str]:
@@ -62,6 +62,9 @@ class MigrationTests(unittest.TestCase):
             self.assertTrue({"idx_files_name_page", "idx_files_folder_page",
                              "idx_files_library_page", "idx_watch_file"} <= indexes)
             self.assertIn("users", tables)
+            self.assertIn("remote_api_keys", tables)
+            self.assertIn("bot_chat_messages", tables)
+            self.assertIn("pending_review", blurred_columns["files"])
             self.assertIn("files", tables)
             self.assertIn("artist", blurred_columns["files"])
             self.assertIn("file_activity", tables)
@@ -80,6 +83,26 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("can_create_rooms", user_columns)
             self.assertIn("incoming_file_routing_json", user_columns)
             self.assertIn("queue_visible_to_viewers", room_columns)
+
+    def test_legacy_bot_inbox_excludes_vault_and_temporary_items(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "before-inbox.sqlite"
+            with sqlite3.connect(database) as db:
+                db.executescript("""
+                    CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);
+                    INSERT INTO alembic_version VALUES ('20261228_0032');
+                    CREATE TABLE users (id INTEGER PRIMARY KEY, vault_password_hash TEXT);
+                    INSERT INTO users VALUES (1,NULL),(2,'configured');
+                    CREATE TABLE files (id INTEGER PRIMARY KEY,user_id INTEGER,is_hidden BOOLEAN,is_embedded BOOLEAN);
+                    INSERT INTO files VALUES (1,1,1,0),(2,2,1,0),(3,1,1,0),(4,1,0,0);
+                    CREATE TABLE file_activity (file_id INTEGER,user_id INTEGER,kind TEXT,source TEXT);
+                    INSERT INTO file_activity VALUES (1,1,'add','telegram'),(2,2,'add','telegram'),(4,1,'add','telegram');
+                """)
+            db.close()
+            run_alembic(database, "upgrade", "head")
+            with sqlite3.connect(database) as db:
+                self.assertEqual(db.execute("SELECT id FROM files WHERE pending_review").fetchall(), [(1,)])
+            db.close()
 
     def test_existing_current_schema_is_adopted_without_data_loss(self):
         with tempfile.TemporaryDirectory() as directory:

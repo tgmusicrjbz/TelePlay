@@ -23,6 +23,17 @@ describe('offline mutation queue', () => {
         window.removeEventListener('komod-offline-mutations-changed', listener);
     });
 
+    it('clears finished changes only for the current account', () => {
+        const key = 'komod-offline-mutations-v1';
+        const pending = queueOfflineMutation({entity:'tag', method:'post', url:'/tags'});
+        const other = {...pending, id:'other', userId:43, state:'conflict'};
+        localStorage.setItem(key, JSON.stringify([pending, other, {...pending, id:'failed', state:'error'}]));
+        clearResolvedOfflineMutations();
+        expect(listOfflineMutations()).toEqual([pending]);
+        mocks.user = {id:43};
+        expect(listOfflineMutations()).toEqual([other]);
+    });
+
     it('requires an active account and queues network failures', () => {
         mocks.user = null;
         expect(() => queueOfflineMutation({ entity: 'tag', method: 'post', url: '/tags' })).toThrow('حساب فعال پیدا نشد.');

@@ -1,3 +1,4 @@
+import './chat.css';
 import { Check } from 'lucide-react';
 import {chatPapers, updateAppearance, useAppearance} from '../lib/appearance';
 

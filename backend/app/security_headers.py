@@ -38,6 +38,6 @@ def browser_security_headers(path: str, *, secure: bool) -> dict[str, str]:
     }
     if secure:
         headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    if path.startswith("/api/auth"):
+    if path.startswith(("/api/auth", "/api/v1/", "/api/automation/key")):
         headers["Cache-Control"] = "no-store"
     return headers

@@ -31,8 +31,8 @@ export default function AdminAnalyticsDashboard({people=false}:{people?:boolean}
     const totalBytes=data?.users.reduce((sum,user)=>sum+user.added_bytes,0)||0;
     const totalJobs=daily.reduce((sum,day)=>sum+day.jobs,0);
     const errors=daily.reduce((sum,day)=>sum+day.errors,0);
-    return <section className="min-w-0 rounded-2xl border border-white/[.08] bg-dark-900/70 p-3 sm:p-5">
-        <header className="flex items-center gap-2">
+    return <section className="settings-surface settings-panel">
+        <header className="settings-heading">
             <span className="hidden h-10 w-10 items-center justify-center rounded-xl bg-primary-500/10 text-primary-300 sm:flex">
                 {people?<Users size={20}/>:<Activity size={20}/>}
             </span>
@@ -48,7 +48,7 @@ export default function AdminAnalyticsDashboard({people=false}:{people?:boolean}
             <summary className="cursor-pointer">دانلودها چطور شمرده می‌شوند؟</summary>
             <p className="py-2">حجم و تعداد فایل‌ها وضعیت فعلی کمد را نشان می‌دهند. در بازهٔ انتخابی، دریافت از لینک یا درایو، دانلود روی دستگاه و ذخیرهٔ آفلاین شمرده می‌شوند. پخش آنلاین در این آمار نمی‌آید.</p>
         </details>}
-        <div className="mt-3 grid grid-cols-[repeat(4,minmax(0,1fr))_2.75rem] gap-0.5 rounded-xl bg-dark-950/60 p-1 sm:max-w-md" role="group" aria-label="بازهٔ گزارش">
+        <div className="settings-segments mt-4 grid grid-cols-[repeat(4,minmax(0,1fr))_2.75rem] sm:max-w-md" role="group" aria-label="بازهٔ گزارش">
             {[1,7,30,90].map(value=><button type="button" key={value} aria-pressed={!custom&&days===value} onClick={()=>{setDays(value);setCustom(false)}}
                 className={`min-h-11 rounded-lg text-xs ${!custom&&days===value?'app-control-selected':'text-dark-300 hover:bg-white/5'}`}>
                 {value===1?'امروز':`${fa(value)} روز`}

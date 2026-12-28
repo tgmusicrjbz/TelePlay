@@ -42,6 +42,28 @@ def test_lookup_rejects_ambiguous_versions_and_close_titles():
     assert match_lrclib([track, {**track, "id": 43, "plainLyrics": "متن دیگر"}], name, "خواننده", 181) is None
 
 
+def test_kashoob_search_requires_one_matching_performer_and_title(monkeypatch):
+    from app import lyrics_sources
+
+    def card(track_id, artist):
+        return (
+            f'<div class="content-item"><a href="/audio/{track_id}/sample" title="نمونه"></a>'
+            f'<div class="content-item-body"><div class="meta"><span>{artist} . مناسبت</span>'
+            '</div></div></div>'
+        )
+
+    html = card("other", "مداح دیگر") + card("correct", "مداح")
+    monkeypatch.setattr(lyrics_sources, "read_source", lambda url, *_: (html.encode(), url))
+    fetch = Mock(return_value=lyrics_sources.SourceLyrics("متن نمونه", "https://kashoob.com/audio/correct/sample"))
+    monkeypatch.setattr(lyrics_sources, "fetch_kashoob_lyrics", fetch)
+    assert lyrics_sources.find_kashoob_lyrics([], "نمونه", "مداح") == fetch.return_value
+    fetch.assert_called_once_with(fetch.return_value.url)
+    fetch.reset_mock()
+    html += card("ambiguous", "مداح")
+    assert lyrics_sources.find_kashoob_lyrics([], "نمونه", "مداح") is None
+    fetch.assert_not_called()
+
+
 def test_kashoob_mutation_checks_signed_in_user_before_fetch(monkeypatch):
     from app.routers import files
 

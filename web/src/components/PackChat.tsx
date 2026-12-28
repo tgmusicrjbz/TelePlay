@@ -1,3 +1,4 @@
+import './chat.css';
 import { chatUrl } from './ChatThumbnail';
 import { useAppearance } from '../lib/appearance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -261,7 +262,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                         const cover=chatUrl(box.cover_url);
                         return <div key={'box-'+box.id}>{divider}
                             <button type="button" disabled={Boolean(selected)} onClick={()=>openBox?.(box.id)}
-                                className="chat-message flex min-h-20 w-80 max-w-[94%] items-center gap-3 rounded-2xl rounded-br-sm p-2 text-right disabled:opacity-60">
+                                className="chat-message flex min-h-20 w-[22rem] max-w-[97%] items-center gap-3 rounded-2xl rounded-br-sm p-2 text-right disabled:opacity-60">
                                 <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-200">
                                     {cover&&!box.is_blurred?<img loading="lazy" alt="" src={cover} className="h-full w-full object-cover"/>:<Boxes/>}
                                 </span>
@@ -285,8 +286,8 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                     return <div key={item.id}>
                         {divider}
                         <article data-selected={selected?.has(item.id)}
-                            style={video?{width:'min(78vw,26rem,'+Math.max(20,ratio*46)+'dvh)'}:undefined}
-                            className="chat-message relative w-fit min-w-[10rem] max-w-[94%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[78%]"
+                            style={video?{width:`min(86vw, 29rem, ${Math.max(22, ratio * (ratio < 1 ? 57 : 49))}dvh)`}:undefined}
+                            className="chat-message relative w-fit min-w-[10rem] max-w-[97%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[83%]"
                             onPointerDown={e=>{
                                 cancelHold();
                                 held.current=false;
@@ -316,7 +317,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                                 }
                             }}>
                             {(!isText||!body)&&<button type="button" className={video?'relative block w-full overflow-hidden rounded-xl':visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
-                                <span style={video?{aspectRatio:ratio}:undefined} className={video?'relative grid max-h-[48dvh] w-full place-items-center overflow-hidden bg-black/60 [&>img]:absolute [&>img]:object-contain':visual?'relative grid max-w-full place-items-center overflow-hidden bg-dark-950/40 '+(sticker?'h-40 w-40':'h-[clamp(10rem,32dvh,21rem)] w-[min(78vw,26rem)]'):'relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-100'}>
+                                <span style={video?{aspectRatio:ratio}:undefined} className={video?'relative grid max-h-[58dvh] w-full place-items-center overflow-hidden bg-black/60 [&>img]:absolute [&>img]:object-contain':visual?'relative grid max-w-full place-items-center overflow-hidden bg-dark-950/40 '+(sticker?'h-40 w-40':'h-[clamp(10rem,32dvh,21rem)] w-[min(83vw,28rem)]'):'relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-100'}>
                                     {visual||playable||file.thumbnail_url?thumbnail(file):<Icon size={22}/>}
                                     {playable&&<Play className="chat-play absolute rounded-full bg-black/60 p-2 text-white" size={visual?44:34} fill="currentColor"/>}
                                     {visual&&file.duration?<bdi dir="ltr" className="dark-media-overlay absolute left-2 top-2 rounded-md bg-black/65 px-2 text-xs text-white">{formatDuration(file.duration)}</bdi>:null}
@@ -326,7 +327,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                                 </span>
                             </button>}
                             {content&&<div dir="auto" className="chat-body select-text whitespace-pre-wrap px-3 pt-2 text-[15px] leading-7 [overflow-wrap:anywhere]"><MarkdownInline content={content}/></div>}
-                            {tags.length>0&&<div className="flex flex-wrap gap-2 px-3 pt-1">{tags.map(t=><button className="text-sm text-primary-200" key={t} onClick={()=>{setTag(t);setSearchOpen(true)}}>#{t}</button>)}</div>}
+                            {tags.length>0&&<div className="flex flex-wrap gap-2 px-3 pt-1">{tags.map(t=><button className="min-w-0 text-sm text-primary-200 [overflow-wrap:anywhere]" key={t} onClick={()=>{setTag(t);setSearchOpen(true)}}>#{t}</button>)}</div>}
                             <footer className="flex flex-wrap items-center gap-0.5 px-1 text-xs text-dark-300">
                                 {selected&&<input type="checkbox" className="mx-2 h-5 w-5 accent-primary-500" aria-label={'انتخاب '+file.file_name} checked={selected.has(item.id)} onChange={()=>toggle(item.id)}/>}
                                 {!selected&&<>

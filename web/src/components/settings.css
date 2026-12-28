@@ -1,0 +1,86 @@
+/* Settings share the same surfaces and focus treatment in both design modes. */
+.settings-surface {
+    min-width: 0;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--ny-panel, 1rem);
+    background: var(--ny-card-bg, rgb(var(--dark-900) / .75));
+    overflow-wrap: anywhere;
+}
+.settings-panel {
+    padding: clamp(14px, 2vw, 22px);
+}
+.settings-heading {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    min-width: 0;
+}
+.settings-heading > span:first-child {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--ny-control, .75rem);
+    color: rgb(var(--accent-ink, var(--primary-200)));
+    background: var(--ny-soft, rgb(var(--primary-500) / .12));
+}
+.settings-heading p { line-height: 1.65; }
+.settings-surface :where(label, .grid > *, .select-trigger, input, textarea) { min-width: 0; }
+.settings-surface :where(input, textarea) { max-width: 100%; }
+.settings-segments {
+    gap: 4px;
+    border-radius: var(--ny-panel, 1rem);
+    border: 1px solid var(--surface-border);
+    padding: 5px;
+    background: var(--ny-input-bg, rgb(var(--dark-950) / .5));
+}
+.settings-segments > button {
+    min-height: var(--ny-target, 44px);
+    border-radius: var(--ny-control, .75rem);
+    min-width: 0;
+}
+.settings-segments > button:hover:not(.app-control-selected) { background: rgb(var(--primary-500) / .07); }
+/* A single focus ring uses the active tab override, including custom accents. */
+:root .settings-page input.settings-search:focus {
+    border-color: var(--ny-accent, rgb(var(--primary-500)));
+    outline: 2px solid var(--ny-accent, rgb(var(--primary-500)));
+    outline-offset: -2px;
+    box-shadow: none;
+}
+:root.ny .settings-page :is(.input, .select-trigger):not(.settings-search):focus,
+:root.ny .speech-editor :is(.input, textarea):focus {
+    border-color: var(--ny-accent, rgb(var(--primary-500)));
+    outline: 2px solid var(--ny-accent, rgb(var(--primary-500)));
+    outline-offset: 2px;
+    box-shadow: none;
+}
+:root.ny .settings-page :is(button, summary, a):focus-visible {
+    outline-color: var(--ny-accent);
+}
+/* The fullscreen editor owns the viewport, including the desktop rail area. */
+body:has(.modal-surface .speech-editor) .komod-side-rail { visibility: hidden; }
+.modal-surface:has(> .speech-editor) {
+    min-width: 0;
+    max-width: 100%;
+    background: var(--ny-bg-color, rgb(var(--dark-950)));
+}
+.speech-editor > .grid { width: 100%; }
+.speech-editor :is(textarea, [dir="auto"]) { overflow-wrap: anywhere; }
+
+/* Keep enough lines visible when the theme sets a shared minimum field height. */
+.settings-page .settings-surface textarea.input { min-height: 7rem; }
+.settings-page :is(#admin-bot-messages, #delivery-captions, #files-link-caption) textarea.input { min-height: 11rem; }
+@media (max-width: 639px) {
+    .settings-page[data-settings-view="links"] .settings-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+    }
+    .settings-page[data-settings-view="links"] .settings-tabs button {
+        padding-inline: .25rem;
+        font-size: .8rem;
+        white-space: normal;
+    }
+    .settings-page[data-settings-view="links"] .settings-tabs button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

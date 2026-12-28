@@ -85,4 +85,8 @@ export async function syncOfflineMutations(request:MutationRequester):Promise<{s
     }finally{syncing=false}
 }
 
-export function clearResolvedOfflineMutations(){writeAll(readAll().filter(item=>item.state==='queued'))}
+export function clearResolvedOfflineMutations(){
+    const userId=cachedCurrentUser()?.id;
+    if(!userId)return;
+    writeAll(readAll().filter(item=>item.userId!==userId||item.state==='queued'));
+}

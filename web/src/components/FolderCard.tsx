@@ -5,7 +5,8 @@ import DrawerIcon from './DrawerIcon';
 /**
  * FolderCard component - displays a folder in grid or list view with drag-drop support
  */
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { useCardHold } from './useCardHold';
 import { Folder as FolderIcon, MoreVertical, Pin, Star } from 'lucide-react';
 import { Folder } from '../lib/api';
 import { useAppStore } from '../lib/store';
@@ -27,8 +28,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
     const showMenu = useAppStore(state=>state.activeContextMenu?.type==='folder'&&state.activeContextMenu.item.id===folder.id);
     const setActiveContextMenu = useAppStore(state=>state.setActiveContextMenu);
     const cardDisplay=useCardDisplayPreferences(viewMode==='list');
-    const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const longPressed = useRef(false);
+    const {held:longPressed, handlers:hold, cancel:cancelHold} = useCardHold(onSelect);
     const token = localStorage.getItem('access_token') || '';
     const coverUrl = folder.cover_url ? `${folder.cover_url}${folder.cover_url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}` : null;
     const folderColor = folder.color || undefined;
@@ -41,6 +41,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
     // Check if this folder's context menu is active
 
     const handleContextMenu = (e: React.MouseEvent) => {
+        cancelHold();
         e.preventDefault();
         e.stopPropagation();
         if (longPressed.current) return;
@@ -57,12 +58,6 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
             onOpen();
         }
     };
-    const beginLongPress = () => {
-        if (!onSelect) return;
-        longPressed.current = false;
-        longPressTimer.current = setTimeout(() => { longPressed.current = true; onSelect(true); }, 500);
-    };
-    const endLongPress = () => { if (longPressTimer.current) clearTimeout(longPressTimer.current); longPressTimer.current = null; };
 
     const handleSelectClick = (e: React.MouseEvent) => {
         e.preventDefault();
@@ -112,10 +107,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
                 data-selected={Boolean(selected)}
                 onClick={handleClick}
                 onContextMenu={handleContextMenu}
-                onPointerDown={beginLongPress}
-                onPointerUp={endLongPress}
-                onPointerCancel={endLongPress}
-                onPointerLeave={endLongPress}
+                {...hold}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
@@ -181,10 +173,7 @@ export default function FolderCard({ folder, viewMode, selected, selectionMode =
             data-selected={Boolean(selected)}
             onClick={handleClick}
             onContextMenu={handleContextMenu}
-            onPointerDown={beginLongPress}
-            onPointerUp={endLongPress}
-            onPointerCancel={endLongPress}
-            onPointerLeave={endLongPress}
+            {...hold}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}

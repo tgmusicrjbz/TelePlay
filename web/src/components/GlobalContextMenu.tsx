@@ -1,5 +1,6 @@
 import OpenModeActions from './OpenModeActions';
 import ActionTile from './ActionTile';
+import { useSheetDrag } from './useSheetDrag';
 import { drawerIconChoices } from './DrawerIcon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppStore } from '../lib/store';
@@ -62,8 +63,16 @@ export default function GlobalContextMenu({activeContextMenu}: {activeContextMen
     const [showMore, setShowMore] = useState(false);
     const extraActions = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
-        if (showMore) extraActions.current?.scrollIntoView({ block: 'nearest' });
-    }, [showMore]);
+        const extra = extraActions.current;
+        if (!showMore || !extra) return;
+        if (!isMobile) { extra.scrollIntoView({block:'nearest'}); return; }
+        // Reveal the first row of extra actions without scrolling the page.
+        const list = extra.parentElement;
+        if (list) {
+            const gap = extra.getBoundingClientRect().top + 80 - list.getBoundingClientRect().bottom;
+            if (gap > 0) list.scrollTop += gap;
+        }
+    }, [showMore, isMobile]);
     const [showFolderAppearance, setShowFolderAppearance] = useState(false);
     const [showShareSettings, setShowShareSettings] = useState(false);
     const savedShareDefaults = (() => {
@@ -105,8 +114,10 @@ export default function GlobalContextMenu({activeContextMenu}: {activeContextMen
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, [activeContextMenu, setActiveContextMenu]);
 
-    if (!activeContextMenu) return null;
     const isMultiSelect = selectedFileIds.size > 1 && activeContextMenu.type === 'file' && selectedFileIds.has(activeContextMenu.item.id);
+    const toggleMore = useSheetDrag(menuRef, isMobile, () => setActiveContextMenu(null),
+        !isMultiSelect && (!readOnlyWorkspace || activeContextMenu.type === 'file')
+            ? {expanded: showMore, change: setShowMore} : undefined);
     const handleAction = (action: () => void) => {
         action();
         setActiveContextMenu(null);
@@ -299,7 +310,7 @@ export default function GlobalContextMenu({activeContextMenu}: {activeContextMen
                 <div className="min-w-0 flex-1 pt-1"><p className="text-[10px] text-dark-500">{file?'گزینه‌های فایل':'گزینه‌های کشو'}</p><strong dir="auto" className="block truncate text-right text-sm">{file?.file_name||folder?.name}</strong></div>
                 <button className="btn-icon h-9 w-9" aria-label="بستن منو" onClick={()=>setActiveContextMenu(null)}><X className="h-4 w-4"/></button>
             </header>
-            <div className="min-h-0 overflow-y-auto p-3">
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
                 {isMultiSelect ? <div className="space-y-3"><p className="rounded-xl bg-primary-500/10 px-3 py-2 text-sm text-primary-200">{selectedFileIds.size.toLocaleString('fa-IR')} فایل انتخاب شده</p><div className="grid grid-cols-2 gap-2"><ActionTile icon={<Send/>} label="ارسال به تلگرام" onClick={()=>void handleSendToTelegram(selectedFiles)}/>{!readOnlyWorkspace&&<><ActionTile icon={<UploadCloud/>} label="ارسال به گوگل درایو" onClick={()=>handleSendToDrive(selectedFiles)}/><ActionTile icon={<Boxes/>} label="افزودن به جعبه" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-add-to-pack',{detail:{fileIds:[...selectedFileIds]}}));setActiveContextMenu(null)}}/><ActionTile icon={<FolderInput/>} label="جابه‌جایی" onClick={()=>handleAction(()=>setMoveFiles(selectedFiles))}/><OpenModeActions files={selectedFiles} layout="tiles" close={()=>setActiveContextMenu(null)}/></>}</div></div> : file ? <>
                     <div className="grid grid-cols-2 gap-2">
                         {playable&&<ActionTile icon={<Play/>} label="پخش" onClick={()=>handleAction(()=>handlePlay(file))}/>}
@@ -371,7 +382,7 @@ export default function GlobalContextMenu({activeContextMenu}: {activeContextMen
             {(!readOnlyWorkspace || (file && !isMultiSelect)) && <div className="context-footer grid shrink-0 grid-cols-2 gap-2 border-t border-white/[.08] p-3">
                     {!isMultiSelect && <ActionTile icon={showMore ? <ChevronUp/> : <ChevronDown/>}
                         label={showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'} expanded={showMore}
-                        onClick={() => setShowMore(value => !value)}/>}
+                        onClick={toggleMore}/>}
                     {shareActive && folderShareAction}
                     {deletion}
             </div>}

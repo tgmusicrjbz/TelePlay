@@ -1,4 +1,5 @@
 import { slideSheet } from './SheetPresence';
+import { useSheetDrag } from './useSheetDrag';
 import { useLayoutEffect, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Minimize2, X } from 'lucide-react';
@@ -45,9 +46,11 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
         slide.current = slideSheet(dialog, false, slide.current);
         if (!slide.current) { closeRef.current(); return; }
         dialog.inert = true;
-        dialog.parentElement?.animate([{opacity:1},{opacity:0}], {duration:280, fill:'forwards'});
+        const backdrop = dialog.parentElement;
+        if (backdrop) backdrop.animate([{opacity:getComputedStyle(backdrop).opacity},{opacity:0}], {duration:220, fill:'both'});
         slide.current.onfinish = () => closeRef.current();
     };
+    useSheetDrag(dialogRef, !fullscreen && window.innerWidth < 640, dismiss, undefined, true);
     const titleId = useId();
     const subtitleId = useId();
     useEffect(() => { closeRef.current = onClose; }, [onClose]);
@@ -83,7 +86,7 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
         <div className={`modal-backdrop fixed inset-0 flex items-end justify-center ${fullscreen ? '' : 'sm:items-center sm:p-4'}`} style={viewport ? { zIndex, top: viewport.top, bottom: 'auto', height: viewport.height } : { zIndex }} onMouseDown={dismiss}>
             <section ref={dialogRef} tabIndex={-1} dir="rtl" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={subtitle ? subtitleId : undefined} className={`modal-surface flex w-full ${widths[width]} flex-col overflow-hidden outline-none ${fullscreen ? '' : 'max-h-[92dvh] rounded-t-3xl sm:rounded-3xl'} ${viewport ? '!max-h-full' : ''}`} onMouseDown={event => event.stopPropagation()}>
                 {danger && <div className="h-1 shrink-0 bg-gradient-to-l from-red-400 via-red-500 to-orange-400" />}
-                {!fullscreen && <span aria-hidden="true" className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/15 sm:hidden" />}
+                {!fullscreen && <div data-sheet-handle aria-hidden="true" className="flex h-5 shrink-0 items-center justify-center sm:hidden"><span className="h-1 w-10 rounded-full bg-white/15"/></div>}
                 <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3 sm:px-5 sm:py-3.5" style={back?{paddingTop:'calc(.75rem + env(safe-area-inset-top))'}:undefined}>
                     {icon && <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${danger ? 'bg-red-500/10 text-red-300' : 'bg-primary-500/10 text-primary-300'} [&>svg]:h-5 [&>svg]:w-5`}>{icon}</span>}
                     <span className="min-w-0 flex-1"><strong id={titleId} className={`line-clamp-2 block break-words text-base leading-6 sm:truncate ${danger ? 'text-red-300' : 'text-white'}`}>{title}</strong>{subtitle && <small id={subtitleId} className="mt-0.5 line-clamp-2 block break-words text-xs leading-5 text-dark-400 sm:mt-1">{subtitle}</small>}</span>

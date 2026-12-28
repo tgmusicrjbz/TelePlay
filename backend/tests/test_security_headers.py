@@ -12,6 +12,8 @@ def test_csp_blocks_inline_scripts_and_untrusted_frames():
 
 
 def test_https_and_auth_responses_get_stricter_headers():
+    for path in ("/api/automation/key", "/api/v1/files"):
+        assert browser_security_headers(path, secure=True)["Cache-Control"] == "no-store"
     headers = browser_security_headers("/api/auth/me", secure=True)
     assert headers["Cache-Control"] == "no-store"
     assert headers["Strict-Transport-Security"].startswith("max-age=31536000")

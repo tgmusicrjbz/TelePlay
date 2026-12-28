@@ -1644,6 +1644,50 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({item.file.id for item in shuffled.items}, {item.id for item in media})
             self.assertEqual([item.position for item in shuffled.items], [0, 1, 2])
 
+    async def test_forwarded_kashoob_audio_strips_caption_before_copy_for_allowed_user(self):
+        from sqlalchemy.orm import undefer
+        from app.telegram import build_clients
+        build_clients()
+        from app import bot
+        from app.lyrics_sources import SourceLyrics
+
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+        sender = SimpleNamespace(id=user.telegram_id, username=None, first_name=None, last_name=None)
+        media = SimpleNamespace(file_id="audio", file_unique_id="forwarded-kashoob", file_size=8,
+                                mime_type="audio/mpeg", file_name="track.mp3", duration=30)
+        message = SimpleNamespace(
+            id=10, from_user=sender, chat=SimpleNamespace(id=sender.id), audio=media,
+            forward_origin=SimpleNamespace(chat=SimpleNamespace(username="Kashoob_Media")),
+            caption="کپشن کانال #تبلیغ",
+        )
+        storage = AsyncMock(return_value=SimpleNamespace(id=903, audio=media))
+        status = SimpleNamespace(edit=AsyncMock(), id=5, chat=message.chat)
+        source = SourceLyrics("متن نمونه", "https://kashoob.com/audio/Ab12")
+
+        with (
+            patch("app.config.Settings.can_attach_kashoob_lyrics", side_effect=[True, False]),
+            patch.object(bot, "get_or_create_user", AsyncMock(return_value=user)),
+            patch.object(bot, "get_active_drawer_id", AsyncMock(return_value=None)),
+            patch.object(bot, "forward_to_storage_channel", storage),
+            patch.object(bot, "resolve_kashoob_forward", AsyncMock(return_value=(source, "مداح"))) as lookup,
+            patch.object(bot, "delete_preview_later", AsyncMock()),
+        ):
+            saved = await bot._handle_file_impl(None, message, status, show_editor=False)
+            ordinary = await bot._handle_file_impl(None, message, status, show_editor=False)
+
+        lookup.assert_awaited_once_with(message, media)
+        storage.assert_awaited_once_with(message, saved.storage_channel_id, caption="")
+        async with async_session() as db:
+            files = (await db.scalars(select(File).where(File.id.in_([saved.id, ordinary.id]))
+                .options(undefer(File.custom_lyrics), undefer(File.lyrics_source_url))
+                .order_by(File.id))).all()
+        self.assertIsNone(files[0].description)
+        self.assertEqual(files[0].tags_json, "[]")
+        self.assertEqual(files[0].custom_lyrics, source.text)
+        self.assertEqual(files[0].lyrics_source_url, source.url)
+        self.assertIsNone(files[1].custom_lyrics)
+
     async def test_web_upload_sends_media_to_storage_and_creates_file(self):
         media = SimpleNamespace(
             file_id="telegram-file",
@@ -2130,6 +2174,133 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("کمد خودت", private_text)
         self.assertIn("در کمد خودت ذخیره شد", group_text)
 
+    async def test_bot_inbox_is_owner_only_and_requires_pending_marker(self):
+        from app.routers.bot_inbox import inbox, review, ReviewChange, count_inbox
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            other = User(telegram_id=222)
+            db.add(other)
+            await db.flush()
+            a, b, vault = [self.make_file(user.id, self.child_id, mid) for mid in (21, 22, 23)]
+            foreign = self.make_file(other.id, None, 24)
+            for file in (a, b, vault, foreign):
+                file.is_hidden = True
+                file.pending_review = file is not vault
+            a.tags_json = '["keep"]'
+            a.description = b.description = "old"
+            db.add_all([a,b,vault,foreign,BotUserState(user_id=user.id, upload_drawer_id=self.folder_id)])
+            await db.commit()
+            result = await inbox(db, user)
+            self.assertEqual(result["destination"], "Parent / Target")
+            self.assertEqual([f["id"] for f in result["items"]], [b.id,a.id])
+            self.assertEqual(await count_inbox(db,user), 2)
+            for invalid in (foreign.id, vault.id, self.direct_file_id):
+                with self.assertRaises(HTTPException):
+                    await review(ReviewChange(ids=[a.id,invalid], action="approve"), db, user)
+                self.assertTrue(a.pending_review)
+            with self.assertRaises(HTTPException):
+                await review(ReviewChange(ids=[a.id], action="edit", folder_id=99999), db, user)
+            await review(ReviewChange(ids=[a.id], action="edit", file_name="new.txt"), db, user)
+            self.assertEqual(a.file_name, "new.txt")
+            self.assertEqual(a.description, "old")
+            await review(ReviewChange(ids=[a.id,b.id], action="approve", description=None,
+                         tags=["tag","KEEP"], tag_mode="add", folder_id=self.parent_id, is_pinned=True), db, user)
+            self.assertEqual(json.loads(a.tags_json), ["keep","tag"])
+            for file in (a, b):
+                self.assertIsNone(file.description)
+                self.assertFalse(file.is_hidden or file.pending_review)
+                self.assertEqual(file.folder_id, self.parent_id)
+                self.assertTrue(file.is_pinned)
+            self.assertEqual(await count_inbox(db,user), 0)
+            with self.assertRaises(HTTPException):
+                await review(ReviewChange(ids=[a.id], action="delete"), db, user)
+
+    async def test_inbox_delete_keeps_shared_storage_and_chat(self):
+        from app.routers.bot_inbox import review, ReviewChange
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            user.delete_storage_files = True
+            a, b = [self.make_file(user.id, self.child_id, mid) for mid in (101, 303)]
+            for file in (a,b):
+                file.is_hidden = file.pending_review = True
+            db.add_all([a,b])
+            await db.commit()
+            with patch("app.telegram.delete_from_storage_channel", new_callable=AsyncMock, return_value=True) as remove:
+                await review(ReviewChange(ids=[a.id,b.id],action="delete"),db,user)
+                remove.assert_awaited_once_with([303],None)
+            self.assertIsNotNone(await db.get(File, self.direct_file_id))
+            self.assertIsNone(await db.get(File, b.id))
+
+    async def test_clear_private_chat_never_guesses_message_ids(self):
+        from app.bot_chat import remember_messages, clear_private_chat, remember_sent
+        from pyrogram import raw
+        client = SimpleNamespace(me=SimpleNamespace(id=9),delete_messages=AsyncMock(return_value=2))
+        async with async_session() as db:
+            db.add(ProcessingJob(id="transcribing",user_id=self.user_id,kind="stt",state="queued",
+                                 payload_json='{"private_message_id":20}'))
+            await db.commit()
+        await remember_messages(client,111,[10,20,40])
+        await remember_messages(client,222,[11])
+        await remember_sent(client,SimpleNamespace(peer=raw.types.InputPeerUser(user_id=111,access_hash=1)),
+                            raw.types.UpdateShortSentMessage(id=30, pts=1, pts_count=1, date=1))
+        self.assertEqual(await clear_private_chat(client,111,through=30),dict(deleted=2,failed=0,waiting=1))
+        client.delete_messages.assert_awaited_once_with(111,[10,30],revoke=True)
+        await clear_private_chat(client,111)
+        client.delete_messages.assert_awaited_with(111,[40],revoke=True)
+        await clear_private_chat(client,222)
+        client.delete_messages.assert_awaited_with(222,[11],revoke=True)
+
+    async def test_caption_commands_do_not_store_media_by_default(self):
+        from app.telegram import build_clients
+        build_clients()
+        from app import bot
+        from app.caption_metadata import command_options
+        opts = command_options("[دستور: stt save]\n[ذخیره]\n[کشو: Parent/Target]\n[تگ: یک، دو]\nخلاصه کن")
+        self.assertTrue(opts["save_source"])
+        self.assertEqual(opts["mode"], "save")
+        self.assertEqual(opts["tags"], ["یک","دو"])
+        self.assertEqual(opts["clean_caption"], "خلاصه کن")
+        self.assertNotIn("خلاصه", opts["source_caption"])
+        self.assertEqual(command_options("/tts\n#کلاس #درس")["clean_caption"], "")
+        message = SimpleNamespace(id=41, chat=SimpleNamespace(id=111), text=None,
+            from_user=SimpleNamespace(id=111,username="test",first_name="A",last_name=None),
+            document=SimpleNamespace(file_name="doc.txt",mime_type="text/plain"), reply=AsyncMock(),
+            reply_to_message=None, caption="/tts\n[نام: جلسه]\n[تگ: آموزش]")
+        for command in ("/tts","/stt","/link","/drive","[دستور: myfiles]"):
+            await bot.handle_file(None, SimpleNamespace(caption=command))
+        client = SimpleNamespace(download_media=AsyncMock(return_value=io.BytesIO(b"voice content")))
+        with patch.object(type(bot.tts_queue),"available",new_callable=PropertyMock,return_value=True), \
+             patch.object(bot.tts_queue,"enqueue",new_callable=AsyncMock,return_value=1) as enqueue, \
+             patch.object(bot,"acknowledge_request",new_callable=AsyncMock), \
+             patch.object(bot,"consume_tts_quota",new_callable=AsyncMock):
+            await bot.tts_command(client,message)
+            job = enqueue.await_args.args[0]
+            self.assertEqual(job.text,"voice content")
+            self.assertEqual(job.title,"جلسه")
+            self.assertEqual(job.output_mode,"telegram")
+            self.assertEqual(job.output_metadata["tags"],["آموزش"])
+            message.caption="/tts save\n[کشو: Parent/Target]"
+            await bot.tts_command(client,message)
+            self.assertEqual(enqueue.await_args.args[0].folder_id,self.folder_id)
+            self.assertEqual(enqueue.await_args.args[0].output_mode,"save")
+        message.caption="/stt\n[نام: جلسه]\nخلاصه"
+        message.document=None
+        message.audio=SimpleNamespace(file_unique_id="input",mime_type="audio/ogg",file_id="a",duration=10)
+        message.voice=message.video=message.video_note=None
+        with patch.object(type(bot.stt_queue),"available",new_callable=PropertyMock,return_value=True), \
+             patch.object(bot.stt_queue,"enqueue",new_callable=AsyncMock,return_value=1) as enqueue, \
+             patch.object(bot,"forward_to_storage_channel",new_callable=AsyncMock) as forward, \
+             patch.object(bot,"acknowledge_request",new_callable=AsyncMock), \
+             patch.object(bot,"consume_stt_quota",new_callable=AsyncMock):
+            await bot.stt_command(client,message)
+            job=enqueue.await_args.args[0]
+            forward.assert_not_awaited()
+            self.assertEqual(job.private_message_id, message.id)
+            self.assertEqual(job.prompt,"خلاصه")
+            self.assertEqual(job.output_mode,"temporary")
+            async with async_session() as db:
+                self.assertIsNone(await db.get(File,job.source_file_id))
+
     async def test_telegram_upload_uses_selected_upload_drawer(self):
         from app.telegram import build_clients
         build_clients()
@@ -2155,6 +2326,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             saved = (await db.execute(select(File).where(File.channel_message_id == 902))).scalar_one()
             self.assertEqual(saved.folder_id, self.folder_id)
             self.assertTrue(saved.is_hidden)
+            self.assertTrue(saved.pending_review)
             saved_id = saved.id
         self.assertIn("کشو: Target", status.edit.await_args.args[0])
         callback = SimpleNamespace(data=f"saveedit:done:{saved_id}", from_user=SimpleNamespace(id=111),
@@ -2551,7 +2723,7 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         private_commands, group_commands = command_sets[-2:]
         self.assertEqual(
             [command.command for command in private_commands],
-            ["start", "save", "target", "tts", "stt", "link", "help"],
+            ["start", "save", "clear", "target", "tts", "stt", "link", "help"],
         )
         self.assertEqual(
             [command.command for command in group_commands],

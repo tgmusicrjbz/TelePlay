@@ -11,7 +11,7 @@ from ..schemas import (
     FileDescriptionUpdate, FileResponse, PackAddItems, PackCreate, PackItemResponse, PackRemoveItems, PackReorder,
     PackResponse, PackSummary, PackUpdate,
 )
-from ..services import add_urls_to_file
+from ..services import add_urls_to_file, media_url
 
 
 def _reject_shared_workspace(request: Request) -> None:
@@ -33,11 +33,10 @@ def _pack_summary(pack: Pack) -> PackSummary:
 
 def _summarize_files(pack, files):
     visual = [item for item in files if item.file_type in ("image", "video") and item.thumbnail_file_id]
-    previews = [f"/api/stream/{file.id}/thumbnail?quality=best&workspace={pack.user_id}" for file in visual[:4]]
+    previews = [media_url(file.id, pack.user_id, "/thumbnail?quality=best") for file in visual[:4]]
     custom_cover_id = pack.cover_file_id if pack.cover_file and not pack.cover_file.is_hidden else None
     if custom_cover_id:
-        cover_path = f"/api/stream/{custom_cover_id}/thumbnail?quality=best" if pack.cover_file.thumbnail_file_id else f"/api/stream/{custom_cover_id}"
-        cover_url = f"{cover_path}{'&' if '?' in cover_path else '?'}workspace={pack.user_id}"
+        cover_url = media_url(custom_cover_id, pack.user_id, "/thumbnail?quality=best" if pack.cover_file.thumbnail_file_id else "")
     else:
         cover_url = previews[0] if previews else None
     counts: dict[str, int] = {}

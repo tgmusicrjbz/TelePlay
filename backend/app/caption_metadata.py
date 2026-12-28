@@ -57,7 +57,7 @@ def remove_tags_from_caption(caption: str | None, names: list[str] | set[str]) -
 
 
 CAPTION_DIRECTIVE_RE = re.compile(
-    r"^\s*\[(کشو|پوشه|folder|نام|title|تگ(?:‌|\s)*ها?|برچسب(?:‌|\s)*ها?|tags?|توضیح|description)\s*[:：=]\s*(.*?)\]\s*$",
+    r"^\s*\[(کشو|پوشه|folder|نام|title|تگ(?:(?:‌|\s)*ها)?|برچسب(?:(?:‌|\s)*ها)?|tags?|توضیح|description)\s*[:：=]\s*(.*?)\]\s*$",
     flags=re.IGNORECASE,
 )
 
@@ -96,3 +96,55 @@ def parse_file_caption(caption: str | None, excluded_tags: list[str] | None = No
             seen.add(key)
     values.update(description=description[:1024] or None, tags=tags[:20], clean_caption=clean_caption)
     return values
+
+
+COMMAND_LINE = re.compile(r"^\s*\[(?:دستور|command)\s*[:：=]\s*/?([a-z][a-z0-9_]*(?:\s+.*?)?)\]\s*$", re.I)
+SAVE_SOURCE = re.compile(r"^\s*\[(?:ذخیره|save)\]\s*$", re.I)
+
+
+def normalize_command_caption(caption: str) -> str:
+    """Accept a command directive on its own line, or a standard leading slash."""
+    lines = caption.strip().splitlines()
+    if lines and not lines[0].startswith("/"):
+        for index, line in enumerate(lines):
+            if match := COMMAND_LINE.match(line):
+                lines.pop(index)
+                lines.insert(0, "/" + match[1])
+                break
+    return "\n".join(lines)
+
+
+def command_options(caption: str, excluded_tags=None) -> dict:
+    lines = normalize_command_caption(caption).splitlines()
+    save_source = any(SAVE_SOURCE.match(line) for line in lines)
+    lines = [line for line in lines if not SAVE_SOURCE.match(line)]
+    command = ""
+    if lines and lines[0].startswith("/"):
+        head = lines[0].split(maxsplit=1)
+        command = head[0][1:].split("@")[0].casefold()
+        lines[0] = head[1] if len(head) > 1 else ""
+    mode = None
+    if command in {"tts", "stt"}:
+        parts = lines[0].split(maxsplit=1)
+        token = parts[0].casefold() if parts else ""
+        if token in {"save", "ذخیره", "temporary", "temp", "موقت", "send", "telegram"}:
+            mode = "save" if token in {"save", "ذخیره"} else "temporary"
+            lines[0] = parts[1] if len(parts) > 1 else ""
+    body = "\n".join(lines).strip()
+    metadata = parse_file_caption(body, excluded_tags)
+    # Only explicit description lines describe the output. A prompt is private.
+    directives = "\n".join(line for line in lines if CAPTION_DIRECTIVE_RE.match(line))
+    if command in {"stt", "tts"}:
+        # Tag-only lines must not replace a TTS document or enter the STT prompt.
+        content = []
+        for line in metadata["clean_caption"].splitlines():
+            if TAG_LINE.match(line) or (HASHTAG.search(line) and not HASHTAG.sub("", line).strip(" ،,")):
+                directives += "\n" + line
+            else:
+                content.append(line)
+        metadata["clean_caption"] = "\n".join(content).strip()
+    metadata["description"] = parse_file_caption("\n".join(
+        line for line in lines if CAPTION_DIRECTIVE_RE.match(line)
+    ))["description"]
+    return dict(metadata, command=command, mode=mode, save_source=save_source or command == "save",
+                source_caption=directives if command in {"stt", "tts"} else body)

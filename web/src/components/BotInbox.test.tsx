@@ -1,0 +1,59 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { api } from '../lib/api';
+import BotInbox from './BotInbox';
+import DeliveryTargetPicker from './DeliveryTargetPicker';
+
+async function openQueue() {
+    const data = {
+        destination:'درس‌ها / زبان',review:true,per_type:{},folders:[{id:8,name:'درس‌ها / زبان'}],
+        items:[1,2].map(id=>({id,file_name:id+'.txt',file_size:200,file_type:'text',folder_id:8,description:'متن قبلی',tags:['درس']})),
+    };
+    vi.spyOn(api,'get').mockImplementation(async url=>({data:url.endsWith('/count')?2:data}));
+    const post=vi.spyOn(api,'post').mockResolvedValue({data:{count:2,deleted:2,failed:0}});
+    render(<QueryClientProvider client={new QueryClient()}><BotInbox/></QueryClientProvider>);
+    fireEvent.click(screen.getByLabelText('ورودی ربات'));
+    await screen.findByText('انتخاب همه');
+    return post;
+}
+
+it('edits only specified fields when reviewing all uploads',async()=>{
+    const post=await openQueue();
+    fireEvent.click(screen.getByLabelText('انتخاب همه'));
+    fireEvent.click(screen.getByText('ویرایش'));
+    fireEvent.click(screen.getByText('پاک کردن توضیحات'));
+    fireEvent.change(screen.getByPlaceholderText('مثلاً آموزش، زبان'),{target:{value:'جدید، متن'}});
+    fireEvent.click(screen.getByText('ذخیره و تأیید'));
+    await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{
+        ids:[1,2],action:'approve',description:null,tags:['جدید','متن'],tag_mode:'add',
+    }));
+});
+
+it('saves a single new name without approving or clearing a caption',async()=>{
+    const post=await openQueue();
+    fireEvent.click(screen.getByLabelText('ویرایش 1.txt'));
+    fireEvent.change(screen.getByDisplayValue('1.txt'),{target:{value:'new.txt'}});
+    fireEvent.click(screen.getByText('فقط ذخیره'));
+    await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{
+        ids:[1],action:'edit',file_name:'new.txt',
+    }));
+});
+
+it('keeps chat cleanup separate from file deletion and asks first',async()=>{
+    const post=await openQueue();
+    fireEvent.click(screen.getByText('پاک‌سازی گفت‌وگو با ربات'));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('پاک کردن پیام‌ها'));
+    await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox/clear-chat'));
+});
+
+it('filters enabled destinations and preserves selected destinations during search',()=>{
+    const targets=[1,2,3,4,5,6].map(id=>({id,name:'group'+id,chat_id:-id,chat_type:'group',enabled:id!==6,is_default:id===1}));
+    const change=vi.fn();
+    render(<DeliveryTargetPicker destinations={targets} value={[2]} onChange={change}/>);
+    expect(screen.queryByLabelText('group6')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'),{target:{value:'-4'}});
+    fireEvent.click(screen.getByLabelText('group4'));
+    expect(change).toHaveBeenCalledWith([2,4]);
+});

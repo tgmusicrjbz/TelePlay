@@ -280,6 +280,12 @@ async def create_tts_job(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    return await enqueue_tts_job(payload, current_user, db)
+
+
+async def enqueue_tts_job(
+    payload: TTSCreate, current_user: User, db: AsyncSession, *, output_chat_id: int | None = None,
+):
     personal_keys = decrypt_user_keys(current_user.gemini_api_keys_encrypted)
     if not tts_queue.available and not personal_keys:
         raise HTTPException(status_code=503, detail="کلید Gemini TTS هنوز روی سرور تنظیم نشده است.")
@@ -309,7 +315,7 @@ async def create_tts_job(
     job = TTSJob(
         user_id=current_user.id, telegram_id=current_user.telegram_id,
         text=payload.text.strip(), title=payload.title.strip(), folder_id=target_folder_id,
-        preferences=preferences, output_mode=payload.output_mode,
+        preferences=preferences, output_mode=payload.output_mode, output_chat_id=output_chat_id,
         api_keys=personal_keys,
     )
     position = await tts_queue.enqueue(job)

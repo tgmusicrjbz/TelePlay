@@ -5,7 +5,7 @@ import { ChevronDown, Search } from 'lucide-react';
 
 interface Option<T extends string | number | null> { value: T; label: string; color?: string; icon?: ReactNode; }
 
-export default function CustomSelect<T extends string | number | null>({ value, options, onChange, label, className = '', menuMinWidth=0, ariaLabel, searchLabel="جست‌وجوی کشو", placement = 'bottom', searchable = false, disabled = false }: { value: T; options: Option<T>[]; onChange: (value: T) => void; label?: string; className?: string; menuMinWidth?:number; ariaLabel?:string; searchLabel?:string; placement?: 'top' | 'bottom'; searchable?: boolean; disabled?: boolean }) {
+export default function CustomSelect<T extends string | number | null>({ value, options, onChange, label, className = '', menuMinWidth=0, placeholder, ariaLabel, searchLabel="جست‌وجوی کشو", placement = 'bottom', searchable = false, disabled = false }: { value: T; options: Option<T>[]; onChange: (value: T) => void; label?: string; className?: string; menuMinWidth?:number; placeholder?:string; ariaLabel?:string; searchLabel?:string; placement?: 'top' | 'bottom'; searchable?: boolean; disabled?: boolean }) {
     const [open, setOpen] = useState(false);
     const listboxId = useId();
     const [query, setQuery] = useState('');
@@ -18,7 +18,7 @@ export default function CustomSelect<T extends string | number | null>({ value, 
     const ref = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
-    const selected = options.find(option => option.value === value) || options[0];
+    const selected = options.find(option => option.value === value) || (placeholder ? undefined : options[0]);
     const positionMenu = useCallback(() => {
         if (!ref.current) return;
         const rect = ref.current.getBoundingClientRect();
@@ -102,7 +102,7 @@ export default function CustomSelect<T extends string | number | null>({ value, 
     return <div ref={ref} className={`relative ${className}`}>
         {label && <span className="mb-1.5 block text-xs text-dark-400">{label}</span>}
         <button ref={triggerRef} type="button" dir="rtl" disabled={disabled} aria-label={ariaLabel||label} aria-haspopup="listbox" aria-expanded={open} aria-controls={listboxId} aria-activedescendant={open&&!searchable&&visibleOptions[highlighted]?`${listboxId}-${highlighted}`:undefined} onKeyDown={handleKeyDown} onClick={() => open ? setOpen(false) : openMenu()} className="select-trigger flex h-11 w-full items-center justify-between rounded-xl px-3 text-sm text-dark-100 outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-50 hover:border-white/15 focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/20">
-            <span className="flex min-w-0 items-center gap-2">{selected?.color&&<span className="h-4 w-4 shrink-0 rounded-full border border-white/20" style={{backgroundColor:selected.color}}/>}{selected?.icon}<bdi dir="auto" className="truncate text-right">{selected?.label}</bdi></span><ChevronDown className={`h-4 w-4 shrink-0 text-dark-400 transition-transform ${open ? 'rotate-180' : ''}`}/>
+            <span className="flex min-w-0 items-center gap-2">{selected?.color&&<span className="h-4 w-4 shrink-0 rounded-full border border-white/20" style={{backgroundColor:selected.color}}/>}{selected?.icon}<bdi dir="auto" className="truncate text-right">{selected?.label ?? placeholder}</bdi></span><ChevronDown className={`h-4 w-4 shrink-0 text-dark-400 transition-transform ${open ? 'rotate-180' : ''}`}/>
         </button>
         {open && !disabled && createPortal(<div ref={menuRef} dir="rtl" style={menuStyle} className="select-popover flex min-w-0 flex-col overflow-hidden rounded-2xl p-1.5">
             {searchable&&<div className="relative mb-1.5 shrink-0">

@@ -1,6 +1,10 @@
+import CustomSelect from './CustomSelect';
+import { useFilterSlide } from './useFilterSlide';
+import ModalShell from './ModalShell';
+import { useAppStore } from '../lib/store';
 import { Check } from './Checks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Download, DownloadCloud, FileAudio, Link2, Pause, Play, RefreshCw, Square, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Download, DownloadCloud, FileAudio, Link2, Pause, Play, RefreshCw, Search, Square, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { EmptyState } from './StatePanel';
 import { cancelOfflineJob, moveQueuedOfflineJob, toggleOfflineJobPause } from '../lib/offline';
@@ -13,70 +17,167 @@ type VisibleState='queued'|'downloading'|'saving'|'paused'|'cancelled'|'done'|'e
 type LinkJob={id:string;url:string;title?:string;source?:'link'|'drive';state:string;message:string;saved:number;progress?:number;quality?:string};
 type SpeechJob={id:string;title?:string;state:string;message:string;progress?:number};
 type Row={id:string;kind:'offline'|'upload'|'download'|'link'|'drive'|'sync'|'tts'|'stt';title:string;state:VisibleState;detail:string;percent:number};
-type Filter='all'|'offline'|'upload'|'download'|'link'|'speech';
+type Filter='all'|'offline'|'upload'|'download'|'link'|'speech'|'sync';
+const types: {value:Filter;label:string}[] = [
+ {value:'all',label:'همهٔ انتقال‌ها'}, {value:'download',label:'دانلود دستگاه'},
+ {value:'offline',label:'آفلاین'}, {value:'upload',label:'آپلود'},
+ {value:'link',label:'لینک و درایو'}, {value:'speech',label:'متن و صدا'}, {value:'sync',label:'همگام‌سازی'},
+];
+const statuses = {all:'همه', active:'فعال', error:'ناموفق', finished:'پایان‌یافته'};
+type Status = keyof typeof statuses;
+const statusOf = (row:Row) => row.state==='error'?'error':row.state==='done'||row.state==='cancelled'?'finished':'active';
+const kindLabel = {download:'دانلود',offline:'آفلاین',upload:'آپلود',link:'لینک',drive:'درایو',tts:'متن به صدا',stt:'صدا به متن',sync:'همگام‌سازی'};
+
 
 const visibleState=(state:string):VisibleState=>{
  if(state==='synthesizing'||state==='transcribing')return'downloading';
  if(state==='merging')return'saving';
  return(['queued','downloading','saving','paused','cancelled','done','error'].includes(state)?state:'queued') as VisibleState;
 };
-const compactTitle=(value:string,max=72)=>{const clean=value.replace(/\s+/g,' ').trim();return clean.length>max?`${clean.slice(0,max-1)}…`:clean};
 
 export default function TransferCenter(){
  const [local,setLocal]=useState<LocalTransfer[]>(listLocalTransfers);
  const [links,setLinks]=useState<LinkJob[]>([]);
  const [speech,setSpeech]=useState<Array<SpeechJob&{kind:'tts'|'stt'}>>([]);
  const [filter,setFilter]=useState<Filter>('all');
+ const [query,setQuery]=useState('');
+ const [status,setStatus]=useState<Status>('all');
+ const filterSlide=useFilterSlide();
+ const [confirm,setConfirm]=useState<'cancel'|'clear'|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [stale,setStale]=useState(false);
  const [mutations,setMutations]=useState(listOfflineMutations);
  const loadLocal=useCallback(()=>setLocal(listLocalTransfers()),[]);
- const loadServerJobs=useCallback(async()=>{if(!isEffectivelyOnline()||document.hidden)return;try{
+ const loadServerJobs=useCallback(async()=>{if(document.hidden)return;
+  if(!isEffectivelyOnline()){setStale(true);return}
+  try{
   const [linkJobs,driveJobs,ttsJobs,sttJobs]=await Promise.all([
    api.get<LinkJob[]>('/files/import-link/status'),api.get<LinkJob[]>('/files/import-drive/status'),
    api.get<SpeechJob[]>('/tts/jobs'),api.get<SpeechJob[]>('/stt/jobs'),
   ]);
   const nextLinks=[...linkJobs.data.map(item=>({...item,source:'link' as const})),...driveJobs.data.map(item=>({...item,source:'drive' as const}))];
   const nextSpeech=[...ttsJobs.data.map(item=>({...item,kind:'tts' as const})),...sttJobs.data.map(item=>({...item,kind:'stt' as const}))];
+  setStale(false);
   setLinks(current=>JSON.stringify(current)===JSON.stringify(nextLinks)?current:nextLinks);
   setSpeech(current=>JSON.stringify(current)===JSON.stringify(nextSpeech)?current:nextSpeech);
   return [...nextLinks,...nextSpeech].some(item=>!['done','error','cancelled'].includes(item.state));
- }catch{/* In offline mode keep the last successful snapshot. */}},[]);
+ }catch{setStale(true)}},[]);
  useEffect(()=>{loadLocal();const loadMutations=()=>setMutations(listOfflineMutations());window.addEventListener(TRANSFERS_CHANGED_EVENT,loadLocal);window.addEventListener(OFFLINE_MUTATIONS_CHANGED,loadMutations);return()=>{window.removeEventListener(TRANSFERS_CHANGED_EVENT,loadLocal);window.removeEventListener(OFFLINE_MUTATIONS_CHANGED,loadMutations)}},[loadLocal]);
  const hasActiveServerJobs=useMemo(()=>[...links,...speech].some(item=>!['done','error','cancelled'].includes(item.state)),[links,speech]);
  const activeServerJobsRef=useRef(hasActiveServerJobs);useEffect(()=>{activeServerJobsRef.current=hasActiveServerJobs},[hasActiveServerJobs]);
  useEffect(()=>{let stopped=false,timer:number|undefined;const poll=async()=>{if(timer)window.clearTimeout(timer);const active=await loadServerJobs();if(!stopped)timer=window.setTimeout(poll,(active??activeServerJobsRef.current)?2500:15000)};const wake=()=>{if(!document.hidden){if(timer)window.clearTimeout(timer);void poll()}};void poll();document.addEventListener('visibilitychange',wake);window.addEventListener('online',wake);return()=>{stopped=true;if(timer)window.clearTimeout(timer);document.removeEventListener('visibilitychange',wake);window.removeEventListener('online',wake)}},[loadServerJobs]);
  const rows=useMemo<Row[]>(()=>[
   ...local.map(item=>({id:item.id,kind:item.kind,title:item.title,state:visibleState(item.state),detail:item.detail||'',percent:item.percent})),
-  ...links.map(item=>({id:item.id,kind:(item.source==='drive'?'drive':'link') as 'drive'|'link',title:compactTitle(item.title||(item.source==='drive'?'گوگل درایو':item.url)),state:visibleState(item.state),detail:item.message,percent:item.progress??(item.state==='done'?100:item.state==='queued'?0:15)})),
+  ...links.map(item=>({id:item.id,kind:(item.source==='drive'?'drive':'link') as 'drive'|'link',title:item.title||(item.source==='drive'?'گوگل درایو':item.url),state:visibleState(item.state),detail:item.message,percent:item.progress??(item.state==='done'?100:0)})),
   ...speech.map(item=>({id:item.id,kind:item.kind,title:item.title||(item.kind==='tts'?'ساخت صدا':'استخراج متن'),state:visibleState(item.state),detail:item.message,percent:item.progress??0})),
   ...mutations.map(item=>({id:item.id,kind:'sync' as const,title:item.entity==='folder'?'تغییر کشو':item.entity==='playlist'?'تغییر پلی‌لیست':'تغییر تگ',state:(item.state==='queued'?'queued':'error') as VisibleState,detail:item.message||(item.state==='queued'?'منتظر اتصال برای همگام‌سازی':'نیاز به بررسی'),percent:0})),
- ].filter(item=>filter==='all'||item.kind===filter||(filter==='link'&&item.kind==='drive')||(filter==='speech'&&(item.kind==='tts'||item.kind==='stt'))),[local,links,speech,mutations,filter]);
+ ],[local,links,speech,mutations]);
+ const filtered=useMemo(()=>{
+  const search=query.trim().toLocaleLowerCase('fa');
+  return rows.filter(item=>{
+   const matchesType=filter==='all'||item.kind===filter||(filter==='link'&&item.kind==='drive')||(filter==='speech'&&(item.kind==='tts'||item.kind==='stt'));
+   return matchesType&&`${item.title} ${item.detail}`.toLocaleLowerCase('fa').includes(search);
+  });
+ },[rows,filter,query]);
+ const counts={all:filtered.length,active:0,error:0,finished:0};
+ for(const row of filtered)counts[statusOf(row)]++;
+ const visible=filtered.filter(row=>status==='all'||statusOf(row)===status);
+ const constrained=filter!=='all'||status!=='all'||Boolean(query.trim());
+ const reportError=()=>useAppStore.getState().addToast('درخواست کامل نشد. فهرست را تازه کن و دوباره تلاش کن.','error');
+ const bulk=async(requests:Promise<unknown>[])=>{
+  const results=await Promise.allSettled(requests);
+  if(results.some(result=>result.status==='rejected'))reportError();
+  await loadServerJobs();
+  loadLocal();
+ };
+ const run=async(action:()=>Promise<unknown>)=>{
+  setBusy(true);
+  try{await action()}catch{reportError()}finally{setBusy(false)}
+ };
  const controlLink=async(id:string,action:'cancel'|'retry',kind:'link'|'drive'='link')=>{await api.post(kind==='drive'?`/files/import-drive/status/${id}/${action}`:`/files/import-link/status/${id}/${action}`);await loadServerJobs()};
  const controlSpeech=async(row:Row,action:'pause'|'cancel')=>{if(row.kind==='tts')await api.post(`/tts/jobs/${row.id}/${action}`);else if(row.kind==='stt'&&action==='cancel')await api.post(`/stt/jobs/${row.id}/cancel`);await loadServerJobs()};
- const cancelAll=async()=>{cancelAllDeviceDownloads();local.filter(item=>!['done','error','cancelled'].includes(item.state)).forEach(item=>item.kind==='upload'?window.dispatchEvent(new Event('komod-cancel-upload')):item.kind==='download'?cancelDeviceDownload(item.id):cancelOfflineJob(item.id));await Promise.allSettled([api.post('/files/import-link/cancel-all'),api.post('/files/import-drive/cancel-all'),api.post('/tts/jobs/cancel-all'),api.post('/stt/jobs/cancel-all')]);await loadServerJobs();loadLocal()};
+ const cancelAll=async()=>{cancelAllDeviceDownloads();local.filter(item=>!['done','error','cancelled'].includes(item.state)).forEach(item=>item.kind==='upload'?window.dispatchEvent(new Event('komod-cancel-upload')):item.kind==='download'?cancelDeviceDownload(item.id):cancelOfflineJob(item.id));await bulk([api.post('/files/import-link/cancel-all'),api.post('/files/import-drive/cancel-all'),api.post('/tts/jobs/cancel-all'),api.post('/stt/jobs/cancel-all')])};
  const hasActive=hasActiveServerJobs||local.some(item=>!['done','error','cancelled'].includes(item.state));
- const hasFinished=[...local,...links,...speech].some(item=>['done','error','cancelled'].includes(item.state))||mutations.some(item=>item.state==='error');
- const clearFinished=async()=>{clearFinishedLocalTransfers();clearResolvedOfflineMutations();await Promise.allSettled([api.delete('/files/import-link/status'),api.delete('/files/import-drive/status'),api.delete('/tts/jobs'),api.delete('/stt/jobs')]);await loadServerJobs();loadLocal()};
- const cancelRow=(row:Row)=>{if(row.kind==='link'||row.kind==='drive')void controlLink(row.id,'cancel',row.kind);else if(row.kind==='tts'||row.kind==='stt')void controlSpeech(row,'cancel');else if(row.kind==='upload')window.dispatchEvent(new Event('komod-cancel-upload'));else if(row.kind==='download')cancelDeviceDownload(row.id);else if(row.kind==='offline')cancelOfflineJob(row.id)};
- return <div className="space-y-4">
-  <div className="flex gap-1 overflow-x-auto rounded-2xl border border-white/[.08] bg-dark-900/80 p-1.5 shadow-lg shadow-black/10">{([['all','همه'],['download','دانلود دستگاه'],['offline','آفلاین'],['upload','آپلود'],['link','لینک و درایو'],['speech','متن و صدا']] as const).map(([value,label])=><button key={value} onClick={()=>setFilter(value)} className={`min-h-10 shrink-0 rounded-xl px-3 text-xs font-semibold transition ${filter===value?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>{label}</button>)}</div>
-  <div className="flex flex-wrap items-center justify-between gap-2">
-   <p className="text-xs text-dark-300">همه پردازش‌های این حساب و دستگاه</p>
-   <div className="flex flex-wrap gap-1.5">
-    <button type="button" disabled={!hasActive} className="btn-secondary flex min-h-9 items-center gap-1.5 px-2 text-xs text-red-300 disabled:opacity-40" title="لغو همه کارهای فعال" onClick={()=>void cancelAll()}><Square aria-hidden="true" className="h-4 w-4"/>لغو فعال‌ها</button>
-    <button type="button" className="btn-secondary flex min-h-9 items-center gap-1.5 px-2 text-xs" title="همگام‌سازی و تازه‌سازی" onClick={()=>{void loadServerJobs();void syncOfflineMutations(config=>api.request(config))}}><RefreshCw aria-hidden="true" className="h-4 w-4"/>تازه‌سازی</button>
-    <button type="button" disabled={!hasFinished} className="btn-secondary flex min-h-9 items-center gap-1.5 px-2 text-xs text-red-300 disabled:opacity-40" title="پاک‌کردن موارد پایان‌یافته" onClick={()=>void clearFinished()}><Trash2 aria-hidden="true" className="h-4 w-4"/>پاک‌کردن پایان‌یافته‌ها</button>
-   </div>
+ const hasFinished=[...local,...links,...speech].some(item=>['done','error','cancelled'].includes(item.state))||mutations.some(item=>item.state!=='queued');
+ const clearFinished=async()=>{clearFinishedLocalTransfers();clearResolvedOfflineMutations();await bulk([api.delete('/files/import-link/status'),api.delete('/files/import-drive/status'),api.delete('/tts/jobs'),api.delete('/stt/jobs')])};
+ const cancelRow=(row:Row)=>{if(row.kind==='link'||row.kind==='drive')void controlLink(row.id,'cancel',row.kind).catch(reportError);else if(row.kind==='tts'||row.kind==='stt')void controlSpeech(row,'cancel').catch(reportError);else if(row.kind==='upload')window.dispatchEvent(new Event('komod-cancel-upload'));else if(row.kind==='download')cancelDeviceDownload(row.id);else if(row.kind==='offline')cancelOfflineJob(row.id)};
+ const bulkLabel=confirm==='cancel'?'لغو همهٔ انتقال‌های فعال':'پاک‌کردن همهٔ موارد پایان‌یافته';
+ return <section className="settings-surface settings-panel">
+  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_13rem_auto]">
+   <label className="relative">
+    <Search size={17} aria-hidden className="absolute right-3 top-3.5 text-dark-400"/>
+    <input type="search" value={query} onChange={e=>setQuery(e.target.value)} aria-label="جست‌وجوی انتقال" placeholder="جست‌وجوی انتقال" className="input w-full !pr-10 text-sm"/>
+   </label>
+   <CustomSelect<Filter> ariaLabel="نوع انتقال" className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto" options={types} value={filter} onChange={setFilter}/>
+   <button className="btn-icon h-11 w-11" title="همگام‌سازی و تازه‌سازی" aria-label="تازه‌سازی" disabled={busy}
+    onClick={()=>void run(async()=>{await syncOfflineMutations(config=>api.request(config));loadLocal();await loadServerJobs()})}>
+    <RefreshCw size={18} className={busy?'animate-spin':''}/>
+   </button>
   </div>
-  <div className="space-y-2">{rows.map(row=><TransferRow key={`${row.kind}-${row.id}`} row={row} onPause={()=>row.kind==='tts'?void controlSpeech(row,'pause'):toggleOfflineJobPause(row.id)} onCancel={()=>cancelRow(row)} onRetry={()=>{if(row.kind==='link'||row.kind==='drive')void controlLink(row.id,'retry',row.kind)}} onMove={direction=>moveQueuedOfflineJob(row.id,direction)}/>)}{!rows.length&&<EmptyState icon={<DownloadCloud aria-hidden="true"/>} title="پردازشی برای نمایش وجود ندارد."/>}</div>
- </div>
+  <div {...filterSlide} className="settings-segments mt-3 grid grid-cols-4" role="group" aria-label="وضعیت انتقال">
+   {(Object.keys(statuses) as Status[]).map(key=>
+    <button key={key} aria-pressed={status===key} onClick={()=>setStatus(key)}
+     className={`flex flex-col items-center justify-center gap-0.5 px-1 py-1 text-xs sm:flex-row sm:gap-2 ${status===key?'app-control-selected':'text-dark-300'}`}>
+     {statuses[key]}<strong className="tabular-nums">{counts[key].toLocaleString('fa-IR')}</strong>
+    </button>)}
+  </div>
+  {stale&&<p role="status" className="mt-3 text-xs text-amber-300">وضعیت انتقال‌های سرور به‌روز نیست. اتصال را بررسی کن.</p>}
+  <div className="mt-2 divide-y divide-white/[.08]">
+   {visible.map(row=><TransferRow key={`${row.kind}-${row.id}`} row={row}
+    onPause={()=>row.kind==='tts'?void controlSpeech(row,'pause').catch(reportError):toggleOfflineJobPause(row.id)}
+    onCancel={()=>cancelRow(row)}
+    onRetry={()=>{if(row.kind==='link'||row.kind==='drive')void controlLink(row.id,'retry',row.kind).catch(reportError)}}
+    onMove={direction=>moveQueuedOfflineJob(row.id,direction)}/>)}
+  </div>
+  {!visible.length&&<div className="py-6 text-center">
+   <EmptyState icon={<DownloadCloud aria-hidden="true"/>} title={constrained?'انتقالی با این فیلترها پیدا نشد.':'انتقالی برای نمایش وجود ندارد.'}/>
+   {constrained&&<button className="btn-secondary mt-3 text-xs" onClick={()=>{setQuery('');setFilter('all');setStatus('all')}}>حذف فیلترها</button>}
+  </div>}
+  {(hasActive||hasFinished)&&<footer className="flex flex-wrap justify-end gap-2 border-t border-white/[.08] pt-3">
+   {hasFinished&&<button disabled={busy} className="btn-secondary flex items-center gap-2 text-xs hover:text-red-300" onClick={()=>setConfirm('clear')}><Trash2 size={16}/>پاک‌کردن پایان‌یافته‌ها</button>}
+   {hasActive&&<button disabled={busy} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-xs text-red-300 hover:bg-red-500/10" onClick={()=>setConfirm('cancel')}><Square size={15}/>لغو همهٔ فعال‌ها</button>}
+  </footer>}
+  {confirm&&<ModalShell title={bulkLabel} danger onClose={()=>setConfirm(null)} footer={<>
+   <button className="btn-secondary" onClick={()=>setConfirm(null)}>انصراف</button>
+   <button className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-300" onClick={()=>{setConfirm(null);void run(confirm==='cancel'?cancelAll:clearFinished)}}>{bulkLabel}</button>
+  </>}>
+   <p className="text-sm leading-7">{confirm==='cancel'?'همهٔ انتقال‌های فعال حساب و دستگاه، حتی موارد خارج از فیلتر، لغو شوند؟':'سابقهٔ همهٔ انتقال‌های تمام‌شده، ناموفق و لغوشده، حتی موارد خارج از فیلتر، پاک شود؟'}</p>
+  </ModalShell>}
+ </section>
 }
 
 function TransferRow({row,onPause,onCancel,onRetry,onMove}:{row:Row;onPause:()=>void;onCancel:()=>void;onRetry:()=>void;onMove:(direction:-1|1)=>void}){
  const active=row.kind!=='sync'&&['queued','downloading','saving','paused'].includes(row.state);
  const Icon=row.kind==='sync'?RefreshCw:row.kind==='link'?Link2:row.kind==='drive'?DownloadCloud:row.kind==='upload'?Upload:row.kind==='download'?Download:row.kind==='tts'?AudioLines:row.kind==='stt'?FileAudio:DownloadCloud;
  const canPause=(row.kind==='tts'||(row.kind==='offline'&&row.id.startsWith('playlist-')))&&active;
- const tone=row.state==='done'?'border-emerald-400/15 bg-emerald-500/[.04]':row.state==='error'||row.state==='cancelled'?'border-red-400/15 bg-red-500/[.04]':row.state==='paused'?'border-amber-300/15 bg-amber-400/[.04]':'border-white/[.07] bg-dark-800/45';
+ const percent=Math.max(0,Math.min(100,Math.round(row.percent)));
+ const retry=(row.kind==='link'||row.kind==='drive')&&['error','cancelled'].includes(row.state);
  const iconTone=row.state==='done'?'bg-emerald-500/12 text-emerald-300':row.state==='error'||row.state==='cancelled'?'bg-red-500/12 text-red-300':row.state==='paused'?'bg-amber-400/10 text-amber-200':'bg-primary-500/10 text-primary-300';
- return <article className={`rounded-2xl border p-3 transition-colors ${tone}`}><div className="flex items-center gap-3"><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconTone}`}>{row.state==='done'?<Check className="h-4 w-4"/>:row.state==='error'||row.state==='cancelled'?<X className="h-4 w-4"/>:<Icon className="h-4 w-4"/>}</span><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm">{row.title}</strong><p className="mt-1 truncate text-[11px] text-dark-400">{row.detail||stateLabel(row.state)}</p></div>{(row.kind==='link'||row.kind==='drive')&&['error','cancelled'].includes(row.state)&&<button className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-primary-500/10 px-2.5 text-xs font-semibold text-primary-200" onClick={onRetry}><RefreshCw className="h-3.5 w-3.5"/>تلاش دوباره</button>}{active&&<><span className="text-xs font-bold text-primary-200">{Math.round(row.percent).toLocaleString('fa-IR')}٪</span>{row.kind==='offline'&&row.state==='queued'&&<div className="flex"><button className="btn-icon h-8 w-8" title="بالاتر در صف" onClick={()=>onMove(-1)}><ArrowUp className="h-3.5 w-3.5"/></button><button className="btn-icon h-8 w-8" title="پایین‌تر در صف" onClick={()=>onMove(1)}><ArrowDown className="h-3.5 w-3.5"/></button></div>}{canPause&&<button className="btn-icon h-8 w-8" onClick={onPause} title={row.state==='paused'?'ادامه':'توقف موقت'}>{row.state==='paused'?<Play className="h-3.5 w-3.5"/>:<Pause className="h-3.5 w-3.5"/>}</button>}<button className="btn-icon h-8 w-8 text-red-300" onClick={onCancel} title="لغو"><X className="h-3.5 w-3.5"/></button></>}</div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-dark-950"><div className={`h-full rounded-full transition-[width] ${row.state==='error'||row.state==='cancelled'?'bg-red-500':row.state==='done'?'bg-emerald-500':row.state==='paused'?'bg-amber-400':'bg-primary-500'}`} style={{width:`${Math.max(2,row.percent)}%`}}/></div></article>
+ return <div className="flex flex-wrap items-center gap-x-3 py-4">
+  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${iconTone}`}>
+   {row.state==='done'?<Check size={18}/>:<Icon size={18}/>}
+  </span>
+  <div className="min-w-0 flex-1">
+   <strong dir="auto" className="block text-right text-sm leading-6 [overflow-wrap:anywhere]">{row.title}</strong>
+   <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-dark-400">
+    <span>{kindLabel[row.kind]}</span>
+    <span className={row.state==='error'?'text-red-300':row.state==='done'?'text-emerald-300':''}>{stateLabel(row.state)}</span>
+    {active&&<span className="text-primary-200">{percent.toLocaleString('fa-IR')}٪</span>}
+   </div>
+   {row.detail&&row.detail!==stateLabel(row.state)&&<p dir="auto" className="mt-1 text-right text-xs leading-5 text-dark-400 [overflow-wrap:anywhere]">{row.detail}</p>}
+  </div>
+  {(active||retry)&&<div className="flex w-full items-center justify-end gap-1 sm:w-auto">
+   {retry&&<button className="btn-secondary flex items-center gap-2 text-xs" onClick={onRetry}><RefreshCw size={15}/>تلاش دوباره</button>}
+   {row.kind==='offline'&&row.state==='queued'&&<>
+    <button className="btn-icon h-11 w-11" title="بالاتر در صف" onClick={()=>onMove(-1)}><ArrowUp size={16}/></button>
+    <button className="btn-icon h-11 w-11" title="پایین‌تر در صف" onClick={()=>onMove(1)}><ArrowDown size={16}/></button>
+   </>}
+   {canPause&&<button className="btn-icon h-11 w-11" onClick={onPause} title={row.state==='paused'?'ادامه':'توقف موقت'}>{row.state==='paused'?<Play size={16}/>:<Pause size={16}/>}</button>}
+   {active&&<button className="btn-icon h-11 w-11 text-red-300" onClick={onCancel} title="لغو"><X size={18}/></button>}
+  </div>}
+  {active&&<div role="progressbar" aria-label={row.title} aria-valuenow={percent} className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-dark-950">
+   <div className={`h-full rounded-full transition-[width] ${row.state==='paused'?'bg-amber-400':'bg-primary-500'}`} style={{width:`${percent}%`}}/>
+  </div>}
+ </div>
 }
 function stateLabel(state:VisibleState){return ({queued:'در صف',downloading:'در حال پردازش',saving:'در حال ذخیره',paused:'متوقف شده',cancelled:'لغو شد',done:'تمام شد',error:'ناموفق'})[state]}

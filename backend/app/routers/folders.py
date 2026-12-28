@@ -15,7 +15,7 @@ from ..models import Folder, File, User, WatchProgress, Pack, PackItem, PublicCo
 from ..schemas import FolderResponse, FolderCreate, FolderUpdate, FolderWithChildren
 from ..auth import get_current_user, has_vault_access, require_vault_access, workspace_scope
 from ..telegram import delete_from_storage_channel
-from ..services import unreferenced_audio_variant_messages, unreferenced_storage_messages
+from ..services import media_url, unreferenced_audio_variant_messages, unreferenced_storage_messages
 
 
 router = APIRouter(prefix="/folders", tags=["Folders"])
@@ -28,7 +28,7 @@ def folder_appearance(folder: Folder) -> dict:
         "color": folder.color,
         "icon": folder.icon,
         "cover_file_id": folder.cover_file_id,
-        "cover_url": f"/api/stream/{folder.cover_file_id}?workspace={folder.user_id}" if folder.cover_file_id else None,
+        "cover_url": media_url(folder.cover_file_id, folder.user_id) if folder.cover_file_id else None,
     }
 
 
@@ -455,7 +455,7 @@ async def update_folder(
         if update_data.is_hidden:
             file_values["public_hash"] = None
         await db.execute(update(File).where(
-            File.folder_id.in_(descendants), File.user_id == current_user.id
+            File.folder_id.in_(descendants), File.user_id == current_user.id, File.pending_review.is_(False)
         ).values(**file_values))
         folder.is_hidden = update_data.is_hidden
     if update_data.parent_id is not None:

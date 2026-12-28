@@ -32,7 +32,8 @@ from .config import get_settings
 from .auth import create_recipient_delivery_token, create_short_link_token, create_telegram_login_token, verify_recipient_delivery_token
 from .services import escape_like, select_best_thumbnail, telegram_text_with_links, unreferenced_audio_variant_messages, unreferenced_storage_messages
 from .storage_sync import purge_deleted_storage_messages
-from .caption_metadata import extract_tags_from_caption, parse_file_caption
+from .caption_metadata import command_options, normalize_command_caption, extract_tags_from_caption, parse_file_caption
+from .lyrics_sources import SourceLyrics, find_kashoob_lyrics, track_title
 from .castbox import normalize_url as normalize_castbox_url, title_from_url as castbox_title_from_url
 from .downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
@@ -43,6 +44,7 @@ from .gemini_keys import decrypt_user_keys
 from .link_captions import render_link_caption
 from .group_tools import consume_file_link_quota, consume_group_quota, ensure_group_cabinet_member, get_group_usage, get_group_usage_breakdown, get_or_create_group_settings, get_or_create_group_cabinet, get_group_voice, set_group_voice, is_global_admin, resolve_group_storage_channel
 from .bot_messages import bot_message
+from .bot_chat import remember_messages, clear_private_chat
 from .bot_link_feedback import acknowledge_link_request, acknowledge_request, react_to_request, reply_to_request
 from .instagram_inbox import pair_sender_with_telegram
 
@@ -73,7 +75,7 @@ stt_ask_prompt_modes: dict[int, bool] = {}
 link_notify_modes: dict[int, bool] = {}
 pending_stt_modes: dict[int, str] = {}
 pending_stt_inline_prompts: dict[int, str] = {}
-pending_private_stt_prompts: dict[int, tuple[int, str, datetime]] = {}
+pending_private_stt_prompts: dict[int, tuple[int, str, datetime, dict]] = {}
 pending_group_actions: dict[tuple[int, int], tuple[str, datetime] | tuple[str, datetime, int]] = {}
 pending_private_deliveries: dict[int, tuple[str, int, str, str, str, datetime]] = {}
 pending_link_quality: dict[str, dict] = {}
@@ -82,7 +84,6 @@ save_editor_group_context: dict[int, bool] = {}
 upload_batches: dict[str, tuple[int, list[int], list[int], datetime]] = {}
 pending_batch_description: dict[int, tuple[str, int, int, datetime]] = {}
 claimed_link_retries: set[str] = set()
-claimed_stt_messages: set[tuple[int, int]] = set()
 loaded_ui_state_users: set[int] = set()
 group_manager_cache: dict[tuple[int, int], tuple[bool, float]] = {}
 PAGE_SIZE = 8
@@ -162,7 +163,7 @@ async def resolve_caption_folder(user_id: int, path: str | None) -> Folder | Non
         current: Folder | None = None
         for part in parts:
             candidates = (await db.execute(select(Folder).where(
-                Folder.user_id == user_id,
+                Folder.user_id == user_id, Folder.is_hidden.is_(False),
                 Folder.parent_id.is_(None) if parent_id is None else Folder.parent_id == parent_id,
             ).order_by(Folder.id.asc()))).scalars().all()
             current = next((folder for folder in candidates if folder.name.casefold() == part.casefold()), None)
@@ -1546,6 +1547,7 @@ async def render_bot_settings(message: Message, telegram_id: int) -> None:
             [InlineKeyboardButton(f"📝 پرسیدن پرامپت صوت به متن: {'روشن' if ask_prompt else 'خاموش'}", callback_data="bot_toggle_stt_prompt")],
             [InlineKeyboardButton(f"🔔 پیام پایان دریافت لینک: {'روشن' if link_notify else 'خاموش'}", callback_data="bot_toggle_link_notify")],
             [InlineKeyboardButton("💡 راهنما", callback_data="show_help")],
+            [InlineKeyboardButton("پاک‌سازی گفت‌وگو", callback_data="clear_chat:ask")],
             [InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")],
         ]),
     )
@@ -2060,6 +2062,19 @@ async def send_playlist_media(client, callback: CallbackQuery, playlist_id: int,
 
 # ============== Authorization Middleware ==============
 
+@tg_client.on_message((filters.private | filters.group) & filters.caption, group=-101)
+async def normalize_media_command(client, message: Message):
+    normalized = normalize_command_caption(str(message.caption))
+    if normalized.startswith("/"):
+        message.caption = normalized
+
+
+@tg_client.on_message(filters.private & filters.incoming, group=-100)
+async def track_private_message(client, message: Message):
+    if message.from_user and message.chat.id == message.from_user.id:
+        await remember_messages(client, message.chat.id, [message.id])
+
+
 @tg_client.on_message(filters.private, group=-2)
 async def check_auth(client, message: Message):
     """Check if the user is authorized to use the bot."""
@@ -2182,13 +2197,45 @@ async def start_command(client, message: Message):
     )
 
 
+@tg_client.on_message(filters.command(["clear", "clearchat"]) & filters.private)
+async def clear_command(client, message: Message):
+    await reply_to_request(message,
+        "پیام‌ها و فایل‌های قابل‌حذفِ ثبت‌شده در ۴۸ ساعت اخیر از این گفت‌وگو پاک شوند؟\n"
+        "فایل‌های کمد و صف بررسی باقی می‌مانند.",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("پاک کن", callback_data="clear_chat:confirm", style=enums.ButtonStyle.DANGER),
+            InlineKeyboardButton("انصراف", callback_data="clear_chat:cancel"),
+        ]]),
+    )
+
+
 @tg_client.on_message(filters.command("help") & filters.private)
 @react_to_request("👀")
 async def help_command(client, message: Message):
     """Show help message."""
     await load_user_ui_state(message.from_user.id)
     await set_current_drawer(message.from_user.id, None)
-    await reply_to_request(message, await bot_message("help"), reply_markup=help_keyboard(message.from_user.id))
+    await reply_to_request(message, (await bot_message("help")) +
+        "\n\n📥 **دستور در کپشن**\n"
+        "دستور را در سطر اول بنویس یا در یک سطر جدا مثل [دستور: stt] بگذار.\n"
+        "برای فایل، /tts و /stt فقط نتیجه را می‌فرستند. برای نگهداری خروجی از /stt save یا /tts save استفاده کن. "
+        "برای نگهداری اصل فایل، [ذخیره] را در سطری جدا اضافه کن.\n"
+        "نمونهٔ مشخصات، هرکدام در سطری جدا:\n[کشو: درس‌ها/زبان]\n[نام: جلسه اول]\n[تگ: کلاس، زبان]\n[توضیح: تمرین]\n"
+        "/clear پاک‌سازی پیام‌های اخیر چت خصوصی", reply_markup=help_keyboard(message.from_user.id))
+
+
+async def speech_destination(message, user, options):
+    if options["folder"]:
+        folder = await resolve_caption_folder(user.id, options["folder"])
+        if not folder:
+            await reply_to_request(message, "کشوی مقصد پیدا نشد. مسیر کامل کشو را بررسی کن.")
+            return False
+        return folder.id
+    return await get_active_drawer_id(user.telegram_id)
+
+
+def speech_metadata(options):
+    return {key: options[key] for key in ("tags", "description") if options[key]} or None
 
 
 @tg_client.on_message(filters.command("tts") & filters.private)
@@ -2203,29 +2250,28 @@ async def tts_command(client, message: Message):
     if not tts_queue.available and not personal_keys:
         await reply_to_request(message, await bot_message("tts_unavailable"))
         return
-    command_text = str(message.text or message.caption or "")
-    command_parts = command_text.split(maxsplit=1)
-    direct_text = command_parts[1].strip() if len(command_parts) > 1 else ""
-    temporary_requested = False
-    if direct_text:
-        first, _, remainder = direct_text.partition(" ")
-        if first.casefold() in {"temp", "temporary", "موقت", "send", "telegram"}:
-            temporary_requested = True
-            direct_text = remainder.strip()
-    replied = message.reply_to_message
-    source_message = replied or (message if getattr(message, "document", None) else None)
-    source_text = direct_text or ((source_message.text or source_message.caption or "").strip() if source_message else "")
+    options = command_options(str(message.text or message.caption or ""), user_tag_exclusions(user))
+    attached = bool(getattr(message, "document", None))
+    source_message = message if attached else message.reply_to_message
+    source_text = options["clean_caption"]
+    if not source_text and source_message is not None and not attached:
+        source_text = (source_message.text or source_message.caption or "").strip()
     if not source_text and source_message is not None and getattr(source_message, "document", None):
         try:
             source_text = await read_direct_tts_document(client, source_message)
         except ValueError as error:
             await reply_to_request(message, f"❌ {error}")
             return
+    if not source_text and attached:
+        await reply_to_request(message, "فایل متنی قابل خواندن نیست. یک فایل متنی مثل TXT یا Markdown بفرست.")
+        return
     if not source_text:
         await reply_to_request(message, **tts_bot_settings_view(load_tts_settings(user)))
         return
-    folder_id = await get_active_drawer_id(message.from_user.id)
-    title_line = next((line.strip() for line in source_text.splitlines() if line.strip()), "صدای ساخته‌شده")
+    folder_id = await speech_destination(message, user, options)
+    if folder_id is False:
+        return
+    title_line = options["title"] or next((line.strip() for line in source_text.splitlines() if line.strip()), "صدای ساخته‌شده")
     preferences = load_tts_settings(user)
     preferences["model"] = route_ai_model(preferences, "tts", len(source_text))
     async with async_session() as db:
@@ -2234,10 +2280,13 @@ async def tts_command(client, message: Message):
         except ValueError as error:
             await reply_to_request(message, f"⛔ {error}")
             return
+    output = "telegram" if message.caption or getattr(source_message, "document", None) else preferences.get("bot_output_mode", "save")
+    if options["mode"]:
+        output = "save" if options["mode"] == "save" else "telegram"
     job = TTSJob(
         user_id=user.id, telegram_id=user.telegram_id, text=source_text,
-        title=title_line[:80], folder_id=folder_id,
-        preferences=preferences, output_mode="telegram" if temporary_requested else preferences.get("bot_output_mode", "save"),
+        title=title_line[:80], folder_id=folder_id, output_metadata=speech_metadata(options),
+        preferences=preferences, output_mode=output,
         api_keys=personal_keys,
         request_message_id=message.id,
     )
@@ -2248,7 +2297,7 @@ async def tts_command(client, message: Message):
 
 @tg_client.on_message(filters.command("stt") & filters.private)
 @react_to_request("✍️")
-async def stt_command(client, message: Message, source_message: Message | None = None, explicit_prompt: str | None = None, explicit_output_mode: str | None = None):
+async def stt_command(client, message: Message, source_message: Message | None = None, explicit_prompt: str | None = None, explicit_output_mode: str | None = None, explicit_options: dict | None = None):
     """Transcribe a replied audio/video, whether or not it is already stored."""
     user = await get_or_create_user(
         message.from_user.id, message.from_user.username,
@@ -2258,20 +2307,13 @@ async def stt_command(client, message: Message, source_message: Message | None =
     if not stt_queue.available and not personal_keys:
         await reply_to_request(message, await bot_message("stt_unavailable"))
         return
-    replied = message.reply_to_message
-    # Telegram cannot create a literal cross-chat reply for a bot. Forwarding
-    # the media to the bot with `/stt` as its caption is the equivalent one-step
-    # flow and preserves Telegram's stable file_unique_id.
-    if replied is None and any(getattr(message, name, None) for name in ("audio", "voice", "video", "video_note", "document")):
-        replied = message
-    command_text = str(message.text or message.caption or "")
-    option = command_text.split(maxsplit=1)[1].strip() if len(command_text.split(maxsplit=1)) > 1 else ""
-    option_parts = option.split(maxsplit=1)
-    mode_token = option_parts[0].casefold() if option_parts else ""
-    known_modes = {"temp", "temporary", "موقت", "save", "ذخیره"}
-    output_mode = explicit_output_mode or ("temporary" if mode_token in {"temp", "temporary", "موقت"} else "save")
-    inline_prompt = option_parts[1].strip() if mode_token in known_modes and len(option_parts) > 1 else ("" if mode_token in known_modes else option)
-    custom_prompt = explicit_prompt.strip() if explicit_prompt is not None else inline_prompt.strip()
+    attached = any(getattr(message, name, None) for name in ("audio", "voice", "video", "video_note", "document"))
+    replied = source_message or (message if attached else message.reply_to_message)
+    options = explicit_options or command_options(str(message.text or message.caption or ""), user_tag_exclusions(user))
+    output_mode = explicit_output_mode or options["mode"] or "temporary"
+    custom_prompt = explicit_prompt.strip() if explicit_prompt is not None else options["clean_caption"]
+    option = options["mode"] or custom_prompt
+    await load_user_ui_state(user.telegram_id)
     if replied is None:
         if option:
             pending_stt_modes[message.from_user.id] = output_mode
@@ -2295,65 +2337,39 @@ async def stt_command(client, message: Message, source_message: Message | None =
         return
     if stt_ask_prompt_modes.get(message.from_user.id, False) and explicit_prompt is None and not custom_prompt:
         pending_private_stt_prompts[message.from_user.id] = (
-            replied.id, output_mode, datetime.now(timezone.utc) + timedelta(minutes=3),
+            replied.id, output_mode, datetime.now(timezone.utc) + timedelta(minutes=3), options,
         )
         await reply_to_request(message, "✍️ پرامپت تبدیل را در پیام بعدی بفرست. برای تبدیل عادی فقط یک خط تیره (`-`) بفرست.")
         return
-    cleanup_source = False
+    folder_id = await speech_destination(message, user, options)
+    if folder_id is False:
+        return
     async with async_session() as db:
         source = (await db.execute(select(File).where(
-            File.user_id == user.id, File.file_unique_id == media.file_unique_id,
+            File.user_id == user.id, File.file_unique_id == media.file_unique_id, File.is_hidden.is_(False),
             File.file_type.in_(("audio", "video")),
         ).order_by(File.id.desc()))).scalars().first()
-        if source is None:
-            mime = getattr(media, "mime_type", None) or ("audio/ogg" if replied.voice else "video/mp4" if replied.video or replied.video_note else "application/octet-stream")
-            if not (mime.startswith("audio/") or mime.startswith("video/") or replied.audio or replied.voice or replied.video or replied.video_note):
-                await reply_to_request(message, await bot_message("stt_invalid_media"))
-                return
-            target_channel = user.storage_channel_id or settings.telegram_storage_channel_id
-            temporary_message = await forward_to_storage_channel(replied, target_channel)
-            stored_media = next((getattr(temporary_message, field, None) for field in ("audio", "voice", "video", "video_note", "document") if getattr(temporary_message, field, None)), None)
-            if stored_media is None:
-                await reply_to_request(message, await bot_message("stt_prepare_failed"))
-                return
-            default_folder = await ensure_default_folder(db, user.id)
-            source = File(activity_kind=None,
-                user_id=user.id, folder_id=default_folder.id, channel_message_id=temporary_message.id,
-                storage_channel_id=target_channel, file_id=stored_media.file_id,
-                file_unique_id=stored_media.file_unique_id,
-                file_name=sanitize_filename(getattr(stored_media, "file_name", None) or f"stt-source-{replied.id}"),
-                file_size=getattr(stored_media, "file_size", 0) or 0, mime_type=mime,
-                file_type="video" if mime.startswith("video/") or replied.video or replied.video_note else "audio",
-                duration=getattr(stored_media, "duration", None) or getattr(media, "duration", None),
-                is_hidden=True,
-            )
-            db.add(source)
-            await db.flush()
-            cleanup_source = True
-            await db.commit()
-            await db.refresh(source)
+        mime = getattr(media, "mime_type", None) or ""
+        if not source and not (mime.startswith(("audio/", "video/")) or any(
+            getattr(replied, key, None) for key in ("audio", "voice", "video", "video_note")
+        )):
+            await reply_to_request(message, await bot_message("stt_invalid_media"))
+            return
+        duration = int(getattr(source, "duration", None) or getattr(media, "duration", 0) or 0)
         try:
-            await consume_stt_quota(db, user.id, int(source.duration or getattr(media, "duration", 0) or 0))
+            await consume_stt_quota(db, user.id, duration)
         except ValueError as error:
-            if cleanup_source:
-                channel_id, message_id = source.storage_channel_id, source.channel_message_id
-                await db.delete(source)
-                await db.commit()
-                try:
-                    await tg_client.delete_messages(channel_id or settings.telegram_storage_channel_id, message_id)
-                except Exception:
-                    logger.warning("Could not remove rejected temporary STT source %s", message_id, exc_info=True)
             await reply_to_request(message, f"⛔ {error}")
             return
-    folder_id = await get_active_drawer_id(message.from_user.id)
-    source_name = Path(source.file_name).stem.strip() or "صدا"
+    source_name = Path((source.file_name if source else getattr(media, "file_name", None)) or "صدا").stem
     preferences = load_tts_settings(user)
-    routed_stt_model = route_ai_model(preferences, "stt", int(source.duration or 0), bool(custom_prompt))
+    routed_stt_model = route_ai_model(preferences, "stt", duration, bool(custom_prompt))
     routed_text_model = route_ai_model(preferences, "text", 0)
     job = STTJob(
-        user_id=user.id, source_file_id=source.id, title=f"📝 متن {source_name}"[:180],
-        folder_id=folder_id, output_mode=output_mode, telegram_id=message.from_user.id,
-        api_keys=personal_keys, cleanup_source=cleanup_source, prompt=custom_prompt,
+        user_id=user.id, source_file_id=source.id if source else 0,
+        private_message_id=None if source else replied.id, title=(options["title"] or f"📝 متن {source_name}")[:180],
+        output_metadata=speech_metadata(options), folder_id=folder_id, output_mode=output_mode, telegram_id=message.from_user.id,
+        api_keys=personal_keys, prompt=custom_prompt,
         stt_model=routed_stt_model, text_model=routed_text_model, stt_mode=preferences["stt_mode"],
         request_message_id=message.id,
     )
@@ -2378,11 +2394,12 @@ async def replied_file_link_command(client, message: Message):
         for name in ("audio", "voice", "video", "video_note", "animation", "document", "photo")
         if getattr(message, name, None)
     ), None)
-    if direct_media is not None and message.reply_to_message is None:
-        asyncio.create_task(_process_replied_file_link(client, message))
+    if direct_media is not None:
+        await _process_replied_file_link(client, message)
         # The ordinary media handler runs after command handlers. Stop it so
         # this one-shot link request never stores the source in the cabinet.
-        message.stop_propagation()
+        if not command_options(str(getattr(message, "caption", None) or ""))["save_source"]:
+            message.stop_propagation()
         return
     await _process_replied_file_link(client, message)
 
@@ -2391,7 +2408,7 @@ async def _process_replied_file_link(client, message: Message):
     """Return signed 24-hour play/download links for a replied stored file."""
     if not message.from_user:
         return
-    replied = message.reply_to_message
+    replied = message if any(getattr(message, kind, None) for kind in ("audio", "voice", "video", "video_note", "animation", "document", "photo")) else message.reply_to_message
     media = next((
         getattr(replied, name, None)
         for name in ("audio", "voice", "video", "video_note", "animation", "document", "photo")
@@ -2489,7 +2506,7 @@ async def private_group_delivery_command(client, message: Message):
     command = (message.command or ["sendto"])[0].lower()
     recipient_arg = (message.command or [])[1] if len(message.command or []) > 1 else ""
     await load_user_ui_state(message.from_user.id)
-    replied = source_message or message.reply_to_message
+    replied = message if getattr(message, "caption", None) else message.reply_to_message
     media_kind = next((
         name for name in ("audio", "voice", "video", "video_note", "animation", "document", "photo")
         if replied and getattr(replied, name, None)
@@ -2597,6 +2614,9 @@ async def pending_private_delivery_upload(client, message: Message):
     """Finish a group-initiated delivery without ever publishing the source in the group."""
     if not message.from_user:
         return
+    if str(getattr(message, "caption", "") or "").startswith("/"):
+        message.continue_propagation()
+        return
     pending = pending_private_deliveries.pop(message.from_user.id, None)
     if pending is None:
         return
@@ -2670,9 +2690,17 @@ async def group_tts_command(client, message: Message, source_message: Message | 
     if not tts_queue.available and not personal_keys:
         await reply_to_request(message, await bot_message("tts_unavailable"))
         return
-    direct_text = message.text.split(maxsplit=1)[1].strip() if source_message is None and message.text and len(message.text.split(maxsplit=1)) > 1 else ""
-    replied = source_message or message.reply_to_message
-    source_text = direct_text or ((replied.text or replied.caption or "").strip() if replied else "")
+    options = command_options(str(message.text or getattr(message, "caption", None) or ""))
+    replied = source_message or (message if getattr(message, "document", None) else message.reply_to_message)
+    source_text = options["clean_caption"] if source_message is None else ""
+    if not source_text and replied and getattr(replied, "document", None):
+        try:
+            source_text = await read_direct_tts_document(client, replied)
+        except ValueError as error:
+            await reply_to_request(message, str(error))
+            return
+    elif not source_text and replied:
+        source_text = (replied.text or replied.caption or "").strip()
     if not source_text:
         await reply_to_request(message, await bot_message("tts_text_required"))
         return
@@ -2720,13 +2748,13 @@ async def group_stt_command(client, message: Message, source_message: Message | 
         return
     if not await require_connected_group(message):
         return
-    replied = source_message or message.reply_to_message
+    replied = source_message or (message if getattr(message, "caption", None) else message.reply_to_message)
     media = next((getattr(replied, name, None) for name in ("audio", "voice", "video", "video_note", "document") if replied and getattr(replied, name, None)), None)
     if media is None:
         await reply_to_request(message, "روی یک صدا، ویدیو یا فایل صوتی ریپلای کن و `/stt` را بفرست.")
         return
     command_text = str(message.text or message.caption or "")
-    inline_prompt = command_text.split(maxsplit=1)[1].strip() if command_text.startswith("/stt") and len(command_text.split(maxsplit=1)) > 1 else ""
+    inline_prompt = command_options(command_text)["clean_caption"] if command_text.startswith("/stt") else ""
     custom_prompt = explicit_prompt.strip() if explicit_prompt is not None else inline_prompt
     async with async_session() as db:
         group_preferences = await db.get(TelegramGroupSettings, message.chat.id)
@@ -3018,94 +3046,21 @@ async def group_limit_command(client, message: Message):
 @tg_client.on_message(filters.private & (filters.video | filters.audio | filters.voice | filters.document | filters.video_note), group=0)
 async def handle_pending_stt_media(client, message: Message):
     """Claim the next media for STT before the ordinary file saver sees it."""
+    caption = str(getattr(message, "caption", "") or "")
+    if caption.startswith("/"):
+        message.continue_propagation()
+        return
     output_mode = pending_stt_modes.pop(message.from_user.id, None)
     if output_mode is None:
         return
-    inline_prompt = pending_stt_inline_prompts.pop(message.from_user.id, "")
-    await load_user_ui_state(message.from_user.id)
-    if stt_ask_prompt_modes.get(message.from_user.id, False) and not inline_prompt:
-        pending_private_stt_prompts[message.from_user.id] = (
-            message.id, output_mode, datetime.now(timezone.utc) + timedelta(minutes=3),
-        )
-        await reply_to_request(message, "✍️ حالا پرامپت تبدیل را بفرست. برای تبدیل عادی فقط `-` بفرست.")
-        message.stop_propagation()
-        return
-    asyncio.create_task(acknowledge_request(client, message, "✍️"))
-    claim = (message.chat.id, message.id)
-    claimed_stt_messages.add(claim)
-    async def process() -> None:
-        try:
-            await _process_pending_stt_media(client, message, output_mode, inline_prompt)
-        except Exception:
-            logger.exception("Direct STT failed for user %s", message.from_user.id)
-            with contextlib.suppress(Exception):
-                await reply_to_request(message, "❌ استخراج متن انجام نشد؛ دوباره تلاش کن.")
-        finally:
-            claimed_stt_messages.discard(claim)
-    asyncio.create_task(process())
-    # stop_propagation raises immediately. The work must already be scheduled so
-    # this media can never fall through to the regular cabinet upload handler.
-    message.stop_propagation()
-
-
-async def _process_pending_stt_media(client, message: Message, output_mode: str, prompt: str = "") -> None:
-    """Prepare and queue a direct STT request without exposing its source in the cabinet."""
-    user = await get_or_create_user(
-        message.from_user.id, message.from_user.username,
-        message.from_user.first_name, message.from_user.last_name,
-    )
-    personal_keys = decrypt_user_keys(user.gemini_api_keys_encrypted)
-    if not stt_queue.available and not personal_keys:
-        await reply_to_request(message, await bot_message("stt_unavailable"))
-        return
-    media = next((getattr(message, name, None) for name in ("audio", "voice", "video", "video_note", "document") if getattr(message, name, None)), None)
-    mime = getattr(media, "mime_type", None) or ("audio/ogg" if message.voice else "video/mp4" if message.video or message.video_note else "application/octet-stream")
-    if media is None or not (mime.startswith("audio/") or mime.startswith("video/") or message.audio or message.voice or message.video or message.video_note):
-        await reply_to_request(message, "این فایل صوتی یا ویدیویی نیست. دوباره `/stt` را بزن.")
-        return
-    target_channel = user.storage_channel_id or settings.telegram_storage_channel_id
-    temporary_message = await forward_to_storage_channel(message, target_channel)
-    stored_media = next((getattr(temporary_message, field, None) for field in ("audio", "voice", "video", "video_note", "document") if getattr(temporary_message, field, None)), None)
-    if stored_media is None:
-        await reply_to_request(message, "فایل برای استخراج متن آماده نشد.")
-        return
-    async with async_session() as db:
-        default_folder = await ensure_default_folder(db, user.id)
-        source = File(activity_kind=None,
-            user_id=user.id, folder_id=default_folder.id, channel_message_id=temporary_message.id,
-            storage_channel_id=target_channel, file_id=stored_media.file_id,
-            file_unique_id=stored_media.file_unique_id,
-            file_name=sanitize_filename(getattr(stored_media, "file_name", None) or f"stt-source-{message.id}"),
-            file_size=getattr(stored_media, "file_size", 0) or 0, mime_type=mime,
-            file_type="video" if mime.startswith("video/") or message.video or message.video_note else "audio",
-            duration=getattr(stored_media, "duration", None) or getattr(media, "duration", None),
-            is_hidden=True,
-        )
-        db.add(source)
-        await db.commit()
-        await db.refresh(source)
-        try:
-            await consume_stt_quota(db, user.id, int(source.duration or 0))
-        except ValueError as error:
-            await db.delete(source)
-            await db.commit()
-            await tg_client.delete_messages(target_channel, temporary_message.id)
-            await reply_to_request(message, f"⛔ {error}")
-            return
-    folder_id = await get_active_drawer_id(message.from_user.id)
-    source_name = Path(source.file_name).stem.strip() or "صدا"
-    preferences = load_tts_settings(user)
-    routed_stt_model = route_ai_model(preferences, "stt", int(source.duration or 0), bool(prompt.strip()))
-    routed_text_model = route_ai_model(preferences, "text", 0)
-    position = await stt_queue.enqueue(STTJob(
-        user_id=user.id, source_file_id=source.id, title=f"📝 متن {source_name}"[:180],
-        folder_id=folder_id, output_mode=output_mode, telegram_id=message.from_user.id,
-        api_keys=personal_keys, cleanup_source=True, prompt=prompt.strip(),
-        stt_model=routed_stt_model, text_model=routed_text_model, stt_mode=preferences["stt_mode"],
-        request_message_id=message.id,
-    ))
-    queue_note = f"\nنوبت {to_persian_digits(str(position))} در صف" if position > 1 else ""
-    await reply_to_request(message, await bot_message("stt_queued", queue_note=queue_note))
+    prompt = pending_stt_inline_prompts.pop(message.from_user.id, "")
+    options = command_options(caption)
+    try:
+        await stt_command(client, message, source_message=message, explicit_prompt=prompt or None,
+                          explicit_output_mode=output_mode, explicit_options=options)
+    finally:
+        if not options["save_source"]:
+            message.stop_propagation()
 
 
 def tts_bot_settings_view(preferences: dict) -> dict:
@@ -3154,7 +3109,7 @@ async def drive_upload_command(client, message: Message):
         file_id=None
         if len(message.command)>1 and message.command[1].isdigit():
             file_id=int(message.command[1])
-        replied=message.reply_to_message
+        replied=message if getattr(message, "caption", None) else message.reply_to_message
         media=(getattr(replied,"document",None) or getattr(replied,"audio",None) or getattr(replied,"video",None) or getattr(replied,"voice",None) or getattr(replied,"photo",None)) if replied else None
         query=select(File).where(File.user_id==user.id)
         if file_id is not None:
@@ -3550,6 +3505,44 @@ async def logout_all_command(client, message: Message):
 
 # ============== File Handler ==============
 
+_kashoob_lookups = asyncio.Semaphore(3)
+
+
+def kashoob_forward_audio(message: Message):
+    origin = getattr(message, "forward_origin", None)
+    forwarded_chat = getattr(origin, "chat", None) or getattr(message, "forward_from_chat", None)
+    if (getattr(forwarded_chat, "username", None) or "").casefold() != "kashoob_media":
+        return None
+    document = getattr(message, "document", None)
+    return getattr(message, "audio", None) or (
+        document if (getattr(document, "mime_type", None) or "").startswith("audio/") else None
+    )
+
+
+async def resolve_kashoob_forward(message: Message, audio) -> tuple[SourceLyrics | None, str]:
+    caption = getattr(message, "caption", None)
+    plain_caption = str(caption or "")
+    links = re.findall(r'https://[^\s)<>"\']+', telegram_text_with_links(caption), flags=re.IGNORECASE)
+    links.extend(
+        entity.url for entity in (getattr(message, "caption_entities", None) or [])
+        if getattr(entity, "url", None)
+    )
+    singer_tag = re.search(r"(?m)^[ \t]*🎙️?[ \t]*#([^\s#]+)", plain_caption)
+    performer = singer_tag[1].replace("_", " ") if singer_tag else (getattr(audio, "performer", None) or "")
+    caption_title = next(iter(plain_caption.strip().splitlines()), "")
+    caption_title = caption_title.lstrip("🔉🔊🎧🎵🎶 ▶️▪️◾• ")
+    title = (caption_title if singer_tag else "") or (getattr(audio, "title", None) or "").strip() or caption_title or track_title(
+        getattr(audio, "file_name", None) or "", performer
+    )
+    try:
+        async with asyncio.timeout(12):
+            async with _kashoob_lookups:
+                return await asyncio.to_thread(find_kashoob_lyrics, links, title, performer), performer
+    except (OSError, ValueError):
+        logger.debug("Kashoob lyrics lookup failed", exc_info=True)
+        return None, performer
+
+
 async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None, show_editor=True, force_editor=False):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
@@ -3561,12 +3554,17 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         saving_user.last_name,
     )
     active_drawer_id = await get_active_drawer_id(saving_user.id)
+    group_context = getattr(getattr(message, "chat", None), "id", None) != saving_user.id
+    kashoob_audio = None
+    if not group_context and not getattr(message, "guest_query_id", None) and settings.can_attach_kashoob_lyrics(saving_user.id):
+        kashoob_audio = kashoob_forward_audio(message)
+    if kashoob_audio is not None:
+        show_editor = False
     if show_editor and not force_editor:
         show_editor = review_upload_modes.get(saving_user.id, True)
     review_pending = show_editor and getattr(getattr(message, "chat", None), "id", None) == saving_user.id
-    group_context = getattr(getattr(message, "chat", None), "id", None) != saving_user.id
     auto_saved_text = "✅ فایل در کمد ذخیره شد." if not group_context else "✅ پیام در کمد خودت ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن."
-    caption_meta = parse_file_caption(message.caption, user_tag_exclusions(user))
+    caption_meta = parse_file_caption(None if kashoob_audio is not None else message.caption, user_tag_exclusions(user))
     requested_folder = str(caption_meta.get("folder") or "").strip()
     unresolved_folder = False
     if requested_folder:
@@ -3577,7 +3575,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             unresolved_folder = True
     
     # Determine file type and extract metadata
-    if getattr(message, "video", None):
+    if kashoob_audio is not None:
+        media = kashoob_audio
+        file_type = "audio"
+    elif getattr(message, "video", None):
         media = message.video
         file_type = "video"
     elif getattr(message, "audio", None):
@@ -3608,12 +3609,24 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             active_drawer_id = (await resolve_incoming_folder(db, user, file_type)).id
     
     try:
+        kashoob_fields = {}
+        if kashoob_audio is not None:
+            source, performer = await resolve_kashoob_forward(message, kashoob_audio)
+            kashoob_fields = {
+                "custom_lyrics": source.text if source else None,
+                "lyrics_source_url": source.url if source and source.text else None,
+                "artist": performer.strip()[:512] or None,
+            }
+            auto_saved_text = (
+                "✅ مداحی همراه متن و لینک کاشوب در کمد ذخیره شد." if source and source.text
+                else "✅ مداحی بدون کپشن در کمد ذخیره شد. متن اجرای مطابق پیدا نشد؛ لینک را از جزئیات فایل اضافه کن."
+            )
         # Telegram's file_unique_id is stable for the same media. Reuse the
         # stored message and create a lightweight library shortcut instead of
         # forwarding the bytes again.
         async with async_session() as db:
-            duplicate = (await db.execute(select(File).where(
-                File.user_id == user.id,
+            duplicate = None if kashoob_audio is not None else (await db.execute(select(File).where(
+                File.user_id == user.id, File.is_hidden.is_(False),
                 File.file_unique_id == media.file_unique_id,
             ).order_by(File.id.asc()))).scalars().first()
             if duplicate is not None:
@@ -3631,7 +3644,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
                     incoming_name = explicit_title if not extension or explicit_title.lower().endswith(extension.lower()) else f"{explicit_title}{extension}"
                 shortcut = File(activity_source="telegram",
                     user_id=user.id, folder_id=active_drawer_id,
-                    is_hidden=review_pending,
+                    is_hidden=review_pending, pending_review=review_pending,
                     file_id=duplicate.file_id, file_unique_id=duplicate.file_unique_id,
                     channel_message_id=duplicate.channel_message_id,
                     storage_channel_id=duplicate.storage_channel_id,
@@ -3670,7 +3683,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
 
         # Forward to storage channel
         target_channel_id = user.storage_channel_id or settings.telegram_storage_channel_id
-        if getattr(message, "guest_query_id", None):
+        if kashoob_audio is not None:
+            forwarded = await asyncio.wait_for(forward_to_storage_channel(message, target_channel_id, caption=""), timeout=120)
+            telegram.mark_managed_storage_message(target_channel_id, forwarded.id)
+        elif getattr(message, "guest_query_id", None):
             guest_media = next((getattr(message, field, None) for field in ("video", "audio", "voice", "animation", "video_note", "document", "photo") if getattr(message, field, None)), None)
             forwarded = await asyncio.wait_for(client.send_cached_media(target_channel_id, guest_media.file_id), timeout=120)
         else:
@@ -3710,8 +3726,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         # A server-wide template replaces service/bot signatures with stable,
         # admin-controlled metadata. Forwarded author data is preferred over
         # the bot account that happened to deliver the message.
-        async with async_session() as db:
-            template_row = await db.get(AppSetting, "caption_template_telegram")
+        template_row = None
+        if kashoob_audio is None:
+            async with async_session() as db:
+                template_row = await db.get(AppSetting, "caption_template_telegram")
         if template_row and template_row.value.strip():
             origin = getattr(message, "forward_from_chat", None) or getattr(message, "sender_chat", None) or getattr(message, "forward_from", None)
             author = getattr(origin, "title", None) or getattr(origin, "username", None) or getattr(origin, "first_name", None)
@@ -3729,10 +3747,11 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             file = File(activity_source="telegram",
                 user_id=user.id,
                 folder_id=active_drawer_id,
-                is_hidden=review_pending,
+                is_hidden=review_pending, pending_review=review_pending,
                 channel_message_id=forwarded.id,
                 storage_channel_id=target_channel_id,
                 file_type=file_type,
+                **kashoob_fields,
                 **file_info
             )
             db.add(file)
@@ -3744,8 +3763,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             if show_editor and group_context:
                 save_editor_group_context[file.id] = True
         
-        async with async_session() as db:
-            response = await save_editor_text(file, db, group_context=group_context)
+        response = auto_saved_text
+        if show_editor:
+            async with async_session() as db:
+                response = await save_editor_text(file, db, group_context=group_context)
         if unresolved_folder:
             response += f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد؛ مقصد فعلی استفاده شد."
         detail_back_targets[saving_user.id] = "files:0"
@@ -3763,9 +3784,11 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
 @tg_client.on_message(filters.private & (filters.video | filters.audio | filters.voice | filters.document | filters.photo | filters.animation | filters.video_note), group=1)
 async def handle_file(client, message: Message):
     """Queue bursts per user so every forwarded message is processed in order."""
-    chat_id = getattr(getattr(message, "chat", None), "id", None) or message.from_user.id
-    if (chat_id, message.id) in claimed_stt_messages:
+    options = command_options(str(getattr(message, "caption", "") or ""))
+    if options["command"] and not options["save_source"]:
         return
+    if options["save_source"]:
+        message.caption = options["source_caption"]
     asyncio.create_task(acknowledge_request(client, message, "👀"))
     user_id = message.from_user.id
     queue = upload_message_queues.setdefault(user_id, asyncio.Queue())
@@ -3840,6 +3863,9 @@ async def save_replied_to_cabinet(client, message: Message):
     if ((known_user is not None and not known_user.is_active) or
             (settings.restrict_users and message.from_user.id not in settings.bootstrap_users and known_user is None)):
         await save_command_status(client, message, "اجازهٔ استفاده از این ربات را نداری.")
+        return
+    if getattr(message, "caption", None) and message.chat.id == message.from_user.id:
+        # Group 1 accepts this attachment once, with the command stripped.
         return
     source = message.reply_to_message
     if source is None:
@@ -3916,7 +3942,7 @@ async def _process_upload_queue(user_id: int) -> None:
                 with contextlib.suppress(Exception):
                     await status_msg.edit("⏳ در حال ذخیره…")
                 saved = await _handle_file_impl(client, message, status_msg)
-                if saved is not None:
+                if saved is not None and saved.pending_review:
                     batch_files.append(saved.id)
                     batch_panels.append(getattr(status_msg, "id", 0))
             except Exception as error:
@@ -4239,7 +4265,7 @@ async def handle_private_stt_prompt(client, message: Message):
     pending = pending_private_stt_prompts.get(message.from_user.id)
     if pending is None:
         return
-    source_message_id, output_mode, expires_at = pending
+    source_message_id, output_mode, expires_at, options = pending
     pending_private_stt_prompts.pop(message.from_user.id, None)
     if datetime.now(timezone.utc) >= expires_at:
         await reply_to_request(message, "⏱ زمان واردکردن پرامپت تمام شد؛ دوباره `/stt` را بفرست.")
@@ -4253,7 +4279,7 @@ async def handle_private_stt_prompt(client, message: Message):
         await stt_command(
             client, message, source_message=source_message,
             explicit_prompt="" if prompt_text in {"-", "—"} else prompt_text,
-            explicit_output_mode=output_mode,
+            explicit_output_mode=output_mode, explicit_options=options,
         )
     except Exception as error:
         logger.exception("Pending private STT prompt failed user=%s: %s", message.from_user.id, error)
@@ -4286,7 +4312,7 @@ async def handle_text_note(client, message: Message):
                 active_drawer_id = (await resolve_incoming_folder(db, user, "text")).id
             note = File(activity_source="telegram",
                 user_id=user.id, folder_id=active_drawer_id, channel_message_id=stored.id, storage_channel_id=target_channel_id,
-                is_hidden=review_pending,
+                is_hidden=review_pending, pending_review=review_pending,
                 file_id=f"text:{stored.id}", file_unique_id=f"text:{stored.id}",
                 file_name=title, file_size=len(content.encode("utf-8")),
                 search_text=content, mime_type="text/plain; charset=utf-8", file_type="text",
@@ -4323,7 +4349,7 @@ async def handle_save_editor_input(client, message: Message):
             await reply_to_request(message, "توضیح باید حداکثر ۱۰۲۴ نویسه باشد.")
         else:
             async with async_session() as db:
-                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.user_id == (select(User.id).where(User.telegram_id == message.from_user.id).scalar_subquery())))).scalars().all()
+                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.pending_review.is_(True), File.user_id == (select(User.id).where(User.telegram_id == message.from_user.id).scalar_subquery())))).scalars().all()
                 for file in files:
                     file.description = (message.text or "").strip() or None
                 await db.commit()
@@ -4388,6 +4414,24 @@ async def handle_save_editor_input(client, message: Message):
 async def handle_callback(client, callback: CallbackQuery):
     """Handle inline button callbacks."""
     data = callback.data
+    if data.startswith("clear_chat:"):
+        if not callback.message or callback.message.chat.id != callback.from_user.id:
+            await callback.answer("فقط در گفت‌وگوی خصوصی خودت.", show_alert=True)
+            return
+        await callback.answer()
+        if data == "clear_chat:ask":
+            await clear_command(client, callback.message)
+        elif data == "clear_chat:cancel":
+            await safe_delete(callback.message)
+        elif data == "clear_chat:confirm":
+            result = await clear_private_chat(client, callback.from_user.id, through=callback.message.id)
+            if result["waiting"]:
+                await client.send_message(callback.from_user.id,
+                    "فایل‌های در حال تبدیل باقی ماندند. پس از پایان تبدیل دوباره /clear را بفرست.")
+            if result["failed"]:
+                await client.send_message(callback.from_user.id,
+                    f"حذف {to_persian_digits(str(result['failed']))} پیام انجام نشد. دوباره /clear را امتحان کن.")
+        return
     if data.startswith("savebatch:"):
         _, action, token = data.split(":", 2)
         batch = upload_batches.get(token)
@@ -4399,7 +4443,7 @@ async def handle_callback(client, callback: CallbackQuery):
             pending_batch_description[callback.from_user.id] = (token, prompt.id, callback.message.id, datetime.now(timezone.utc) + timedelta(minutes=5))
         elif action in {"cleartags", "cleardescription"}:
             async with async_session() as db:
-                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.user_id == (select(User.id).where(User.telegram_id == callback.from_user.id).scalar_subquery())))).scalars().all()
+                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.pending_review.is_(True), File.user_id == (select(User.id).where(User.telegram_id == callback.from_user.id).scalar_subquery())))).scalars().all()
                 for file in files:
                     if action == "cleartags":
                         file.tags_json = "[]"
@@ -4409,9 +4453,10 @@ async def handle_callback(client, callback: CallbackQuery):
             await safe_edit(callback.message, f"✅ {'تگ‌ها' if action == 'cleartags' else 'توضیحات'}ی {len(files)} فایل پاک شد.", reply_markup=upload_batch_keyboard(token))
         elif action == "done":
             async with async_session() as db:
-                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.user_id == (select(User.id).where(User.telegram_id == callback.from_user.id).scalar_subquery())))).scalars().all()
+                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.pending_review.is_(True), File.user_id == (select(User.id).where(User.telegram_id == callback.from_user.id).scalar_subquery())))).scalars().all()
                 for file in files:
                     file.is_hidden = False
+                    file.pending_review = False
                 await db.commit()
                 panel_texts = {file.id: await save_editor_text(file, db) for file in files}
             upload_batches.pop(token, None)
@@ -4430,6 +4475,10 @@ async def handle_callback(client, callback: CallbackQuery):
             file = (await db.execute(owned_file(file_id, callback.from_user.id))).scalar_one_or_none()
             if not file:
                 await callback.answer("این مورد در کمد شما نیست.", show_alert=True)
+                return
+            if not file.is_hidden and "آمادهٔ بررسی" in str(getattr(callback.message, "text", "")):
+                await safe_edit(callback.message, await save_editor_text(file, db), reply_markup=None)
+                await callback.answer("قبلاً تأیید شده است.")
                 return
             owner = await db.get(User, file.user_id)
             if owner is None or not owner.is_active:
@@ -4499,6 +4548,7 @@ async def handle_callback(client, callback: CallbackQuery):
             elif action == "done":
                 pending_save_edits.pop((callback.message.chat.id, callback.from_user.id), None)
                 file.is_hidden = False
+                file.pending_review = False
                 await db.commit()
                 await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.pop(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=None)
         await callback.answer()

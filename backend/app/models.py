@@ -88,6 +88,17 @@ class LinkAutomationKey(Base):
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
 
+class RemoteApiKey(Base):
+    """Personal library automation credential, invalidated on global logout."""
+    __tablename__ = "remote_api_keys"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    auth_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
 class WorkspaceGrant(Base):
     """Permission for one user to open another user's Komod space."""
     __tablename__ = "workspace_grants"
@@ -100,6 +111,16 @@ class WorkspaceGrant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("owner_user_id", "member_user_id", name="uq_workspace_grant"),)
+
+
+class BotChatMessage(Base):
+    """Only IDs needed for user-requested cleanup of a private bot conversation."""
+    __tablename__ = "bot_chat_messages"
+
+    bot_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    message_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
 
 class BotUserState(Base):
@@ -498,6 +519,7 @@ class File(Base):
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    pending_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     is_embedded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_blurred: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)

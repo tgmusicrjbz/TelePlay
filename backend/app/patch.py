@@ -118,6 +118,12 @@ class PatchedClient(PyroClient):
                     timeout=timeout,
                     sleep_threshold=sleep_threshold,
                 )
+                if getattr(self, "pool_index", None) == 0 and isinstance(query, (
+                    raw.functions.messages.SendMessage, raw.functions.messages.SendMedia,
+                    raw.functions.messages.SendMultiMedia, raw.functions.messages.ForwardMessages,
+                )):
+                    from .bot_chat import remember_sent
+                    await remember_sent(self, query, res)
                 return res
             except (errors.FloodWait) as e:
                 await asyncio.sleep(e.value + 2)  # type: ignore

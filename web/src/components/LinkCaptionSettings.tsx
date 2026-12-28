@@ -31,11 +31,11 @@ export default function LinkCaptionSettings() {
             addToast('قالب توضیحات لینک‌ها ذخیره شد.','success');
         } catch { addToast('ذخیره قالب انجام نشد.','error'); }
     };
-    return <section id="files-link-caption" className="min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5">
-        <div className="flex items-center gap-3"><span className="text-primary-300"><Braces className="h-5 w-5"/></span><div><h2 className="font-bold">توضیحات فایل‌های لینک‌شده</h2><p className="mt-1 text-xs text-dark-400">متن زیر فایل‌های یوتیوب و اینستاگرام را خودت بچین.</p></div></div>
-        <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-white/[.07] bg-dark-950/50 p-1">
-            <button type="button" aria-pressed={platform==='youtube'} onClick={()=>setPlatform('youtube')} className={`min-h-10 rounded-lg text-sm transition ${platform==='youtube'?'bg-white/10 text-dark-100':'text-dark-400 hover:bg-white/[.04]'}`}>یوتیوب</button>
-            <button type="button" aria-pressed={platform==='instagram'} onClick={()=>setPlatform('instagram')} className={`min-h-10 rounded-lg text-sm transition ${platform==='instagram'?'bg-white/10 text-dark-100':'text-dark-400 hover:bg-white/[.04]'}`}>اینستاگرام</button>
+    return <section id="files-link-caption" className="settings-surface settings-panel">
+        <div className="settings-heading"><span><Braces className="h-5 w-5"/></span><div><h2 className="font-bold">توضیحات فایل‌های لینک‌شده</h2><p className="mt-1 text-xs text-dark-400">متن زیر فایل‌های یوتیوب و اینستاگرام را خودت بچین.</p></div></div>
+        <div className="settings-segments mt-4 grid grid-cols-2 sm:max-w-md">
+            <button type="button" aria-pressed={platform==='youtube'} onClick={()=>setPlatform('youtube')} className={`min-h-10 rounded-lg text-sm transition ${platform==='youtube'?'app-control-selected':'text-dark-400 hover:bg-white/[.04]'}`}>یوتیوب</button>
+            <button type="button" aria-pressed={platform==='instagram'} onClick={()=>setPlatform('instagram')} className={`min-h-10 rounded-lg text-sm transition ${platform==='instagram'?'app-control-selected':'text-dark-400 hover:bg-white/[.04]'}`}>اینستاگرام</button>
         </div>
         <textarea ref={editor} dir="rtl" value={value} onChange={event=>setValue(event.target.value)} className="input mt-3 min-h-52 w-full max-w-full resize-y text-right leading-7 [unicode-bidi:plaintext] sm:min-h-64" maxLength={1000} placeholder="قالب توضیحات را راست‌چین بنویس…"/>
         <CaptionVariableChips editor={editor} value={value} onChange={setValue}/>

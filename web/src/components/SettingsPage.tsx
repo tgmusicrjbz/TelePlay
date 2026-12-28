@@ -1,3 +1,4 @@
+import './settings.css';
 import ProfileAvatar from './ProfileAvatar';
 import ChatAppearance from './ChatAppearance';
 import VisualDefaultsPanel from './VisualDefaultsPanel';
@@ -23,6 +24,7 @@ import SharingScopePicker from './SharingScopePicker';
 import { switchWorkspace } from '../lib/workspaces';
 import CustomSelect from './CustomSelect';
 import LinkAutomationSettings from './LinkAutomationSettings';
+import RemoteApiSettings from './RemoteApiSettings';
 import { useAppStore } from '../lib/store';
 import { folderTreeLabel } from '../lib/folderTreeLabel';
 import { supportsDesktopShortcuts, useDesktopShortcuts } from '../lib/desktopShortcuts';
@@ -143,6 +145,8 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const [instagramFolder, setInstagramFolder] = useState(() => localStorage.getItem('komod-instagram-folder') || 'none');
     const [pinterestFolder, setPinterestFolder] = useState(() => localStorage.getItem('komod-pinterest-folder') || 'none');
     const [confirmation, setConfirmation] = useState<'device' | 'others' | 'all' | null>(null);
+    const backupInput = useRef<HTMLInputElement>(null);
+    const [exportingBackup, setExportingBackup] = useState(false);
     const [importingBackup, setImportingBackup] = useState(false);
     const [shareTelegramId, setShareTelegramId] = useState('');
     const [sharePermission, setSharePermission] = useState<Permission>('read');
@@ -323,6 +327,20 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
             setEditingGrantId(null);
         } catch (error: any) { setAccessMessage({ kind: 'error', text: error?.response?.data?.detail || 'تغییر دسترسی انجام نشد.' }); }
     };
+    const exportBackup = async () => {
+        setExportingBackup(true);
+        try {
+            const response = await api.get('/accounts/export',{responseType:'blob'});
+            const url = URL.createObjectURL(response.data);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = `komod-backup-${user?.telegram_id||'account'}.json`;
+            anchor.click();
+            setTimeout(()=>URL.revokeObjectURL(url),1000);
+        } catch {
+            useAppStore.getState().addToast('گرفتن نسخه پشتیبان انجام نشد.','error');
+        } finally { setExportingBackup(false); }
+    };
     const restoreBackup = async (file?: File) => {
         if (!file) return;
         if (file.size > 5 * 1024 * 1024) { useAppStore.getState().addToast('فایل پشتیبان بیش از حد بزرگ است.', 'error'); return; }
@@ -464,17 +482,17 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     return <SettingsSectionContext.Provider value={selectedSubsection}>
         {profileOpen&&<ProfileEditor name={displayName} close={()=>setProfileOpen(false)}/>}
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
-        <div className={`app-section mx-auto w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
+        <div data-settings-view={view} className={`app-section settings-page mx-auto min-w-0 w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
         <header className="settings-header mb-4 flex min-w-0 items-start gap-3">
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className={`min-w-0 flex-1 ${view === 'tts' ? 'lg:hidden' : ''}`}><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
             {view === 'home' && <div className="flex min-h-14 w-full min-w-0 flex-nowrap items-center gap-1 rounded-2xl border border-white/[.08] bg-dark-900/70 p-1.5">
-                {searchOpen ? <div className="relative w-full">
+                {searchOpen ? <div className="relative min-w-0 w-full">
                     <Search aria-hidden="true" className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-dark-400"/>
                     <input type="search" autoFocus autoComplete="off" value={settingsQuery}
                         onChange={event=>setSettingsQuery(event.target.value)}
                         onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeSearch()}}}
-                        className="input h-11 w-full !pr-9 !pl-11 text-right text-base [&::-webkit-search-cancel-button]:appearance-none md:text-sm"
+                        className="input settings-search h-11 w-full !pr-9 !pl-11 text-right text-base [&::-webkit-search-cancel-button]:appearance-none md:text-sm"
                         placeholder="جست‌وجو در تنظیمات" aria-label="جست‌وجو در تنظیمات"/>
                     <button type="button" aria-label="بستن جست‌وجو" className="btn-icon absolute inset-y-0 left-0 w-11" onClick={closeSearch}><X className="h-4 w-4"/></button>
                 </div> : <>
@@ -489,8 +507,19 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         {sectionLinks.length>1&&<SectionJumpNav items={sectionLinks} active={selectedSubsection} onChange={setActiveSubsection} neutral={view==='access'}/>}
 
         {view === 'home' && <div className="space-y-5">
-            {settingsQuery.trim()&&<section className="rounded-2xl border border-white/[.07] bg-dark-900/65 p-2">
-                <div className="grid gap-1 sm:grid-cols-2">{settingsSearchResults.length?settingsSearchResults.map(item=><button type="button" key={item.view} onClick={()=>{setSearchOpen(false);setSettingsQuery('');setActiveSubsection(null);setView(item.view)}} className="flex min-h-14 items-center gap-3 rounded-xl px-3 text-right transition hover:bg-white/[.055] focus-visible:bg-white/[.055]"><Search className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{item.title}</strong><small className="block truncate text-dark-400">{item.text}</small></span><ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/></button>):<p className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}</div>
+            {settingsQuery.trim() && <section aria-label="نتایج جست‌وجو" className="settings-surface grid min-w-0 grid-cols-1 gap-1 p-2 sm:grid-cols-2">
+                {settingsSearchResults.length ? settingsSearchResults.map(item =>
+                    <button type="button" key={item.view}
+                        onClick={()=>{setSearchOpen(false);setSettingsQuery('');setActiveSubsection(null);setView(item.view)}}
+                        className="flex min-h-14 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-right transition hover:bg-primary-500/10 focus-visible:bg-primary-500/10">
+                        <Search className="h-4 w-4 shrink-0 text-primary-300"/>
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                            <strong className="block text-sm leading-6">{item.title}</strong>
+                            <small className="block text-xs leading-5 text-dark-400">{item.text}</small>
+                        </span>
+                        <ChevronLeft className="h-4 w-4 shrink-0 text-dark-500"/>
+                    </button>
+                ) : <p role="status" className="col-span-full py-5 text-center text-sm text-dark-400">بخشی با این عبارت پیدا نشد.</p>}
             </section>}
             {!settingsQuery.trim() && <>
             <div className="grid min-w-0 items-start gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
@@ -528,7 +557,23 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
             <Card id="accounts-overview-current" icon={<Smartphone/>} title="حساب فعال"><div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" onClick={()=>setProfileOpen(true)} className="group relative shrink-0 rounded-2xl disabled:opacity-60" aria-label="انتخاب عکس پروفایل"><ProfileAvatar user={user} className="h-16 w-16"/><span className="absolute -bottom-1 -left-1 flex h-7 w-7 items-center justify-center rounded-xl border border-white/10 bg-primary-500 text-white shadow-lg transition group-hover:scale-105"><Camera className="h-3.5 w-3.5"/></span></button><div className="min-w-0 flex-1"><p dir="auto" className="truncate text-lg font-bold text-right">{displayName}</p><p className="mt-1 truncate text-right text-sm text-dark-400">{user?.username ? <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">@{user.username}</bdi> : 'بدون نام کاربری'}</p><p className="mt-1 text-xs text-dark-500">آیدی تلگرام: <bdi dir="ltr" className="inline-block">{user?.telegram_id || '…'}</bdi></p></div><div className="flex w-full gap-2 sm:w-auto sm:flex-col">{user?.has_profile_photo&&<button type="button" disabled={deleteProfilePhoto.isPending} onClick={()=>void removeProfilePhoto()} className="min-h-10 flex-1 rounded-xl border border-red-400/15 px-3 text-xs text-red-300 transition hover:bg-red-500/10 disabled:opacity-50 sm:flex-none">{deleteProfilePhoto.isPending?'در حال حذف…':'حذف عکس'}</button>}</div></div></Card>
             <Card id="accounts-overview-device" icon={<Users/>} title="حساب‌های این دستگاه"><div className="mt-4 grid gap-2 sm:grid-cols-2">{accounts.map(account => {const telegramName=account.user.display_name||[account.user.first_name,account.user.last_name].filter(Boolean).join(' ')||account.user.username||String(account.telegramId);return <div key={account.telegramId} className={`flex items-center gap-3 rounded-xl border p-3 ${account.telegramId === user?.telegram_id ? 'border-primary-400/30 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[.06] font-bold">{avatarInitial(telegramName)}</div><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-right text-sm">{telegramName}</strong><small className="block truncate text-right text-dark-500">{account.telegramId === user?.telegram_id ? 'حساب فعال' : <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{account.user.username ? `@${account.user.username}` : account.telegramId}</bdi>}</small></div>{account.telegramId !== user?.telegram_id && <><button className="rounded-xl bg-primary-500/15 px-3 py-2 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/25" onClick={() => activateAccount(account)}>ورود</button><button className="btn-icon text-red-300" title="حذف از این دستگاه" onClick={() => { forgetAccount(account.telegramId); window.location.reload(); }}><Trash2 className="h-4 w-4"/></button></>}</div>})}</div><a href="/login?add=1" className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] text-sm font-semibold text-primary-100 transition hover:bg-primary-500/15"><Plus className="h-4 w-4"/> افزودن حساب دیگر</a></Card>
 
-            <Card id="accounts-backup" icon={<Database/>} title="پشتیبان حساب" subtitle="کشوها، پلی‌لیست‌ها، تگ‌ها و اطلاعات فایل‌ها را جابه‌جا کن."><div className="mt-4 grid gap-2 sm:grid-cols-2"><button className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] px-4 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/15" onClick={async()=>{try{const response=await api.get('/accounts/export',{responseType:'blob'});const url=URL.createObjectURL(response.data);const anchor=document.createElement('a');anchor.href=url;anchor.download=`komod-backup-${user?.telegram_id||'account'}.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{useAppStore.getState().addToast('گرفتن نسخه پشتیبان انجام نشد.','error');}}}><Download className="h-4 w-4"/>گرفتن نسخه پشتیبان</button><label className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] px-4 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/15 ${importingBackup?'pointer-events-none opacity-50':''}`}><RefreshCw className={`h-4 w-4 ${importingBackup?'animate-spin':''}`}/>{importingBackup?'در حال بازیابی…':'بازیابی نسخه'}<input type="file" accept="application/json,.json" className="hidden" onChange={event=>{void restoreBackup(event.target.files?.[0]);event.currentTarget.value='';}}/></label></div><p className="mt-3 text-xs leading-6 text-dark-500">رمزها و کلیدهای خصوصی داخل فایل پشتیبان قرار نمی‌گیرند.</p></Card>
+            <Card id="accounts-backup" icon={<Database/>} title="پشتیبان حساب" subtitle="تنظیمات، کشوها، پلی‌لیست‌ها، تگ‌ها و اطلاعات فایل‌ها">
+                <div className="mt-4 grid grid-cols-1 gap-5 border-y border-white/[.08] py-4 sm:grid-cols-2">
+                    <div className="grid content-between gap-3">
+                        <p className="text-sm leading-6 text-dark-300">نسخهٔ فعلی را در یک فایل <bdi>JSON</bdi> ذخیره کن. رمزها و کلیدهای خصوصی در این فایل نیستند.</p>
+                        <button className="btn-primary flex items-center justify-center gap-2" disabled={exportingBackup||importingBackup} onClick={exportBackup}>
+                            <Download size={18}/>{exportingBackup?'در حال آماده‌سازی…':'گرفتن نسخه پشتیبان'}
+                        </button>
+                    </div>
+                    <div className="grid content-between gap-3">
+                        <p className="text-sm leading-6 text-dark-300">برای ادغام با حساب فعلی، فایل <bdi>JSON</bdi> تا ۵ مگابایت انتخاب کن. فایل‌های اصلی پاک نمی‌شوند.</p>
+                        <button className="btn-secondary flex items-center justify-center gap-2" disabled={importingBackup||exportingBackup} onClick={()=>backupInput.current?.click()}>
+                            <RefreshCw size={18} className={importingBackup?'animate-spin':''}/>{importingBackup?'در حال بازیابی…':'بازیابی نسخه'}
+                        </button>
+                        <input ref={backupInput} type="file" accept="application/json,.json" hidden onChange={event=>{void restoreBackup(event.target.files?.[0]);event.currentTarget.value='';}}/>
+                    </div>
+                </div>
+            </Card>
         </div>}
 
         {view === 'tags' && <SettingsLazy><TagSettingsPanel key={selectedSubsection} activeSection={selectedSubsection}/></SettingsLazy>}
@@ -563,6 +608,10 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     </div>}
 </Card><Card id="security-vault" icon={<Shield/>} title="محافظت از حساب"><ul className="mt-3 list-disc space-y-2 pr-5 text-sm leading-7 text-dark-400"><li>پس از پنج تلاش ناموفق، ورود ۱۵ دقیقه قفل می‌شود.</li><li>ورودهای هر دستگاه در بخش نشست‌ها قابل مشاهده و لغو هستند.</li><li>اگر رمز را فراموش کردی، ورود با تلگرام همچنان مسیر بازیابی امن است.</li></ul></Card></div>}
 
+        {view === 'security' && selectedSubsection === 'security-api' && user?.is_admin &&
+            <Card id="security-api" icon={<KeyRound/>} title="کلید API شخصی">
+                <RemoteApiSettings key={user.telegram_id} telegramId={user.telegram_id}/>
+            </Card>}
         {view==='security'&&selectedSubsection==='security-login'&&<div className="space-y-4">
             {credentials?.recovery_available&&credentials.enabled&&<Card icon={<KeyRound/>} title="بازیابی رمز" subtitle="هویتت همین الان با تلگرام تأیید شده است."><div className="mt-4 space-y-3"><p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs leading-6 text-emerald-200">تا ۱۰ دقیقه می‌توانی بدون رمز قبلی، رمز تازه را ذخیره کنی.</p><button disabled={newPassword.length<8||newPassword!==repeatPassword||credentialUsername.trim().length<4||updateCredentials.isPending} onClick={()=>void saveCredentials()} className="btn-primary min-h-11 w-full disabled:opacity-40">ثبت رمز جدید</button></div></Card>}
         </div>}
@@ -675,27 +724,27 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         </div>}
 
         {view === 'admin' && user?.is_admin && <div className="space-y-4">
-            {selectedSubsection==='admin-summary'&&<section id="admin-summary" className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary-500/10 text-primary-300"><Gauge className="h-5 w-5"/></span><div><h2 className="font-bold">گزارش کلی</h2><p className="mt-1 text-xs text-dark-400">نمای سریع کاربران، فایل‌ها و مصرف ابزارهای هوش مصنوعی</p></div></div><div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-gradient-to-br from-primary-500/15 to-dark-800/60 p-4">
+            {selectedSubsection==='admin-summary'&&<section id="admin-summary" className="settings-surface settings-panel"><div className="settings-heading"><span><Gauge className="h-5 w-5"/></span><div><h2 className="font-bold">گزارش کلی</h2><p className="mt-1 text-xs text-dark-400">نمای سریع کاربران، فایل‌ها و مصرف ابزارهای هوش مصنوعی</p></div></div><div className="mt-4 flex flex-wrap items-center gap-3 border-y border-white/[.08] py-3">
                 <HardDrive aria-hidden="true" className="h-5 w-5 text-primary-300"/>
                 <p className="min-w-0 flex-1 text-sm font-semibold text-dark-200">فضای کاربران</p>
                 <strong className="text-xl text-primary-100">{adminStatsLoading?'…':formatFileSize(adminStats?.total_size||0)}</strong>
             </div>
-            <div className="mt-3 grid auto-rows-fr grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <AdminStat label="کاربر فعال" value={adminStatsLoading?'…':(adminStats?.active_users||0).toLocaleString('fa-IR')} icon={<Users/>}/>
                 <AdminStat label="کل فایل‌ها" value={adminStatsLoading?'…':(adminStats?.total_files||0).toLocaleString('fa-IR')} icon={<FileStack/>}/>
                 <AdminStat label="متن به صدا" value={adminStatsLoading?'…':(adminStats?.tts_jobs_today||0).toLocaleString('fa-IR')} total={adminStatsLoading?'…':(adminStats?.tts_total_jobs||0).toLocaleString('fa-IR')} icon={<AudioLines/>}/>
                 <AdminStat label="صدا به متن" value={adminStatsLoading?'…':(adminStats?.stt_jobs_today||0).toLocaleString('fa-IR')} total={adminStatsLoading?'…':(adminStats?.stt_total_jobs||0).toLocaleString('fa-IR')} icon={<FileText/>}/>
             </div></section>}
             {selectedSubsection==='admin-summary'&&<SettingsLazy><AdminAnalyticsDashboard/></SettingsLazy>}
-            {selectedSubsection==='admin-health'&&<section id="admin-health" className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-4 sm:p-5">
-                <div className="flex flex-wrap items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary-500/10 text-primary-300"><Activity className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">سلامت سرویس‌ها</h2><p className="mt-1 text-xs text-dark-400">وضعیت زندهٔ بخش‌های اصلی و صف‌های پردازش</p></div><button type="button" className="btn-secondary flex min-h-10 shrink-0 items-center gap-2 px-3 text-xs disabled:opacity-50" disabled={adminHealthFetching} onClick={()=>void refetchAdminHealth()}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${adminHealthFetching?'animate-spin':''}`}/>{adminHealthFetching?'در حال بررسی…':'بررسی مجدد سرویس‌ها'}</button></div>
+            {selectedSubsection==='admin-health'&&<section id="admin-health" className="settings-surface settings-panel">
+                <div className="settings-heading flex-wrap"><span><Activity className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">سلامت سرویس‌ها</h2><p className="mt-1 text-xs text-dark-400">وضعیت زندهٔ بخش‌های اصلی و صف‌های پردازش</p></div><button type="button" className="btn-secondary flex min-h-10 w-full shrink-0 items-center justify-center gap-2 px-3 text-xs disabled:opacity-50 sm:w-auto" disabled={adminHealthFetching} onClick={()=>void refetchAdminHealth()}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${adminHealthFetching?'animate-spin':''}`}/>{adminHealthFetching?'در حال بررسی…':'بررسی مجدد سرویس‌ها'}</button></div>
                 <AdminVersionCard/>
                 {adminHealthError&&<div className="mt-4 rounded-xl border border-red-500/20 bg-red-500/[.07] p-3 text-sm text-red-200">گرفتن وضعیت سرویس‌ها انجام نشد.</div>}
                 {adminHealthLoading?<div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="h-28 animate-pulse rounded-2xl bg-dark-800/60"/><div className="h-28 animate-pulse rounded-2xl bg-dark-800/60"/></div>:adminHealth&&<>
                     <div className={`mt-4 flex items-center gap-3 rounded-2xl border p-4 ${adminHealth.overall==='healthy'?'border-emerald-500/20 bg-emerald-500/[.07]':adminHealth.overall==='warning'?'border-amber-500/20 bg-amber-500/[.07]':'border-red-500/20 bg-red-500/[.07]'}`}>{adminHealth.overall==='healthy'?<CheckCircle2 className="h-5 w-5 text-emerald-300"/>:adminHealth.overall==='warning'?<AlertTriangle className="h-5 w-5 text-amber-300"/>:<XCircle className="h-5 w-5 text-red-300"/>}<div><strong className="text-sm">{adminHealth.overall==='healthy'?'همه‌چیز روبه‌راه است':adminHealth.overall==='warning'?'یک بخش نیاز به بررسی دارد':'یک سرویس در دسترس نیست'}</strong><p className="mt-1 text-xs text-dark-400">بررسی‌شده در {formatIranTime(adminHealth.checked_at)}</p></div></div>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">{adminHealth.services.map(service=><ServiceHealthCard key={service.key} service={service}/>)}</div>
                     <div className="mt-4 rounded-2xl border border-white/[.06] bg-dark-800/40 p-4"><div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold">کارهای گیرکرده</h3><p className="mt-1 text-xs text-dark-500">پردازش‌های بدون تغییر در ۱۵ دقیقه گذشته</p></div><span className="rounded-full bg-dark-700 px-2.5 py-1 text-xs">{adminHealth.stuck_jobs.length.toLocaleString('fa-IR')}</span></div>{adminHealth.stuck_jobs.length?<div className="mt-3 space-y-2">{adminHealth.stuck_jobs.map(job=><div key={job.id} className="flex items-center gap-3 rounded-xl bg-dark-950/45 p-3"><AlertTriangle className="h-4 w-4 shrink-0 text-amber-300"/><div className="min-w-0 flex-1"><strong className="block truncate text-xs">{job.title||'پردازش بدون عنوان'}</strong><small className="text-dark-500">{job.kind.toUpperCase()} · {job.state} · {job.progress.toLocaleString('fa-IR')}٪</small></div></div>)}</div>:<p className="mt-3 text-sm text-emerald-300">پردازش گیرکرده‌ای پیدا نشد.</p>}</div>
-                    <div className="mt-4 rounded-2xl border border-white/[.06] bg-dark-800/40 p-4"><div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold">خطاهای قابل پیگیری</h3><p className="mt-1 text-xs text-dark-500">مسیر و پیام خطا برای بررسی دقیق‌تر نمایش داده می‌شود.</p></div><div className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-dark-700 px-2.5 py-1 text-xs">{adminErrors.filter(item=>!item.resolved).length.toLocaleString('fa-IR')}</span>{adminErrors.length>0&&<button disabled={clearAdminErrors.isPending} onClick={()=>void clearAdminErrors.mutateAsync()} className="btn-icon h-8 w-8 text-red-300" title="پاک‌کردن همه خطاها"><Trash2 className="h-3.5 w-3.5"/></button>}</div></div>{adminErrors.length?<div className="mt-3 max-h-64 space-y-2 overflow-y-auto">{adminErrors.map(item=><div key={item.error_id} className={`flex items-center gap-3 rounded-xl p-3 ${item.resolved?'bg-dark-950/25 opacity-60':'bg-red-500/[.06]'}`}><code dir="ltr" className="shrink-0 rounded-lg bg-black/20 px-2 py-1 text-[10px] text-red-200">{item.error_id}</code><div className="min-w-0 flex-1"><strong dir="ltr" className="block break-all text-xs">{item.method} {item.path}</strong><small className="mt-1 block break-words text-dark-400">{item.message}</small><small className="mt-1 block text-[10px] text-dark-500">{formatPersianDate(item.created_at)}</small></div>{!item.resolved&&<button className="btn-icon h-8 w-8" title="بررسی شد" onClick={()=>resolveAdminError.mutate(item.error_id)}><Check className="h-4 w-4"/></button>}</div>)}</div>:<p className="mt-3 text-sm text-emerald-300">خطای ثبت‌شده‌ای وجود ندارد.</p>}</div>
+                    <div className="mt-4 rounded-2xl border border-white/[.06] bg-dark-800/40 p-4"><div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold">خطاهای قابل پیگیری</h3><p className="mt-1 text-xs text-dark-500">مسیر و پیام خطا برای بررسی دقیق‌تر نمایش داده می‌شود.</p></div><div className="flex shrink-0 items-center gap-1.5"><span className="rounded-full bg-dark-700 px-2.5 py-1 text-xs">{adminErrors.filter(item=>!item.resolved).length.toLocaleString('fa-IR')}</span>{adminErrors.length>0&&<button disabled={clearAdminErrors.isPending} onClick={()=>void clearAdminErrors.mutateAsync()} className="btn-icon h-8 w-8 text-red-300" title="پاک‌کردن همه خطاها"><Trash2 className="h-3.5 w-3.5"/></button>}</div></div>{adminErrors.length?<div className="mt-3 max-h-64 space-y-2 overflow-y-auto">{adminErrors.map(item=><div key={item.error_id} className={`flex items-center gap-3 rounded-xl p-3 ${item.resolved?'bg-dark-950/25 opacity-60':'bg-red-500/[.06]'}`}><code dir="ltr" className="max-w-[35%] break-all rounded-lg bg-red-500/10 px-2 py-1 text-[11px] text-red-300">{item.error_id}</code><div className="min-w-0 flex-1"><strong dir="ltr" className="block break-all text-xs">{item.method} {item.path}</strong><small className="mt-1 block break-words text-dark-400">{item.message}</small><small className="mt-1 block text-[10px] text-dark-500">{formatPersianDate(item.created_at)}</small></div>{!item.resolved&&<button className="btn-icon h-8 w-8" title="بررسی شد" onClick={()=>resolveAdminError.mutate(item.error_id)}><Check className="h-4 w-4"/></button>}</div>)}</div>:<p className="mt-3 text-sm text-emerald-300">خطای ثبت‌شده‌ای وجود ندارد.</p>}</div>
                 </>}
             </section>}
         </div>}
@@ -811,7 +860,7 @@ function settingsSectionLinks(view:SettingsView,canUseMonitors=false,admin=false
     const sections:Partial<Record<SettingsView,Array<{id:string;label:string}>>>={
         accounts:[{id:'accounts-overview',label:'حساب‌ها'},{id:'accounts-backup',label:'پشتیبان'}],
         sessions:[{id:'sessions-active',label:'نشست‌ها'},{id:'sessions-events',label:'رویدادهای امنیتی'},{id:'sessions-shares',label:'پیوندهای عمومی'}],
-        security:[{id:'security-login',label:'ورود'},{id:'security-2fa',label:'تأیید دومرحله‌ای'},{id:'security-vault',label:'گاوصندوق'}],
+        security:[{id:'security-login',label:'ورود'},{id:'security-2fa',label:'تأیید دومرحله‌ای'},{id:'security-vault',label:'گاوصندوق'},...(admin?[{id:'security-api',label:'کلید API'}]:[])],
         access:[{id:'access-workspaces',label:'کمدهای در دسترس'},{id:'access-sharing',label:'اشتراک‌گذاری'},{id:'sessions-shares',label:'پیوندهای عمومی'}],
         files:desktop?[{id:'files-storage',label:'مقصدهای ذخیره'},{id:'files-destinations',label:'مقصدهای ارسال'}]:[{id:'files-root',label:'نمایش فایل‌ها'},{id:'files-incoming',label:'فایل‌های تازه'},{id:'files-bot-drawer',label:'محل ذخیرهٔ ربات'},{id:'files-links',label:'مقصد لینک‌ها'},{id:'files-destinations',label:'مقصدهای ارسال'}],
         links:[{id:'links-caption',label:'توضیحات لینک'},{id:'links-history',label:'گزارش افزودن'},...(admin?[{id:'links-automation',label:'دریافت و خودکارسازی'}]:[]),...(canUseMonitors?[{id:'links-monitors',label:'پایش منابع'}]:[])],
@@ -1008,11 +1057,14 @@ function StorageOverview({storage}:{storage:StorageStats}) {
     </Card>;
 }
 function AdminStat({label,value,total,icon}:{label:string;value:string;total?:string;icon:React.ReactElement}) {
-    return <div className="min-w-0 rounded-2xl border border-white/[.07] bg-dark-900/70 p-3 text-center">
-        <span className="mx-auto flex h-8 w-8 items-center justify-center rounded-xl bg-primary-500/10 text-primary-300 [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
-        <strong className="mt-2 block text-sm text-primary-100">{value}{total&&<span className="mr-1 text-[10px] font-normal text-dark-300">امروز</span>}</strong>
-        <small className="mt-1 block text-xs text-dark-300">{label}</small>
-        {total&&<small className="mt-1 block text-[10px] text-dark-300">کل {total}</small>}
+    return <div className="min-w-0 text-sm">
+        <div className="flex items-center gap-2 text-xs text-dark-300">
+            <span className="text-primary-300 [&>svg]:h-4 [&>svg]:w-4">{icon}</span>{label}
+        </div>
+        <strong className="mt-1 block text-base tabular-nums">{value}
+            {total&&<span className="mr-1 text-xs font-normal text-dark-300">امروز</span>}
+        </strong>
+        {total&&<small className="block text-xs text-dark-400">کل {total}</small>}
     </div>;
 }
 function AdminRow({item,onSave,onQuota,onMonitorAccess,onRoomAccess,onToggle,onReject}:{item:AdminUser;onSave:(name:string|null)=>Promise<unknown>;onQuota:(daily:number,maxChars:number,sttDaily:number,sttMaxSeconds:number,linkHourly:number,linkDaily:number,linkMonthly:number)=>Promise<unknown>;onMonitorAccess:(enabled:boolean)=>Promise<unknown>;onRoomAccess:(enabled:boolean)=>Promise<unknown>;onToggle:()=>Promise<unknown>;onReject:()=>Promise<unknown>}) {

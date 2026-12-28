@@ -19,6 +19,7 @@ Stream and manage your Telegram files on any device — TV, Mobile, or Browser �
 ### 🤖 Telegram Bot — [Full Command List](docs/SETUP.md#part-2-using-the-telegram-bot)
 
 - Save videos, audio, documents, photos, and ordinary text messages
+- [Review bot uploads, use caption commands, and clear recent chat messages (فارسی)](docs/BOT_INBOX_FA.md)
 - Browse nested, paginated folders and manage files with inline buttons
 - Preserve media captions as searchable descriptions; add, edit, or clear file and folder descriptions in Telegram and Web
 - Select multiple content types when filtering the Web or Telegram library and when searching files, descriptions, or folders
@@ -301,6 +302,7 @@ Open the `android/` folder in Android Studio and build.
 | **[Setup & Usage](docs/SETUP.md)**       | How the app works, bot commands, login methods, and troubleshooting   |
 | **[Deployment](docs/DEPLOYMENT.md)**     | Docker, VPS, Railway, Render, and CapRover deployment                 |
 | **[Architecture](docs/ARCHITECTURE.md)** | Technical deep-dive: streaming engine, API endpoints, database models |
+| **[Remote API (فارسی)](docs/REMOTE_API_FA.md)** | Personal API keys, file and pack management, TTS, STT, link imports, delivery and settings |
 | **[Releasing](docs/RELEASING.md)**       | APK build automation and signing via GitHub Actions                   |
 
 ---

@@ -1,6 +1,7 @@
 import SheetPresence from './SheetPresence';
 import { Check } from './Checks';
 import FileTypePill from './FileTypePill';
+import { useFilterSlide } from './useFilterSlide';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Folder, ArrowDownUp, Eye, File, FileText, Film, FolderInput, FolderPlus, Grid2X2, GripVertical, HardDriveDownload, Image, LayoutGrid, List, ListMusic, MoreVertical, Music, Pencil, Play, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { formatFileSize, formatPersianDate } from '../lib/api';
@@ -34,6 +35,7 @@ export default function DownloadsPage() {
  const [moveFolderSelection,setMoveFolderSelection]=useState('root');
  const [playlistEditor,setPlaylistEditor]=useState<OfflinePlaylist|'new'|null>(null);
  const [playlistDetailOpen,setPlaylistDetailOpen]=useState(false);
+ const filterSlide=useFilterSlide();
  const [deviceSync,setDeviceSync]=useState(offlineDeviceSyncEnabled),[syncingDevices,setSyncingDevices]=useState(false),[storageEstimate,setStorageEstimate]=useState<OfflineStorageEstimate|null>(null);
  const {setContentPreviewFile,startQueue,setRepeatMode,addToast}=useAppStore(useShallow(
    ({setContentPreviewFile,startQueue,setRepeatMode,addToast})=>({setContentPreviewFile,startQueue,setRepeatMode,addToast})));
@@ -81,7 +83,7 @@ export default function DownloadsPage() {
               <Plus className="h-4 w-4"/>پلی‌لیست آفلاین
           </button>
       </header>
-      <div role="group" aria-label="دسته دانلودها" className="mt-3 grid grid-cols-7 gap-1 sm:gap-2">
+      <div {...filterSlide} role="group" aria-label="دسته دانلودها" className="mt-3 grid grid-cols-7 gap-1 sm:gap-2">
           {filters.map(([value, label, icon]) => <FileTypePill key={value} value={value} label={label}
               icon={icon} count={counts[value]} active={filter === value}
               onClick={() => { setFilter(value); setSortAnchor(null); }}/>)}

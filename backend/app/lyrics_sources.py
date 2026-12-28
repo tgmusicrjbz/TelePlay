@@ -5,7 +5,7 @@ import json
 from pathlib import PurePath
 import re
 import unicodedata
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -110,6 +110,78 @@ def track_title(file_name: str, artist: str) -> str:
     if len(parts) == 2 and normalized(parts[0]) == normalized(artist):
         return parts[1].strip()
     return title
+
+
+class KashoobSearch(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.depth = 0
+        self.meta_depth = 0
+        self.url = ""
+        self.title = ""
+        self.meta: list[str] = []
+        self.results: list[tuple[str, str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        if tag == "div":
+            if not self.depth and "content-item" in classes:
+                self.depth = 1
+                self.url = self.title = ""
+                self.meta = []
+            elif self.depth:
+                self.depth += 1
+                if "meta" in classes:
+                    self.meta_depth = self.depth
+        if self.depth and tag == "a" and not self.url and attrs.get("title") and attrs.get("href"):
+            try:
+                self.url = kashoob_url(urljoin("https://kashoob.com", attrs["href"]))
+            except ValueError:
+                return
+            self.title = attrs["title"]
+
+    def handle_data(self, data):
+        if self.meta_depth:
+            self.meta.append(data)
+
+    def handle_endtag(self, tag):
+        if tag != "div" or not self.depth:
+            return
+        if self.depth == self.meta_depth:
+            self.meta_depth = 0
+        self.depth -= 1
+        if not self.depth and self.url:
+            performer = "".join(self.meta).strip().split(" . ", 1)[0]
+            self.results.append((self.url, self.title, performer))
+
+
+def find_kashoob_lyrics(links: list[str], title: str, performer: str) -> SourceLyrics | None:
+    candidates = {}
+    for link in links:
+        try:
+            url = kashoob_url(link)
+        except ValueError:
+            continue
+        candidates[urlsplit(url).path.split("/")[2]] = url
+    if len(candidates) == 1:
+        return fetch_kashoob_lyrics(next(iter(candidates.values())))
+    if not normalized(title) or not normalized(performer):
+        return None
+
+    query = urlencode({"q": title[:200]})
+    page, _ = read_source(f"https://kashoob.com/search?{query}", "text/html", 1_000_000)
+    search = KashoobSearch()
+    search.feed(page.decode("utf-8", errors="replace"))
+    search.close()
+    matches = {
+        urlsplit(url).path.split("/")[2]: url
+        for url, name, artist in search.results
+        if normalized(name) == normalized(title) and normalized(artist) == normalized(performer)
+    }
+    if candidates:
+        matches = {key: url for key, url in matches.items() if key in candidates}
+    return fetch_kashoob_lyrics(next(iter(matches.values()))) if len(matches) == 1 else None
 
 
 def match_lrclib(rows: list, title: str, artist: str, duration: int) -> SourceLyrics | None:

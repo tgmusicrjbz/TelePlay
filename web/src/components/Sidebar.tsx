@@ -1,6 +1,6 @@
 import './dock.css';
 import { appearanceTab, useAppearance, type Tab } from '../lib/appearance';
-import { Contact2, AudioLines, Download, ListMusic, Settings, Warehouse, Archive, UsersRound, Activity, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, AudioLines, Download, ListMusic, Settings, Warehouse, Archive, UsersRound, Activity, Sparkles } from 'lucide-react';
 import CustomSelect from './CustomSelect';
 import { useWorkspaces } from '../lib/api';
 import { switchWorkspace } from '../lib/workspaces';
@@ -70,7 +70,7 @@ export default function Sidebar() {
                 <CustomSelect ariaLabel="تغییر کمد فعال" value={activeWorkspace?.user_id ?? null}
                     className="[&>button]:!gap-1 [&>button]:!px-1.5 [&>button]:!text-xs min-[1200px]:[&>button]:!px-3"
                     searchLabel="جست‌وجوی کمد" menuMinWidth={216} searchable={workspaces.length>6}
-                    options={workspaces.map(space=>({value:space.user_id,label:space.permission==='owner'?'کمد من':space.name,icon:<Contact2 size={16} aria-hidden="true" className="shrink-0"/>}))}
+                    options={workspaces.map(space=>({value:space.user_id,label:space.permission==='owner'?'کمد من':space.name,icon:<ArrowLeftRight size={16} aria-hidden="true" className="shrink-0"/>}))}
                     onChange={id=>{
                         const next=workspaces.find(space=>space.user_id===id);
                         if(next&&next!==activeWorkspace) switchWorkspace(next);

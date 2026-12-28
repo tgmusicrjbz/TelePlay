@@ -105,7 +105,10 @@ function injectOfflineBuildAssets() {
 }
 
 export default defineConfig({
-    plugins: [react(), compactClasses(async () => (await filesUnder(path.resolve(__dirname,'src'))).filter(file=>/\.(?:tsx?|css)$/.test(file))), injectOfflineBuildAssets()],
+    plugins: [react({
+        // Give Rollup named ESM bindings for repeated JSX calls in production.
+        jsxImportSource: process.env.NODE_ENV === 'production' ? '/src/lib/compact-jsx' : 'react',
+    }), compactClasses(async () => (await filesUnder(path.resolve(__dirname,'src'))).filter(file=>/\.(?:tsx?|css)$/.test(file))), injectOfflineBuildAssets()],
     // Consolidate identical license notices (notably one per Lucide icon).
     esbuild: { legalComments: 'eof' },
     build: {

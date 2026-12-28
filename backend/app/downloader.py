@@ -907,7 +907,12 @@ class LinkImportService:
                         await self._notify(job, await bot_message(f"link_finished_{context}", count=count, destination=destination))
                     except Exception:
                         logger.warning("Could not send link completion notice for %s", job.id, exc_info=True)
-                self.statuses[job.id].update(state="done", message="آماده شد", saved=len(saved), saved_items=[{"title": file.file_name, "url": getattr(file, "_import_source_url", job.url)} for file in saved], progress=100, finished_at=datetime.utcnow().isoformat())
+                self.statuses[job.id].update(
+                    state="done", message="آماده شد", saved=len(saved), progress=100,
+                    saved_items=[{"title": file.file_name, "url": getattr(file, "_import_source_url", job.url),
+                                  "file_id": file.id if job.save_to_library else None} for file in saved],
+                    finished_at=datetime.utcnow().isoformat(),
+                )
                 await self._persist_status(job.id)
                 if job.batch_id:
                     from .link_batch_reports import finish_batch_if_ready
@@ -1370,6 +1375,8 @@ class LinkImportService:
                     TelegramDestination.enabled.is_(True),
                 ))).scalars().all()
                 chat_ids = [destination.chat_id for destination in destinations]
+                if len(chat_ids) != len(set(job.destination_ids)):
+                    raise RuntimeError("یکی از مقصدهای انتخابی دیگر در دسترس نیست.")
         elif job.send_to_telegram:
             async with async_session() as db:
                 destination = (await db.execute(select(TelegramDestination).where(

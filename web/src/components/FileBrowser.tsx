@@ -5,12 +5,15 @@ import { ControlHint } from './ContextualTooltip';
 import { Check, CheckSquare } from './Checks';
 import { useCardDisplayPreferences } from '../lib/cardDisplay';
 import FileTypePill from './FileTypePill';
+import { useFilterSlide } from './useFilterSlide';
+import DeliveryTargetPicker from './DeliveryTargetPicker';
+import BotInbox from './BotInbox';
 import ModalShell from './ModalShell';
 import KashoobUpload from './KashoobUpload';
 import { useCurrentUser } from '../lib/api';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { switchWorkspace } from '../lib/workspaces';
-import { Contact2, MessagesSquare as ChatIcon, UsersRound } from 'lucide-react';
+import { ArrowLeftRight, MessagesSquare as ChatIcon, UsersRound } from 'lucide-react';
 import { appearanceTab, useAppearance } from '../lib/appearance';
 import PasswordInput from './PasswordInput';
 import CabinetPopover from './CabinetPopover';
@@ -88,17 +91,6 @@ type DriveConnection={
     configured:boolean; full_configured:boolean; picker_configured:boolean;
     connected:boolean; can_upload?:boolean; email?:string|null; mode?:'full'|'picker'|null; accounts?:DriveAccount[];
 };
-type DeliveryDestination={id:number;name:string;chat_id:number;chat_type:string;is_default:boolean;enabled:boolean};
-
-function DeliveryTargetPicker({value,onChange,className=''}:{value:number[];onChange:(ids:number[])=>void;className?:string}) {
-    const [items,setItems]=useState<DeliveryDestination[]>([]);
-    const [loading,setLoading]=useState(true);
-    useEffect(()=>{let active=true;void api.get<DeliveryDestination[]>('/delivery/destinations').then(({data})=>{if(active){setItems(data.filter(item=>item.enabled));if(!value.length){const defaults=data.filter(item=>item.enabled&&item.is_default).map(item=>item.id);if(defaults.length)onChange(defaults)}}}).catch(()=>undefined).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[]);
-    if(loading)return <div className={`mt-3 rounded-2xl border border-white/[.07] bg-white/[.025] p-3 text-xs text-dark-500 ${className}`}>در حال خواندن مقصدهای تلگرام…</div>;
-    if(!items.length)return <div className={`mt-3 rounded-2xl border border-white/[.07] bg-white/[.025] p-3 text-xs leading-6 text-dark-400 ${className}`}>مقصد جداگانه‌ای ثبت نشده؛ خروجی به گفت‌وگوی خودت با ربات فرستاده می‌شود.</div>;
-    return <div className={`mt-3 rounded-2xl border border-white/[.07] bg-white/[.025] p-3 ${className}`}><div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold">مقصدهای تلگرام</span><span className="text-[10px] text-dark-500">انتخاب چند مقصد ممکن است</span></div><div className="flex flex-wrap gap-2">{items.map(item=>{const selected=value.includes(item.id);return <button type="button" key={item.id} onClick={()=>onChange(selected?value.filter(id=>id!==item.id):[...value,item.id])} className={`flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs transition ${selected?'border-primary-400/35 bg-primary-500/15 text-primary-100':'border-white/[.07] bg-dark-900/60 text-dark-300 hover:border-primary-400/20'}`}><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${selected?'border-primary-300 bg-primary-500':'border-dark-500'}`}>{selected&&<CheckSquare className="h-3 w-3"/>}</span><span>{item.name}</span>{item.is_default&&<span className="text-[9px] text-primary-300">پیش‌فرض</span>}</button>})}</div>{!value.length&&<p className="mt-2 text-[10px] text-dark-500">بدون انتخاب، مقصد پیش‌فرض یا گفت‌وگوی خودت استفاده می‌شود.</p>}</div>;
-}
-
 let googlePickerLoader:Promise<void>|null=null;
 const loadGooglePicker=()=>{
     if((window as any).google?.picker)return Promise.resolve();
@@ -181,6 +173,7 @@ export default function FileBrowser() {
     })));
     const settingsViewport = useVisualViewport(activeSection==='settings');
     const settingsView = useAppearance(state=>state.settingsView);
+    const inTransferCenter = activeSection==='settings' && settingsView==='transfers';
     const inSettings = appearanceTab(activeSection,settingsView)==='settings';
     const {data:workspaces=[]} = useWorkspaces(inSettings || Boolean(activeWorkspaceId));
     useEffect(()=>{if(!inSettings)setWorkspaceMenuOpen(false)},[inSettings]);
@@ -265,6 +258,9 @@ export default function FileBrowser() {
     const [importDestinationIds,setImportDestinationIds]=useState<number[]>([]);
     const [driveSendToTelegram,setDriveSendToTelegram]=useState(false);
     const [driveDestinationIds,setDriveDestinationIds]=useState<number[]>([]);
+    const [sendReady,setSendReady]=useState(false);
+    const [importReady,setImportReady]=useState(false);
+    const [driveReady,setDriveReady]=useState(false);
     const [showSendPicker,setShowSendPicker]=useState(false);
     const [sendDestinationIds,setSendDestinationIds]=useState<number[]>([]);
     const [sendingToTelegram,setSendingToTelegram]=useState(false);
@@ -1179,7 +1175,7 @@ export default function FileBrowser() {
     };
     const submitImportLink = async (event: React.FormEvent) => {
         event.preventDefault();
-        if (!importUrls.length) return;
+        if (!importUrls.length || (importDeliveryMode!=='library'&&!importReady)) return;
         if (importUrls.length>100) { addToast('هر بار حداکثر ۱۰۰ لینک را وارد کن.','error'); return; }
         if (importUrls.some(url => !classifyImportUrl(url))) { addToast('یکی از لینک‌ها معتبر نیست؛ فقط یوتیوب، اینستاگرام، پینترست و Castbox پذیرفته می‌شود.', 'error'); return; }
         const queuedUrls=[...importUrls];
@@ -1228,7 +1224,7 @@ export default function FileBrowser() {
     const submitDriveImport = async (event: React.FormEvent) => {
         event.preventDefault();
         const urls=extractImportUrls(driveUrl);
-        if(!urls.length&&!driveSelected.size)return;
+        if((driveSendToTelegram&&!driveReady)||(!urls.length&&!driveSelected.size))return;
         try{
             setDriveSubmitting(true);
             const added:ImportStatus[]=[];
@@ -1496,6 +1492,7 @@ export default function FileBrowser() {
     const cabinetItemsLayout = viewMode === 'list' ? 'flex flex-col gap-2' : viewMode === 'compact' ? 'grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:gap-2' : viewMode === 'dense' ? 'grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6' : 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5';
     const displayPreferences = useCardDisplayPreferences();
     const splitDrawerContents = displayPreferences.splitDrawerContents && currentFolderId !== null && shownFolderCount > 0 && shownFileCount > 0;
+    const filterSlide = useFilterSlide();
     const toggleFileType = (type: string | null) => {
         setActiveSavedFilterId(null);
         const next=type===null?[]:fileTypeFilter.includes(type)?fileTypeFilter.filter(value=>value!==type):[...fileTypeFilter,type];
@@ -1587,7 +1584,7 @@ export default function FileBrowser() {
     };
     const sendSelectedToTelegram = async (destinationIds?:number[]) => {
         if (!selectedFilesForActions.length&&!selectedPacksForActions.length) return;
-        if(destinationIds===undefined){setShowSendPicker(true);return}
+        if(destinationIds===undefined){setSendDestinationIds([]);setShowSendPicker(true);return}
         setSendingToTelegram(true);
         addToast('دارم فایل‌ها را به تلگرام می‌فرستم…', 'info');
         try {
@@ -1868,7 +1865,7 @@ export default function FileBrowser() {
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
                         {inSettings&&(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
-                            <Contact2 aria-hidden="true" className="h-5 w-5"/>
+                            <ArrowLeftRight aria-hidden="true" className="h-5 w-5"/>
                         </button>}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
@@ -1884,6 +1881,7 @@ export default function FileBrowser() {
 
                         {activeSection === 'files' && !readOnlyWorkspace && (
                             <>
+                                {!activeWorkspaceId && <BotInbox/>}
                                 <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={handleWebUpload} />
                                 <button type="button" onClick={event => { event.currentTarget.focus(); setShowAddMenu(true); }} aria-haspopup="dialog" aria-label="افزودن به کمد" className="btn-primary flex h-10 items-center gap-2 px-3 py-0 text-sm shadow-lg shadow-primary-500/20"><Plus aria-hidden="true" className="h-4 w-4"/><span>افزودن<span className="hidden sm:inline"> به کمد</span></span></button>
                             </>
@@ -2005,7 +2003,7 @@ export default function FileBrowser() {
                                 </div>
                                 {selectionHint&&!selectionMode&&<ControlHint {...selectionHint}/>}
                             </div>
-                            {contentScope !== 'folders' && <div role="group" aria-label="نوع فایل" className="grid min-w-0 grid-cols-6 gap-1 pb-1 md:flex md:gap-1.5">
+                            {contentScope !== 'folders' && <div {...filterSlide} role="group" aria-label="نوع فایل" className="grid min-w-0 grid-cols-6 gap-1 pb-1 md:flex md:gap-1.5">
                                 {([
                                     ['همه', null, Grid], ['ویدیو', 'video', Film], ['صدا', 'audio', Music],
                                     ['عکس', 'image', ImageIcon], ['متن', 'text', StickyNote], ['فایل', 'document', FileText],
@@ -2014,17 +2012,17 @@ export default function FileBrowser() {
                                         active={type ? fileTypeFilter.includes(type) : fileTypeFilter.length === 0}
                                         onClick={() => toggleFileType(type)}/>)}
                             </div>}
-                            {showSort && sortButtonRef.current && <CabinetPopover anchor={sortButtonRef.current} label="گزینه‌های مرتب‌سازی" onClose={() => setShowSort(false)}>
-                                <div role="group" aria-label="معیار مرتب‌سازی" className="grid gap-0.5">
+                            {showSort && sortButtonRef.current && <CabinetPopover anchor={sortButtonRef.current} panelClassName="cabinet-sort" label="گزینه‌های مرتب‌سازی" onClose={() => setShowSort(false)}>
+                                <div role="group" aria-label="معیار مرتب‌سازی" className="grid grid-cols-2 gap-1 md:grid-cols-1">
                                     {scopeSortFields.map(field => <button key={field} type="button" aria-pressed={field === currentSort.field}
-                                        className={`flex min-h-9 items-center justify-between rounded-xl px-3 text-right text-xs ${field === currentSort.field ? 'app-control-selected' : 'text-dark-300 hover:bg-white/[.05]'}`}
+                                        className={`flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-xl px-2 text-right text-xs leading-5 md:min-h-9 md:px-3 ${field === currentSort.field ? 'app-control-selected' : 'text-dark-300 hover:bg-white/[.05]'}`}
                                         onClick={() => { setActiveSavedFilterId(null); setSortCriteria([{ field, direction: field === 'created' || field === 'updated' ? 'desc' : 'asc' }]); }}>
-                                        {sortLabels[field]}{field === currentSort.field && <CheckSquare aria-hidden="true" className="h-3.5 w-3.5"/>}
+                                        {sortLabels[field]}{field === currentSort.field && <Check aria-hidden="true" className="h-4 w-4 shrink-0"/>}
                                     </button>)}
                                 </div>
                                 <div className="mt-1 grid grid-cols-2 gap-1 border-t border-white/[.08] pt-1">
                                     {(['asc','desc'] as const).map(direction => <button key={direction} aria-pressed={currentSort.direction === direction}
-                                        onClick={() => updateSort(0, { ...currentSort, direction })} className={`flex min-h-9 items-center justify-center gap-1 rounded-xl text-xs ${currentSort.direction === direction ? 'app-control-selected' : 'text-dark-300 hover:bg-white/[.05]'}`}>
+                                        onClick={() => updateSort(0, { ...currentSort, direction })} className={`flex min-h-11 items-center justify-center gap-1 rounded-xl text-xs md:min-h-9 ${currentSort.direction === direction ? 'app-control-selected' : 'text-dark-300 hover:bg-white/[.05]'}`}>
                                         {direction === 'asc' ? <><ArrowUp className="h-3.5 w-3.5"/>صعودی</> : <><ArrowDown className="h-3.5 w-3.5"/>نزولی</>}
                                     </button>)}
                                 </div>
@@ -2240,9 +2238,9 @@ export default function FileBrowser() {
             <AddToolsMenu open={showAddMenu} onClose={()=>setShowAddMenu(false)} onUpload={()=>uploadInputRef.current?.click()} onUploadKashoob={canUploadKashoob ? ()=>setShowKashoobUpload(true) : undefined} onCreateText={()=>{setTextFolder(incomingFolderForType('text'));setTextEditorPreview(false);setShowTextComposer(true)}} onCreateFolder={()=>setShowNewFolder(true)} onImportLink={openImportLink} onImportDrive={openImportDrive} onOpenTTS={()=>openSpeechTools('tts')} onOpenSTT={()=>openSpeechTools('stt')} onWatchTogether={openWatchTogether}/>
             <SheetPresence>{showKashoobUpload && canUploadKashoob && <KashoobUpload initialFolder={incomingFolderForType('audio')}
                 folders={importFolderOptions} onClose={()=>setShowKashoobUpload(false)}/>}</SheetPresence>
-            <UploadProgressPanel progress={uploadProgress} mode={uploadPanelMode} onModeChange={setUploadPanelMode} onCancel={()=>uploadAbortRef.current?.abort()}/>
-            <SheetPresence>{showSendPicker&&<div className="fixed inset-0 z-[280] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowSendPicker(false)}><section data-mobile-sheet dir="rtl" className="w-full max-w-md rounded-t-3xl border border-white/10 bg-dark-900 p-5 shadow-2xl sm:rounded-3xl" onClick={event=>event.stopPropagation()}><header className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><Send className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ارسال به تلگرام</h2><p className="mt-1 text-xs text-dark-400">{selectedFilesForActions.length.toLocaleString('fa-IR')} فایل و {selectedPacksForActions.length.toLocaleString('fa-IR')} جعبه انتخاب شده است.</p></div><button className="btn-icon" onClick={()=>setShowSendPicker(false)}><X className="h-5 w-5"/></button></header><DeliveryTargetPicker value={sendDestinationIds} onChange={setSendDestinationIds}/><div className="mt-5 grid grid-cols-2 gap-2"><button disabled={sendingToTelegram} onClick={()=>void sendSelectedToTelegram(sendDestinationIds)} className="btn-primary min-h-11 disabled:opacity-40">{sendingToTelegram?'در حال ارسال…':'ارسال'}</button><button className="btn-secondary" onClick={()=>setShowSendPicker(false)}>لغو</button></div></section></div>}</SheetPresence>
-            <ImportQueuePanel jobs={importJobs} mode={importPanelMode} onModeChange={setImportPanelMode} onCancelAll={()=>void cancelAllImportJobs()} onClearFinished={()=>void clearFinishedImportJobs()} onControl={(jobId,action)=>void controlImportJob(jobId,action)}/>
+            {!inTransferCenter&&<UploadProgressPanel progress={uploadProgress} mode={uploadPanelMode} onModeChange={setUploadPanelMode} onCancel={()=>uploadAbortRef.current?.abort()}/>}
+            <SheetPresence>{showSendPicker&&<div className="fixed inset-0 z-[280] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowSendPicker(false)}><section data-mobile-sheet dir="rtl" className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-dark-900 p-5 shadow-2xl sm:rounded-3xl" onClick={event=>event.stopPropagation()}><header className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><Send className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ارسال به تلگرام</h2><p className="mt-1 text-xs text-dark-400">{selectedFilesForActions.length.toLocaleString('fa-IR')} فایل و {selectedPacksForActions.length.toLocaleString('fa-IR')} جعبه انتخاب شده است.</p></div><button className="btn-icon" onClick={()=>setShowSendPicker(false)}><X className="h-5 w-5"/></button></header><DeliveryTargetPicker onReady={setSendReady} value={sendDestinationIds} onChange={setSendDestinationIds}/><div className="mt-5 grid grid-cols-2 gap-2"><button disabled={!sendReady||sendingToTelegram} onClick={()=>void sendSelectedToTelegram(sendDestinationIds)} className="btn-primary min-h-11 disabled:opacity-40">{sendingToTelegram?'در حال ارسال…':'ارسال'}</button><button className="btn-secondary" onClick={()=>setShowSendPicker(false)}>لغو</button></div></section></div>}</SheetPresence>
+            {!inTransferCenter&&<ImportQueuePanel jobs={importJobs} mode={importPanelMode} onModeChange={setImportPanelMode} onCancelAll={()=>void cancelAllImportJobs()} onClearFinished={()=>void clearFinishedImportJobs()} onControl={(jobId,action)=>void controlImportJob(jobId,action)}/>}
             <SheetPresence>{showDriveUpload&&<div className="fixed inset-0 z-[285] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowDriveUpload(false)}><section data-mobile-sheet dir="rtl" className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-5" onClick={event=>event.stopPropagation()}><header className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-300"><UploadCloud className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ارسال به گوگل درایو</h2><p className="mt-1 text-xs text-dark-400">{driveUploadFileIds.length.toLocaleString('fa-IR')} فایل از کمد انتخاب شده است.</p></div><button className="btn-icon" onClick={()=>setShowDriveUpload(false)}><X className="h-5 w-5"/></button></header>
                 {driveUploadFiles.length>0&&<div className="mt-4 flex gap-1 overflow-x-auto pb-1">{driveUploadFiles.slice(0,8).map(file=><span key={file.id} dir="auto" className="max-w-44 shrink-0 truncate rounded-xl bg-white/[.05] px-2.5 py-1.5 text-xs text-dark-300">{file.file_name}</span>)}</div>}
                 {!driveConnection?.connected?<div className="mt-4 rounded-2xl border border-amber-400/15 bg-amber-500/[.06] p-4"><strong className="text-sm text-amber-200">حساب گوگل متصل نیست</strong><p className="mt-1 text-xs leading-6 text-dark-400">اتصال محدود برای ارسال به ریشهٔ درایو کافی است؛ اتصال کامل امکان انتخاب کشو را هم می‌دهد.</p><div className="mt-3 grid grid-cols-2 gap-2"><button disabled={driveConnecting||!driveConnection?.picker_configured} onClick={()=>connectGoogleDriveForUpload('picker')} className="btn-primary min-h-11 disabled:opacity-40">اتصال محدود</button><button disabled={driveConnecting||!driveConnection?.full_configured} onClick={()=>connectGoogleDriveForUpload('full')} className="btn-secondary min-h-11 disabled:opacity-40">اتصال کامل</button></div></div>:!driveConnection.can_upload?<div className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-500/[.07] p-4"><strong className="text-sm text-amber-200">اتصال فعلی فقط خواندنی است</strong><p className="mt-1 text-xs leading-6 text-dark-400">برای فعال‌شدن ارسال، همین حساب را یک‌بار با دسترسی جدید دوباره متصل کن.</p><button disabled={driveConnecting} onClick={()=>connectGoogleDriveForUpload(driveConnection.mode||'picker')} className="btn-primary mt-3 w-full min-h-11">اتصال دوباره</button></div>:<>
@@ -2251,7 +2249,7 @@ export default function FileBrowser() {
                 </>}
                 <div className="mt-5 grid grid-cols-2 gap-2"><button disabled={!driveConnection?.connected||!driveConnection.can_upload||driveUploadSubmitting} onClick={()=>void submitDriveUpload()} className="btn-primary min-h-11 disabled:opacity-40">{driveUploadSubmitting?'در حال ثبت…':'شروع ارسال'}</button><button onClick={()=>setShowDriveUpload(false)} className="btn-secondary min-h-11">لغو</button></div>
             </section></div>}</SheetPresence>
-            <SheetPresence>{showImportLink && <div className="fixed inset-0 z-[170] flex items-end justify-center overflow-hidden bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={event => event.stopPropagation()}><form data-mobile-sheet className="max-h-[92dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:p-5" onClick={event => event.stopPropagation()} onSubmit={submitImportLink}><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><Link2 className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ذخیره از لینک</h2><p className="text-xs text-dark-400">لینک یوتیوب، اینستاگرام، پینترست یا کست‌باکس را بفرست.</p></div><button type="button" className="btn-icon" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}><X className="h-5 w-5"/></button></div><div className="mt-4"><textarea dir="auto" autoFocus rows={3} className="input w-full resize-none text-right" value={importUrl} onChange={event => setImportUrl(event.target.value)} placeholder="لینک‌هات رو اینجا وارد کن"/></div>{importUrl.trim() && <p className={`mt-2 text-xs ${importPlatform || importUrls.length > 1 ? 'text-emerald-300' : 'text-red-300'}`}>{(importUrls.length>1 || importPlatform)&&<Check className="inline h-4 w-4"/>} {importUrls.length > 1 ? `${importUrls.length.toLocaleString('fa-IR')} لینک برای افزودن دسته‌ای` : importPlatform === 'youtube' ? 'لینک یوتیوب شناسایی شد' : importPlatform === 'instagram' ? 'لینک اینستاگرام شناسایی شد' : importPlatform === 'pinterest' ? 'پین پینترست شناسایی شد' : importPlatform === 'castbox' ? 'لینک Castbox شناسایی شد' : 'لینک معتبر یوتیوب، اینستاگرام، پینترست یا Castbox نیست'}</p>}<CustomSelect className="mt-3" placement="top" label="کشوی مقصد" value={importFolder === 'new' ? 'new' : String(importFolder ?? 'root')} onChange={value => setImportFolder(value === 'new' ? 'new' : value === 'root' ? null : Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...(currentFolderId !== null?[{value:String(currentFolderId),label:'📍 کشوی فعلی'}]:[]),...importFolderOptions.filter(option => option.value !== String(currentFolderId)),{value:'new',label:'➕ ساخت کشوی تازه…'}]}/>{importFolder === 'new' && <input className="input mt-3 w-full" value={importFolderName} onChange={event => setImportFolderName(event.target.value)} placeholder="نام کشوی تازه"/>}{(importPlatform === 'youtube' || importUrls.length > 1) && <CustomSelect className="mt-3" placement="top" label="خروجی" value={importQuality} onChange={setImportQuality} options={[{value:'audio',label:'🎧 صدا'},{value:'480',label:'🎬 480p'},{value:'720',label:'🎬 720p'},{value:'1080',label:'🎬 1080p'}]}/>}{importUrls.filter(url=>classifyImportUrl(url)==='youtube').length>1&&<YouTubeQualityPicker links={youtubeImportUrls} metadata={importMetadata} loading={importMetadataLoading} defaultQuality={importQuality} values={importQualities} onChange={(url,value)=>setImportQualities(current=>({...current,[url]:value}))}/>}<CustomSelect className="mt-3" placement="top" label="بعد از آماده‌شدن" value={importDeliveryMode} onChange={setImportDeliveryMode} options={[{value:'library',label:'فقط ذخیره در کمد'},{value:'both',label:'ذخیره در کمد و ارسال در تلگرام'},{value:'telegram',label:'فقط ارسال در تلگرام'}]}/>{importDeliveryMode!=='library'&&<DeliveryTargetPicker value={importDestinationIds} onChange={setImportDestinationIds}/>}<div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}>لغو</button><button disabled={!importUrl.trim() || (!importPlatform && importUrls.length < 2) || importLinkMutation.isPending || (importFolder === 'new' && !importFolderName.trim())} className="btn-primary flex-1 disabled:opacity-50">{importLinkMutation.isPending ? 'در حال ثبت…' : 'افزودن به صف'}</button></div></form></div>}</SheetPresence>
+            <SheetPresence>{showImportLink && <div className="fixed inset-0 z-[170] flex items-end justify-center overflow-hidden bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={event => event.stopPropagation()}><form data-mobile-sheet className="max-h-[92dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:p-5" onClick={event => event.stopPropagation()} onSubmit={submitImportLink}><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><Link2 className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ذخیره از لینک</h2><p className="text-xs text-dark-400">لینک یوتیوب، اینستاگرام، پینترست یا کست‌باکس را بفرست.</p></div><button type="button" className="btn-icon" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}><X className="h-5 w-5"/></button></div><div className="mt-4"><textarea dir="auto" autoFocus rows={3} className="input w-full resize-none text-right" value={importUrl} onChange={event => setImportUrl(event.target.value)} placeholder="لینک‌هات رو اینجا وارد کن"/></div>{importUrl.trim() && <p className={`mt-2 text-xs ${importPlatform || importUrls.length > 1 ? 'text-emerald-300' : 'text-red-300'}`}>{(importUrls.length>1 || importPlatform)&&<Check className="inline h-4 w-4"/>} {importUrls.length > 1 ? `${importUrls.length.toLocaleString('fa-IR')} لینک برای افزودن دسته‌ای` : importPlatform === 'youtube' ? 'لینک یوتیوب شناسایی شد' : importPlatform === 'instagram' ? 'لینک اینستاگرام شناسایی شد' : importPlatform === 'pinterest' ? 'پین پینترست شناسایی شد' : importPlatform === 'castbox' ? 'لینک Castbox شناسایی شد' : 'لینک معتبر یوتیوب، اینستاگرام، پینترست یا Castbox نیست'}</p>}<CustomSelect className="mt-3" placement="top" label="کشوی مقصد" value={importFolder === 'new' ? 'new' : String(importFolder ?? 'root')} onChange={value => setImportFolder(value === 'new' ? 'new' : value === 'root' ? null : Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...(currentFolderId !== null?[{value:String(currentFolderId),label:'📍 کشوی فعلی'}]:[]),...importFolderOptions.filter(option => option.value !== String(currentFolderId)),{value:'new',label:'➕ ساخت کشوی تازه…'}]}/>{importFolder === 'new' && <input className="input mt-3 w-full" value={importFolderName} onChange={event => setImportFolderName(event.target.value)} placeholder="نام کشوی تازه"/>}{(importPlatform === 'youtube' || importUrls.length > 1) && <CustomSelect className="mt-3" placement="top" label="خروجی" value={importQuality} onChange={setImportQuality} options={[{value:'audio',label:'🎧 صدا'},{value:'480',label:'🎬 480p'},{value:'720',label:'🎬 720p'},{value:'1080',label:'🎬 1080p'}]}/>}{importUrls.filter(url=>classifyImportUrl(url)==='youtube').length>1&&<YouTubeQualityPicker links={youtubeImportUrls} metadata={importMetadata} loading={importMetadataLoading} defaultQuality={importQuality} values={importQualities} onChange={(url,value)=>setImportQualities(current=>({...current,[url]:value}))}/>}<CustomSelect className="mt-3" placement="top" label="بعد از آماده‌شدن" value={importDeliveryMode} onChange={setImportDeliveryMode} options={[{value:'library',label:'فقط ذخیره در کمد'},{value:'both',label:'ذخیره در کمد و ارسال در تلگرام'},{value:'telegram',label:'فقط ارسال در تلگرام'}]}/>{importDeliveryMode!=='library'&&<DeliveryTargetPicker onReady={setImportReady} value={importDestinationIds} onChange={setImportDestinationIds}/>}<div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={() => {setShowImportLink(false);sessionStorage.removeItem('komod-pending-share')}}>لغو</button><button disabled={(importDeliveryMode!=='library'&&!importReady)||!importUrl.trim() || (!importPlatform && importUrls.length < 2) || importLinkMutation.isPending || (importFolder === 'new' && !importFolderName.trim())} className="btn-primary flex-1 disabled:opacity-50">{importLinkMutation.isPending ? 'در حال ثبت…' : 'افزودن به صف'}</button></div></form></div>}</SheetPresence>
             <SheetPresence>{showImportDrive && <div className="fixed inset-0 z-[170] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowImportDrive(false)}>
                 <form data-mobile-sheet className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/10 bg-dark-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-5" onClick={event=>event.stopPropagation()} onSubmit={submitDriveImport}>
                     <div className="flex items-center gap-3">
@@ -2295,8 +2293,8 @@ export default function FileBrowser() {
                     <p className="mt-2 text-xs text-dark-500">لینک‌ها لازم نیست در خط‌های جدا باشند؛ برنامه خودش آن‌ها را تشخیص می‌دهد.</p>
                     <CustomSelect className="mt-3" placement="top" label="کشوی مقصد" value={String(driveFolder??'root')} onChange={value=>setDriveFolder(value==='root'?null:Number(value))} options={[{value:'root',label:'🗃️ فایل‌های من'},...(currentFolderId!==null?[{value:String(currentFolderId),label:'📍 کشوی فعلی'}]:[]),...importFolderOptions.filter(option=>option.value!==String(currentFolderId))]}/>
                     <label className="mt-3 flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-white/[.07] bg-white/[.025] px-3"><input type="checkbox" checked={driveSendToTelegram} onChange={event=>setDriveSendToTelegram(event.target.checked)} className="h-5 w-5 accent-primary-500"/><span className="text-sm">بعد از ذخیره، در تلگرام هم بفرست</span></label>
-                    {driveSendToTelegram&&<DeliveryTargetPicker value={driveDestinationIds} onChange={setDriveDestinationIds}/>}
-                    <div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={()=>setShowImportDrive(false)}>لغو</button><button disabled={(!extractImportUrls(driveUrl).length&&!driveSelected.size)||driveSubmitting} className="btn-primary flex-1 disabled:opacity-50">{driveSubmitting?'در حال ثبت…':`افزودن ${driveSelected.size?driveSelected.size.toLocaleString('fa-IR'):''}`}</button></div>
+                    {driveSendToTelegram&&<DeliveryTargetPicker onReady={setDriveReady} value={driveDestinationIds} onChange={setDriveDestinationIds}/>}
+                    <div className="mt-5 flex gap-2"><button type="button" className="btn-secondary flex-1" onClick={()=>setShowImportDrive(false)}>لغو</button><button disabled={(driveSendToTelegram&&!driveReady)||(!extractImportUrls(driveUrl).length&&!driveSelected.size)||driveSubmitting} className="btn-primary flex-1 disabled:opacity-50">{driveSubmitting?'در حال ثبت…':`افزودن ${driveSelected.size?driveSelected.size.toLocaleString('fa-IR'):''}`}</button></div>
                 </form>
             </div>}</SheetPresence>            {showTextComposer && (
                 <div className="fixed inset-0 z-[170] flex justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4">
