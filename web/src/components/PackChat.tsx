@@ -107,7 +107,8 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
         if(!matchingBoxes.length)return messages;
         const cards=matchingBoxes.map(box=>{
             const created=new Date(box.created_at);
-            return {box,date:day.format(created),time:clock.format(created)};
+            const valid=Number.isFinite(created.getTime());
+            return {box,date:valid?day.format(created):'',time:valid?clock.format(created):''};
         });
         const rows=[...messages,...cards];
         const timestamp=(row:typeof rows[number])=>Date.parse('box' in row?row.box.created_at:row.item.added_at||row.item.file.created_at);
@@ -360,7 +361,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                 setEdit(undefined);
             }}/>
         </div>}
-        {profile&&<ChatProfile room={pack} drawer={drawer} close={()=>setProfile(false)} edit={readOnly?undefined:onEditRoom}
+        {profile&&<ChatProfile room={pack} boxes={boxes} openBox={openBox} drawer={drawer} close={()=>setProfile(false)} edit={readOnly?undefined:onEditRoom}
             wallpaper={override} choose={value=>{
                 if(value===null)localStorage.removeItem(wallpaperKey);
                 else localStorage.setItem(wallpaperKey,value);

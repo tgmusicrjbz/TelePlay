@@ -1,4 +1,5 @@
 import SyncedText from './SyncedText';
+import LyricsSource from './LyricsSource';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { ChevronsUpDown, LockKeyhole, Play, UnlockKeyhole, X } from 'lucide-react';
 
@@ -217,10 +218,7 @@ export function VideoCaptionSheet({ title, text, lyrics, lyricsSource, time=0, o
             </div>}
             {displayingLyrics&&lyrics&&onSeek?<SyncedText text={lyrics} time={time} seek={onSeek}/>:
                 <p key={String(showLyrics)} dir="auto">{displayingLyrics ? lyrics : text}</p>}
-            {displayingLyrics && lyricsSource && <a href={lyricsSource} target="_blank" rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center px-4 text-sm text-primary-200">
-                منبع متن در {lyricsSource.startsWith('https://kashoob.com/') ? 'کاشوب' : 'LRCLIB'}
-            </a>}
+            {displayingLyrics && lyricsSource && <LyricsSource url={lyricsSource} className="px-4 pb-4"/>}
         </section>
     </div>;
 }

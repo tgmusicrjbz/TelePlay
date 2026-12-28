@@ -13,7 +13,7 @@ type Playback={
 function Transcript({file,insert}:{file:TelegramFile;insert:(text:string)=>void}){
     const create=useCreateSTTJob();
     const jobs=useSTTJobs();
-    const job=jobs.data?.find(entry=>entry.source_file_id===file.id&&
+    const job=jobs.data?.find(entry=>entry.source_file_id===file.id&&entry.output_mode!=='save'&&
         (!create.data||entry.id===create.data.job_id));
     const running=job&&!['done','cancelled','error'].includes(job.state);
     const detail=(create.error as {response?:{data?:{detail?:unknown}}}|null)?.response?.data?.detail;
@@ -56,13 +56,13 @@ function TimingEditor({playback,text,change}:{playback:Playback;text:string;chan
             <button type="button" className="btn-icon" onClick={()=>playback.toggle()} aria-label={playback.playing?'مکث':'پخش'}>{playback.playing?<Pause/>:<Play/>}</button>
             <input type="range" aria-label="موقعیت پخش" className="min-w-0 flex-1 accent-primary-500" dir="ltr" min="0" max={playback.duration} step=".01"
                 value={playback.time} onChange={event=>playback.seek(Number(event.target.value))}/>
-            <bdi dir="ltr" className="text-xs tabular-nums">{formatDuration(playback.time)}</bdi>
+            <bdi dir="ltr" className="text-xs tabular-nums">{formatDuration(playback.time)||'۰:۰۰'}</bdi>
         </div>
         <div ref={list} className="max-h-[32dvh] overflow-y-auto overscroll-contain">
             {lines.map((line,index)=><button key={index} type="button" disabled={!line.text.trim()}
                 aria-current={next===index?'step':undefined} onClick={()=>mark(index)}
                 className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 py-2 text-right text-sm aria-[current=step]:bg-primary-500/15 disabled:hidden">
-                <bdi dir="ltr" className="shrink-0 text-xs tabular-nums text-primary-200">{line.time===null?'–':formatDuration(line.time)}</bdi>
+                <bdi dir="ltr" className="shrink-0 text-xs tabular-nums text-primary-200">{line.time===null?'–':formatDuration(line.time)||'۰:۰۰'}</bdi>
                 <bdi className="min-w-0 [overflow-wrap:anywhere]">{line.text}</bdi>
             </button>)}
         </div>
@@ -70,9 +70,11 @@ function TimingEditor({playback,text,change}:{playback:Playback;text:string;chan
     </div>;
 }
 
-export default function LyricsEditor({file,info,onSaved,playback}:{file:TelegramFile;info?:AudioInfo;onSaved?:()=>void;playback?:Playback}){
-    const [draft,setDraft]=useState<string|null>(playback?info?.lyrics||'':null);
+export default function LyricsEditor({file,info,onSaved,onCancel,playback}:{file:TelegramFile;info?:AudioInfo;onSaved?:()=>void;onCancel?:()=>void;playback?:Playback}){
+    const [edited,setDraft]=useState<string|null>(null);
+    const draft=edited??(playback?info?.lyrics||'':null);
     const [timing,setTiming]=useState(false);
+    const [transcribing,setTranscribing]=useState(Boolean(playback));
     const client=useQueryClient();
     const toast=useAppStore(state=>state.addToast);
     const save=useMutation({
@@ -88,16 +90,16 @@ export default function LyricsEditor({file,info,onSaved,playback}:{file:Telegram
         },
     });
     if(draft===null)return <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm text-primary-200">
-        <button type="button" className="flex min-h-11 items-center gap-2" onClick={()=>{save.reset();setDraft(info?.lyrics||'')}}>
+        <button type="button" className="flex min-h-11 items-center gap-2" onClick={()=>{save.reset();setTranscribing(false);setDraft(info?.lyrics||'')}}>
             <FileText size={17}/>{info?.lyrics?'ویرایش متن آهنگ':'افزودن متن آهنگ'}
         </button>
-        <button type="button" className="flex min-h-11 items-center gap-2" onClick={()=>{save.reset();setDraft(info?.lyrics||'')}}>
+        <button type="button" className="flex min-h-11 items-center gap-2" onClick={()=>{save.reset();setTranscribing(true);setDraft(info?.lyrics||'')}}>
             <Mic2 size={17}/>رونوشت صدا
         </button>
     </div>;
     const tooLong=draft.trim().length>50000;
     return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!tooLong)save.mutate(draft.trim()||null)}}>
-        {!timing&&<Transcript file={file} insert={setDraft}/>}
+        {!timing&&transcribing&&<Transcript file={file} insert={setDraft}/>}
         {playback&&<button type="button" className="flex min-h-11 items-center gap-2 text-sm text-primary-200 disabled:opacity-50"
             disabled={!draft.trim()&&!timing} onClick={()=>setTiming(value=>!value)}>
             <Timer size={17}/>{timing?'بازگشت به ویرایش متن':'همگام‌سازی سطرها با پخش'}
@@ -112,7 +114,7 @@ export default function LyricsEditor({file,info,onSaved,playback}:{file:Telegram
         {save.isError&&<p role="alert" className="text-sm text-red-300">ذخیره نشد. اتصال و دسترسی را بررسی کن.</p>}
         <div className="flex gap-2">
             <button type="submit" className="btn-primary flex-1" disabled={save.isPending||tooLong||(!draft.trim()&&!info?.custom)}>{draft.trim()||!info?.custom?'ذخیره متن':'حذف متن دستی'}</button>
-            <button type="button" className="btn-secondary" disabled={save.isPending} onClick={()=>{setDraft(null);onSaved?.()}}>انصراف</button>
+            <button type="button" className="btn-secondary" disabled={save.isPending} onClick={()=>{setDraft(null);onCancel?.()}}>انصراف</button>
         </div>
     </form>;
 }

@@ -153,3 +153,22 @@ it('shows the actual items in each full-screen chat section and opens the chosen
     expect(useAppStore.getState().contentPreviewFile?.id).toBe(43);
     view.unmount();
 });
+
+it('keeps boxes out of file selection, with direct access from search and the profile',async()=>{
+    const openBox=vi.fn();
+    const box={id:3,name:'خاطرات سفر',item_count:2,created_at:'2026-01-01'} as Pack;
+    const room={...pack,name:'کشوی من',items:[]};
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <PackChat drawer pack={room} boxes={[box]} openBox={openBox} menu={vi.fn()} toggle={vi.fn()} close={vi.fn()} thumbnail={()=>null}/>
+    </QueryClientProvider>);
+    fireEvent.click(view.getByLabelText('جست‌وجو و تگ‌ها'));
+    fireEvent.click(view.getByText('جعبه'));
+    fireEvent.change(view.getByRole('searchbox'),{target:{value:'سفر'}});
+    fireEvent.click(view.getByText(box.name));
+    expect(openBox).toHaveBeenCalledWith(3);
+    fireEvent.click(view.getByText('کشوی من'));
+    expect(view.getByRole('dialog')).toHaveTextContent(box.name);
+    expect(view.getByLabelText('پس‌زمینهٔ این چت')).toHaveAttribute('aria-expanded','false');
+    fireEvent.click(view.getByLabelText('پس‌زمینهٔ این چت'));
+    expect(view.getByLabelText('آپلود پس‌زمینه')).toBeInTheDocument();
+});

@@ -1,4 +1,6 @@
+import { parseLines } from '../lib/timedText';
 import LyricsEditor from './LyricsEditor';
+import LyricsSource from './LyricsSource';
 import KashoobLyrics from './KashoobLyrics';
 import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronDown, Clock3, FileText, FileType2, Folder, HardDrive, Hash, Info, Mic2, Save } from 'lucide-react';
@@ -47,11 +49,8 @@ export default function FileDetailsSheet() {
                         <FileText className="h-4 w-4 text-primary-300"/>متن آهنگ
                         <ChevronDown className="mr-auto h-4 w-4 group-open:rotate-180"/>
                     </summary>
-                    <p dir="auto" className="select-text whitespace-pre-wrap pb-4 leading-7 [overflow-wrap:anywhere]">{info.data.lyrics}</p>
-                    {info.data.source_url && <a href={info.data.source_url} target="_blank" rel="noopener noreferrer"
-                        className="mb-4 inline-flex min-h-11 items-center text-primary-200">
-                        منبع متن در {info.data.source_url.startsWith('https://kashoob.com/') ? 'کاشوب' : 'LRCLIB'}
-                    </a>}
+                    <p dir="auto" className="select-text whitespace-pre-wrap pb-4 leading-7 [overflow-wrap:anywhere]">{parseLines(info.data.lyrics).map(line=>line.text).join('\n')}</p>
+                    {info.data.source_url && <LyricsSource url={info.data.source_url} className="pb-4"/>}
                 </details>}
                 {!artist && !info.data?.lyrics && <div role="status" className="flex min-h-12 items-center justify-between gap-2 text-xs text-dark-300">
                     {info.isLoading ? 'در حال خواندن اطلاعات آهنگ…' : info.isError ? <>

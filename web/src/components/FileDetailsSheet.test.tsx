@@ -57,6 +57,18 @@ it('offers a retry after a failed request and shows lyrics even without an artis
     expect(screen.queryByText('خواننده')).toBeNull();
 });
 
+it('prints the Kashoob name and full source URL at the end of the lyrics', async () => {
+    const source = 'https://kashoob.com/audio/example';
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { artist: null, lyrics: 'متن آزمایشی', source_url: source } });
+    showDetails();
+    const heading = await screen.findByText('متن آهنگ');
+    fireEvent.click(heading);
+    const link = screen.getByRole('link', { name: source });
+    expect(link).toHaveAttribute('href', source);
+    expect(link.closest('footer')).toHaveTextContent('منبع متن در کاشوب');
+    expect(link.closest('details')).toBe(heading.closest('details'));
+});
+
 it('does not request audio tags for other file types', () => {
     const get = vi.spyOn(api, 'get');
     showDetails({ ...file, file_type: 'document', file_name: 'notes.pdf' });

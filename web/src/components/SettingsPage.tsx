@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import ProfileAvatar from './ProfileAvatar';
 import ChatAppearance from './ChatAppearance';
 import VisualDefaultsPanel from './VisualDefaultsPanel';
 import {rootDefault,miniDefault} from '../lib/visualDefaults';
@@ -759,37 +759,6 @@ function SettingsLayoutPicker({value,onChange}:{value:SettingsHomeLayout;onChang
 function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.ReactElement;title:string;text?:string;onClick:()=>void;layout?:SettingsHomeLayout}) {
     const compact=layout==='compact';
     return <button onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`settings-entry group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
-}
-function ProfileAvatar({user,className='h-11 w-11'}:{user?:User;className?:string}) {
-    const version=[user?.telegram_id,user?.profile_photo_updated_at,user?.has_profile_photo].join(':');
-    const [broken,setBroken]=useState('');
-    const {data:photo}=useQuery({
-        queryKey:['profile-avatar',version],
-        enabled:Boolean(user?.telegram_id),
-        staleTime:Infinity,
-        gcTime:60*60_000,
-        retry:1,
-        queryFn:async()=>{
-            const key='komod-profile-photo-'+user!.telegram_id;
-            const telegram=(window as Window&{Telegram?:{WebApp?:{initDataUnsafe?:{user?:{id?:number;photo_url?:string}}}}}).Telegram?.WebApp?.initDataUnsafe?.user;
-            if(Number(telegram?.id)===user!.telegram_id&&telegram?.photo_url)localStorage.setItem(key,telegram.photo_url);
-            const fallback=localStorage.getItem(key);
-            if(!user!.has_profile_photo)return fallback;
-            try{
-                const {data}=await api.get<Blob>('/accounts/profile-photo',{responseType:'blob'});
-                // Cache the decoded URL with the account revision, independent of tab mounts.
-                return await new Promise<string>((resolve,reject)=>{
-                    const reader=new FileReader();
-                    reader.onload=()=>resolve(String(reader.result));
-                    reader.onerror=()=>reject(reader.error);
-                    reader.readAsDataURL(data);
-                });
-            }catch(error){if(fallback)return fallback;throw error}
-        }
-    });
-    const name=user?.display_name || [user?.first_name,user?.last_name].filter(Boolean).join(' ')||user?.username||'کمد';
-    const initial = avatarInitial(name, 'ک');
-    return <span className={`${className} flex shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-primary-300/20 bg-gradient-to-br from-primary-500/25 to-pink-500/15 text-lg font-black text-primary-100 shadow-lg shadow-black/10`}>{photo&&broken!==version?<img src={photo} alt={`عکس پروفایل ${name}`} referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={()=>{if(user?.telegram_id)localStorage.removeItem(`komod-profile-photo-${user.telegram_id}`);setBroken(version)}}/>:<span>{initial}</span>}</span>;
 }
 function ProfileSummaryCard({user,title,edit}:{user?:User;title:string;edit:()=>void}) {
     return <button type="button" className="flex min-h-32 min-w-0 items-center gap-4 p-5 text-right hover:bg-white/[.05]" onClick={edit} aria-label="ویرایش نام و عکس پروفایل">

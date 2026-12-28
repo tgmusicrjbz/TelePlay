@@ -940,7 +940,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             void videoRef.current.play();
             return;
         }
-        if (!autoAdvance || !playNext()) {
+        if (editingLyrics || !autoAdvance || !playNext()) {
             backgroundPlaybackRequested.current = false;
             setIsPlaying(false);
         } else {
@@ -2106,7 +2106,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
 
             {editingLyrics&&!isMinimized&&<ModalShell title="متن و همگام‌سازی" subtitle={cleanFileName} onClose={()=>setEditingLyrics(false)} zIndex={310} fitVisualViewport>
-                <LyricsEditor key={file.id} file={file} info={audioInfo} onSaved={()=>setEditingLyrics(false)}
+                <LyricsEditor key={file.id} file={file} info={audioInfo} onSaved={()=>setEditingLyrics(false)} onCancel={()=>setEditingLyrics(false)}
                     playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>
             </ModalShell>}
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
