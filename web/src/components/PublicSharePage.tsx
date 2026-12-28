@@ -1,6 +1,7 @@
 import './player-viewport.css';
 import { usePlaybackSpeed } from '../lib/playbackSpeed';
 import SheetPresence from './SheetPresence';
+import { useSheetDrag } from './useSheetDrag';
 import PasswordInput from './PasswordInput';
 import PlayerSeekIcon from './PlayerSeekIcon';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
@@ -132,6 +133,8 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
     const [muted,setMuted]=useState(false),[volume,setVolume]=useState(1),[loop,setLoop]=useState(false);
     const [controls,setControls]=useState(true),[locked,setLocked]=useState(false),[isFullscreen,setIsFullscreen]=useState(false);
     const [speedOpen,setSpeedOpen]=useState(false),[volumeOpen,setVolumeOpen]=useState(false);
+    const speedPanel=useRef<HTMLDivElement>(null);
+    useSheetDrag(speedPanel, speedOpen && window.innerWidth < 640, ()=>setSpeedOpen(false));
     const [audioOnly,setAudioOnly]=useState(false),[orientation,setOrientation]=useState<'auto'|'landscape'|'portrait'>('auto');
     const video=info.file_type==='video';
     const [speed,setSpeed]=usePlaybackSpeed(video);
@@ -187,7 +190,7 @@ export function PublicMediaPlayer({info,streamUrl}:{info:ShareInfo;streamUrl:str
                 <button onClick={()=>void toggleFullscreen()} className="rounded-xl p-2 text-white/80 hover:bg-white/10" title={isFullscreen?'خروج از تمام‌صفحه':'تمام‌صفحه'}>{isFullscreen?<Minimize className="h-4 w-4 sm:h-5 sm:w-5"/>:<Maximize className="h-4 w-4 sm:h-5 sm:w-5"/>}</button>
             </div>
             <SheetPresence>{speedOpen && (
-                <div data-speed-menu role="menu" aria-label="سرعت پخش" dir="ltr" onPointerUp={event=>event.stopPropagation()}
+                <div ref={speedPanel} data-speed-menu role="menu" aria-label="سرعت پخش" dir="ltr" onPointerUp={event=>event.stopPropagation()}
                     className="public-speed-sheet absolute inset-x-0 bottom-0 z-[80] grid grid-cols-4 gap-1 rounded-t-xl border border-white/10 bg-dark-950 p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] font-player sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-28 sm:w-56 sm:-translate-x-1/2 sm:rounded-xl">
                     <input type="range" min={0.25} max={4} step={0.05} value={speed} aria-label="تنظیم سرعت پخش"
                         onChange={event => setPlaybackSpeed(Number(event.target.value), false)}

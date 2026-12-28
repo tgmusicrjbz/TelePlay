@@ -1,5 +1,6 @@
 import CustomSelect from './CustomSelect';
 import { useFilterSlide } from './useFilterSlide';
+import { useRtlTabSwipe } from './useTouchSwipe';
 import ModalShell from './ModalShell';
 import { useAppStore } from '../lib/store';
 import { Check } from './Checks';
@@ -43,6 +44,7 @@ export default function TransferCenter(){
  const [query,setQuery]=useState('');
  const [status,setStatus]=useState<Status>('all');
  const filterSlide=useFilterSlide();
+ const statusSwipe=useRtlTabSwipe(Object.keys(statuses) as Status[], status, setStatus);
  const [confirm,setConfirm]=useState<'cancel'|'clear'|null>(null);
  const [busy,setBusy]=useState(false);
  const [stale,setStale]=useState(false);
@@ -122,17 +124,17 @@ export default function TransferCenter(){
     </button>)}
   </div>
   {stale&&<p role="status" className="mt-3 text-xs text-amber-300">وضعیت انتقال‌های سرور به‌روز نیست. اتصال را بررسی کن.</p>}
-  <div className="mt-2 divide-y divide-white/[.08]">
+  <div {...statusSwipe} className="mt-2 divide-y divide-white/[.08]">
    {visible.map(row=><TransferRow key={`${row.kind}-${row.id}`} row={row}
     onPause={()=>row.kind==='tts'?void controlSpeech(row,'pause').catch(reportError):toggleOfflineJobPause(row.id)}
     onCancel={()=>cancelRow(row)}
     onRetry={()=>{if(row.kind==='link'||row.kind==='drive')void controlLink(row.id,'retry',row.kind).catch(reportError)}}
     onMove={direction=>moveQueuedOfflineJob(row.id,direction)}/>)}
-  </div>
   {!visible.length&&<div className="py-6 text-center">
    <EmptyState icon={<DownloadCloud aria-hidden="true"/>} title={constrained?'انتقالی با این فیلترها پیدا نشد.':'انتقالی برای نمایش وجود ندارد.'}/>
    {constrained&&<button className="btn-secondary mt-3 text-xs" onClick={()=>{setQuery('');setFilter('all');setStatus('all')}}>حذف فیلترها</button>}
   </div>}
+  </div>
   {(hasActive||hasFinished)&&<footer className="flex flex-wrap justify-end gap-2 border-t border-white/[.08] pt-3">
    {hasFinished&&<button disabled={busy} className="btn-secondary flex items-center gap-2 text-xs hover:text-red-300" onClick={()=>setConfirm('clear')}><Trash2 size={16}/>پاک‌کردن پایان‌یافته‌ها</button>}
    {hasActive&&<button disabled={busy} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-xs text-red-300 hover:bg-red-500/10" onClick={()=>setConfirm('cancel')}><Square size={15}/>لغو همهٔ فعال‌ها</button>}

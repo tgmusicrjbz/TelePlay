@@ -2,6 +2,7 @@ import SheetPresence from './SheetPresence';
 import { Check } from './Checks';
 import FileTypePill from './FileTypePill';
 import { useFilterSlide } from './useFilterSlide';
+import { useTouchSwipe } from './useTouchSwipe';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Folder, ArrowDownUp, Eye, File, FileText, Film, FolderInput, FolderPlus, Grid2X2, GripVertical, HardDriveDownload, Image, LayoutGrid, List, ListMusic, MoreVertical, Music, Pencil, Play, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { formatFileSize, formatPersianDate } from '../lib/api';
@@ -139,7 +140,8 @@ function Tool({active,title,onClick,children}:{active?:boolean;title:string;onCl
 function TypeIcon({type}:{type:string}){const Icon=type==='audio'?Music:type==='video'?Film:type==='image'?Image:File;return <Icon/>}
 function DownloadRow({icon,media,name,meta,savedAt,size,openIcon,onOpen,onEdit,onMove,onDelete,view}:{icon:React.ReactNode;media?:OfflineMedia;name:string;meta:string;savedAt:string;size:number;openIcon?:React.ReactNode;onOpen:()=>void;onEdit?:()=>void;onMove:()=>void;onDelete:()=>void;view:ViewMode}){
  const [open,setOpen]=useState(false); const tiled=view!=='list';
- return <article className={`min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/65 ${view==='dense'?'p-2':'p-3'}`}>
+ const swipe=useTouchSwipe(open ? {right:()=>setOpen(false)} : {left:()=>setOpen(true)});
+ return <article {...swipe} className={`min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/65 ${view==='dense'?'p-2':'p-3'}`}>
   <div className={`${tiled?'flex flex-col':'flex items-center'} min-w-0 gap-3`}><button onClick={onOpen} aria-label={`باز کردن ${name}`} className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500/20 to-pink-500/10 text-primary-300 [&>svg]:h-5 [&>svg]:w-5 ${tiled?'h-24 w-full':'h-12 w-12'}`}>{media?<OfflineThumbnail item={media}/>:icon}</button><button onClick={onOpen} className="min-w-0 flex-1 text-right text-inherit"><bdi dir="auto" className="block truncate text-right text-sm font-semibold">{name}</bdi><small className={`mt-1 block truncate text-dark-500 ${!tiled && media ? 'md:hidden' : ''}`}>{meta}</small></button>
   {!tiled && <div className="hidden w-[14rem] shrink-0 grid-cols-[1fr_2fr] items-center gap-2 text-xs tabular-nums text-dark-300 md:grid lg:w-[18rem]">
       <span aria-label="حجم فایل">{formatFileSize(size)}</span>

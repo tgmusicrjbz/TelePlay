@@ -1,4 +1,5 @@
 import { motionEnabled } from './SheetPresence';
+import { useRtlTabSwipe } from './useTouchSwipe';
 import { useMemo, useState, useRef, useLayoutEffect } from 'react';
 import { Boxes, FileText, Music, Palette, Pencil, Play, Upload } from 'lucide-react';
 import { formatDuration, formatFileSize, type Pack, type PackSummary, type PackItem } from '../lib/api';
@@ -40,10 +41,26 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
     const size=(key:string)=>key==='box'?boxes?.length||0:groups[key].length;
     const tabs=sections.filter(([key])=>size(key));
     const current=active&&size(active)?active:tabs[0]?.[0];
+    const keys=tabs.map(([key])=>key);
+    const tabStrip=useRef<HTMLElement>(null);
+    function changeTab(key:string, animate=true){
+        if(key===current)return;
+        direction.current=animate?Math.sign(tabs.findIndex(t=>t[0]===current)-tabs.findIndex(t=>t[0]===key)):0;
+        setActive(key);
+        setLimit(48);
+    }
+    const tabSwipe=useRtlTabSwipe<string>(keys,current,changeTab);
     const items=groups[current]||[];
     const visibleNotes=useMemo(()=>current==='text'?groups.text.slice(0,limit):[],[current,groups,limit]);
     const {texts}=useChatTexts(visibleNotes);
     useLayoutEffect(()=>{
+        const strip=tabStrip.current;
+        const body=strip?.closest('.modal-scroll-body');
+        if(active && strip && body && panel.current){
+            const offset=panel.current.getBoundingClientRect().top-strip.getBoundingClientRect().bottom;
+            if(offset < 0) body.scrollTop+=offset;
+            strip.querySelector('[aria-pressed=true]')?.scrollIntoView?.({inline:'nearest',block:'nearest'});
+        }
         if(!direction.current)return;
         const start=motionEnabled()?{transform:'translateX('+direction.current*16+'px)',opacity:.45}:{opacity:.45};
         direction.current=0;
@@ -51,7 +68,7 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
             duration:180,easing:'cubic-bezier(.23,1,.32,1)'
         });
         return ()=>animation?.cancel();
-    },[current]);
+    },[active,current]);
     function select(value:string|null){
         try{choose(value);setError('')}catch{setError('فضای ذخیرهٔ این دستگاه کافی نیست.')}
     }
@@ -97,17 +114,13 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
             </div>
             {room.description&&<p dir="auto" className="mx-5 mb-5 select-text whitespace-pre-wrap text-right text-sm leading-7 [overflow-wrap:anywhere]">{room.description}</p>}
             {loading&&<p role="status" className="px-5 py-2 text-sm text-dark-300">در حال دریافت موارد قدیمی‌تر…</p>}
-            {tabs.length>0?<nav aria-label="محتوای چت" className="sticky top-0 z-10 flex overflow-x-auto bg-dark-900 px-2">
+            {tabs.length>0?<nav ref={tabStrip} aria-label="محتوای چت" className="sticky top-0 z-10 flex overflow-x-auto bg-dark-900 px-2">
                 {tabs.map(([key,label])=><button key={key} aria-pressed={current===key} className="min-h-12 shrink-0 grow border-b-2 border-transparent px-3 text-sm text-dark-300 aria-pressed:border-primary-400 aria-pressed:text-primary-200"
-                    onClick={event=>{
-                        if(key===current)return;
-                        direction.current=event.detail===0?0:Math.sign(tabs.findIndex(t=>t[0]===current)-tabs.findIndex(t=>t[0]===key));
-                        setActive(key);setLimit(48);
-                    }}>
+                    onClick={event=>changeTab(key,event.detail!==0)}>
                     {label} <span className="mr-1 text-xs">{size(key).toLocaleString('fa-IR')}</span>
                 </button>)}
             </nav>:!loading&&<p className="py-6 text-center text-sm text-dark-300">هنوز فایلی در این چت نیست.</p>}
-            <div ref={panel} className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
+            <div {...tabSwipe} ref={panel} className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
                 {current==='box'&&boxes?.slice(0,limit).map(box=>
                     <button key={'box-'+box.id} className="flex min-h-16 w-full items-center gap-3 text-right" onClick={()=>{close();openBox?.(box.id)}}>
                         <Boxes size={20} className="shrink-0 text-primary-200"/>

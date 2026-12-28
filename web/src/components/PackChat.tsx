@@ -1,4 +1,5 @@
 import './chat.css';
+import { useTouchSwipe } from './useTouchSwipe';
 import { chatUrl } from './ChatThumbnail';
 import { useAppearance } from '../lib/appearance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -53,6 +54,16 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
     const [tag,setTag]=useState('');
     const [kind,setKind]=useState('');
     const [profile,setProfile]=useState(false);
+    const messageSwipe = useTouchSwipe({
+        left: selected || suspended ? undefined : node => {
+            if (held.current) return;
+            const item = pack.items.find(entry => entry.id === Number(node.dataset.messageId));
+            if (!item) return;
+            const button = node.querySelector('footer button[aria-haspopup]');
+            const rect = (button ?? node).getBoundingClientRect();
+            menu(item, rect.left, rect.bottom);
+        },
+    }, '[data-message-id]');
     const wallpaperKey=['komod-wallpaper',localStorage.getItem('komod-current-account'),localStorage.getItem('komod-active-workspace'),drawer?'drawer':'pack',pack.id].join(':');
     const {chatPaper,chatStyle,chatColor}=useAppearance(state=>state.prefs);
     const [override,setWallpaper]=useState(()=>localStorage.getItem(wallpaperKey));
@@ -253,7 +264,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
             }}>
             {!filtered&&timeline.length<count&&<button className="mx-auto block min-h-11 text-sm text-primary-200" onClick={expand}>پیام‌های قدیمی‌تر</button>}
             {!count&&!loading&&<p className="mx-auto mt-10 w-fit rounded-xl bg-dark-900 p-3 text-center text-sm text-dark-200">{filtered?'پیامی با این فیلترها پیدا نشد.':'هنوز پیامی اینجا نیست.'}</p>}
-            <div className="chat-thread mx-auto flex max-w-3xl flex-col gap-2">
+            <div {...messageSwipe} className="chat-thread mx-auto flex max-w-3xl flex-col gap-2">
                 {timeline.map((row,i)=>{
                     const {date,time}=row;
                     const divider=date&&date!==timeline[i-1]?.date&&<div className="mb-3 mt-2 text-center"><time className="rounded-full bg-dark-800 px-3 py-1 text-xs text-dark-200">{date}</time></div>;
@@ -285,7 +296,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                     const sticker=/\.webp$/i.test(file.file_name);
                     return <div key={item.id}>
                         {divider}
-                        <article data-selected={selected?.has(item.id)}
+                        <article data-message-id={item.id} data-selected={selected?.has(item.id)}
                             style={video?{width:`min(86vw, 29rem, ${Math.max(22, ratio * (ratio < 1 ? 57 : 49))}dvh)`}:undefined}
                             className="chat-message relative w-fit min-w-[10rem] max-w-[97%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[83%]"
                             onPointerDown={e=>{
@@ -328,7 +339,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                             </button>}
                             {content&&<div dir="auto" className="chat-body select-text whitespace-pre-wrap px-3 pt-2 text-[15px] leading-7 [overflow-wrap:anywhere]"><MarkdownInline content={content}/></div>}
                             {tags.length>0&&<div className="flex flex-wrap gap-2 px-3 pt-1">{tags.map(t=><button className="min-w-0 text-sm text-primary-200 [overflow-wrap:anywhere]" key={t} onClick={()=>{setTag(t);setSearchOpen(true)}}>#{t}</button>)}</div>}
-                            <footer className="flex flex-wrap items-center gap-0.5 px-1 text-xs text-dark-300">
+                            <footer data-swipe-ignore className="flex flex-wrap items-center gap-0.5 px-1 text-xs text-dark-300">
                                 {selected&&<input type="checkbox" className="mx-2 h-5 w-5 accent-primary-500" aria-label={'انتخاب '+file.file_name} checked={selected.has(item.id)} onChange={()=>toggle(item.id)}/>}
                                 {!selected&&<>
                                     <button type="button" aria-haspopup="dialog" aria-label="گزینه‌های فایل" title="گزینه‌های فایل" onClick={e=>{

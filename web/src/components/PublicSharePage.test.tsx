@@ -7,7 +7,10 @@ const info = {
     password_required: false, allow_download: true,
 };
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
 
 describe('PublicMediaPlayer', () => {
     it('offers audio-only playback without replacing the media element', () => {
@@ -35,6 +38,23 @@ describe('PublicMediaPlayer', () => {
         expect(screen.getByTitle('قفل افقی؛ بعدی عمودی')).toBeInTheDocument();
         fireEvent.click(screen.getByTitle('قفل افقی؛ بعدی عمودی'));
         expect(screen.getByTitle('قفل عمودی؛ بعدی خودکار')).toBeInTheDocument();
+    });
+
+    it('dismisses the public speed sheet from its handle and preserves slider drags', () => {
+        vi.stubGlobal('innerWidth',390);
+        render(<PublicMediaPlayer info={info} streamUrl="/video.mp4"/>);
+        fireEvent.click(screen.getByTitle('سرعت پخش'));
+        const menu = screen.getByRole('menu',{name:'سرعت پخش'});
+        const pull = (node: HTMLElement) => {
+            const at = (clientY: number) => ({touches:[{identifier:2,clientX:100,clientY}]});
+            fireEvent.touchStart(node,at(200));
+            fireEvent.touchMove(node,at(310));
+            fireEvent.touchEnd(node,{touches:[]});
+        };
+        pull(screen.getByRole('slider',{name:'تنظیم سرعت پخش'}));
+        expect(menu).toBeInTheDocument();
+        pull(menu);
+        expect(menu).not.toBeInTheDocument();
     });
 
     it('shows unclipped speed options and applies double speed to the media element', () => {

@@ -12,6 +12,7 @@ import { useSheetDrag } from './useSheetDrag';
 import { useVisibleCaption } from './TagChips';
 import { usePlaybackSpeed } from '../lib/playbackSpeed';
 import { useCoverSwipe } from './useCoverSwipe';
+import { useTouchSwipe } from './useTouchSwipe';
 import { nextQueueIndex, previousQueueIndex } from '../lib/playerQueue';
 import CoverImage from './CoverImage';
 /**
@@ -1367,6 +1368,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const previous = previousQueueIndex(queueLength, queueIndex, repeatMode);
     const next = nextQueueIndex(queueLength, queueIndex, repeatMode);
+    const miniSwipe = useTouchSwipe({
+        left: hasQueue && next !== null ? playNext : undefined,
+        right: hasQueue && previous !== null ? playPrevious : undefined,
+        up: restoreFromMinimized,
+    });
     const upcoming=next===null?null:playQueue[next];
     useAudioInfo(!isVideo&&isPlaying&&upcoming&&!upcoming.artist&&!upcoming.is_hidden?upcoming:null);
     const coverSwipe = useCoverSwipe(playbackEntryKey,
@@ -1896,7 +1902,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </div>
 
             {isMinimized&&chatDock&&createPortal(<div dir="rtl" className="chat-now-playing relative mx-auto flex h-16 max-w-3xl items-center gap-1 overflow-hidden px-3" role="group" aria-label="پخش در چت">
-                <button className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={restoreFromMinimized} aria-label="بازکردن پخش‌کننده">
+                <button {...miniSwipe} className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={restoreFromMinimized} aria-label="بازکردن پخش‌کننده">
                     <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl">{miniCover}</span>
                     <span className="min-w-0 flex-1">
                         <bdi className="block truncate text-sm font-semibold">{cleanFileName}</bdi>
@@ -1938,7 +1944,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
             {!chatDock && isMinimized && miniPlayerMode === 'bar' && (
                 <div dir="rtl" className="mini-bar-content" role="group" aria-label="نوار پخش">
-                    <button onClick={restoreFromMinimized} className="mini-bar-media" title="بازکردن پخش‌کننده">
+                    <button {...miniSwipe} onClick={restoreFromMinimized} className="mini-bar-media" title="بازکردن پخش‌کننده">
                         <span className="mini-bar-cover">{miniCover}</span>
                         <span className="min-w-0">
                             <strong dir="auto" className="block truncate">{cleanFileName}</strong>

@@ -60,6 +60,32 @@ it('locks portrait controls directly and restores them after a sustained press',
     view.unmount();
 });
 
+it('swipes on the mini bar navigate the queue and expand without restarting the player', () => {
+    localStorage.setItem('komod-mini-player-default','bar');
+    const player=renderPortraitPlayer(null, 'audio');
+    act(()=>useAppStore.getState().setPlayerMinimized(true));
+    const swipe=(dx:number,dy:number)=>{
+        const target=player.getByTitle('بازکردن پخش‌کننده');
+        for(const type of ['pointerdown','pointermove','pointerup']){
+            const start=type==='pointerdown';
+            const event=new MouseEvent(type,{bubbles:true,clientX:180+(start?0:dx),clientY:700+(start?0:dy)});
+            fireEvent(target,Object.assign(event,{pointerType:'touch',pointerId:1,isPrimary:true}));
+        }
+    };
+    swipe(-90,4);
+    expect(useAppStore.getState().queueIndex).toBe(1);
+    expect(useAppStore.getState().isPlayerMinimized).toBe(true);
+    swipe(100,2);
+    expect(useAppStore.getState().queueIndex).toBe(0);
+    const media=player.container.querySelector('audio')!;
+    media.currentTime=19;
+    swipe(2,-76);
+    expect(useAppStore.getState().isPlayerMinimized).toBe(false);
+    expect(player.container.querySelector('audio')).toBe(media);
+    expect(media.currentTime).toBe(19);
+    player.unmount();
+});
+
 it('keeps one audio element while switching between the bar, badge and full player', () => {
     localStorage.setItem('komod-mini-player-default','bar');
     const view = renderPortraitPlayer(null, 'audio');

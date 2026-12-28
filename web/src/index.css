@@ -1187,6 +1187,15 @@ a,
 }
 
 /* Keep the hit areas larger than the visible file type pills. */
+[data-touch-swipe="horizontal"] { touch-action: pan-y pinch-zoom; }
+[data-touch-swipe="player"] { touch-action: pinch-zoom; user-select: none; }
+.chat-message[data-swipe-ready] footer button[aria-haspopup],
+article[data-swipe-ready] button[aria-expanded],
+.mini-bar-media[data-swipe-ready="left"] + .mini-bar-transport button:last-child,
+.mini-bar-media[data-swipe-ready="right"] + .mini-bar-transport button:first-child {
+  color: rgb(var(--accent-ink, var(--primary-300)));
+  background-color: rgb(var(--primary-500) / .2);
+}
 [data-filter-slide] { touch-action: pan-y pinch-zoom; user-select: none; }
 [data-filter-slide] button[data-sliding] {
   outline: 2px solid var(--type-color, rgb(var(--primary-300)));

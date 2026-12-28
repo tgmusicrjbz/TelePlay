@@ -5,6 +5,7 @@ import SheetPresence from './SheetPresence';
 import { useSheetDrag } from './useSheetDrag';
 import { useCardHold } from './useCardHold';
 import { useFilterSlide } from './useFilterSlide';
+import { useTouchSwipe, useRtlTabSwipe } from './useTouchSwipe';
 
 afterEach(() => {
     vi.useRealTimers();
@@ -92,6 +93,59 @@ function pointer(target: HTMLElement, type:string, x:number, y:number) {
     Object.assign(e,{isPrimary:true,pointerType:'touch',pointerId:1});
     fireEvent(target,e);
 }
+
+it('keeps vertical scrolling, short drags, edge gestures and cancelled swipes from opening a row',()=>{
+    const menu = vi.fn(), tap = vi.fn();
+    function List(){
+        return <div {...useTouchSwipe({left:menu},'article')}>
+            <article><button onClick={tap}>Open</button><input/></article>
+        </div>;
+    }
+    render(<List/>);
+    const button = screen.getByText('Open');
+    const row = screen.getByRole('article');
+    for(const [target,start,x,y,end] of [
+        [button,160,85,230,'pointerup'],
+        [button,160,122,102,'pointerup'],
+        [button,12,-80,101,'pointerup'],
+        [button,160,70,102,'pointercancel'],
+        [screen.getByRole('textbox'),160,70,101,'pointerup'],
+    ] as const) {
+        pointer(target,'pointerdown',start,100);
+        pointer(target,'pointermove',x,y);
+        pointer(target,end,x,y);
+        expect(row.style.translate).toBeFalsy();
+    }
+    expect(menu).not.toHaveBeenCalled();
+    pointer(button,'pointerdown',160,100);
+    pointer(button,'pointermove',80,100);
+    expect(row).toHaveAttribute('data-swipe-ready','left');
+    pointer(button,'pointerup',80,100);
+    expect(row).not.toHaveAttribute('data-swipe-ready');
+    fireEvent.click(button,{detail:1});
+    expect(menu).toHaveBeenCalledOnce();
+    expect(menu).toHaveBeenCalledWith(row);
+    expect(tap).not.toHaveBeenCalled();
+    fireEvent.click(button,{detail:0});
+    expect(tap).toHaveBeenCalledOnce();
+});
+
+it('moves once per swipe through RTL tabs, respects both boundaries and reduced motion',()=>{
+    vi.stubGlobal('matchMedia',()=>({matches:true}));
+    function Tabs(){
+        const [current,setCurrent]=useState('A');
+        return <div role="group" {...useRtlTabSwipe(['A','B','C'],current,setCurrent)}>{current}</div>;
+    }
+    render(<Tabs/>);
+    const tabs=screen.getByRole('group');
+    for(const [dx,expected] of [[-100,'A'],[100,'B'],[100,'C'],[100,'C'],[-100,'B']] as const){
+        pointer(tabs,'pointerdown',180,110);
+        pointer(tabs,'pointermove',180+dx,115);
+        expect(tabs.style.translate).toBeFalsy();
+        pointer(tabs,'pointerup',180+dx,115);
+        expect(tabs).toHaveTextContent(expected);
+    }
+});
 
 it('selects only a stationary card hold and cancels it on scroll or unmount', () => {
     vi.useFakeTimers();
