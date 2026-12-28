@@ -175,3 +175,17 @@ def test_filename_and_free_text_fallback(monkeypatch):
     monkeypatch.setattr(sources, "read_source", read)
     assert sources.lookup_lyrics(name, artist, 120).text == "متن آزمایشی"
     assert read.call_count == 2
+
+@pytest.mark.parametrize("suffix", ["", ".mp3"])
+def test_bitrate_slug_lookup(monkeypatch, suffix):
+    from app import lyrics_sources as sources
+    import json
+    name = "Ali-Montazeri-Havaye-Eshgh-128" + suffix
+    artist = sources.filename_artist(name)
+    assert artist == "Ali Montazeri"
+    assert sources.track_title(name, artist) == "havaye eshgh"
+    row = dict(id=1, artistName=artist, trackName="Havaye Eshgh", duration=150,
+               instrumental=False, plainLyrics="sample")
+    monkeypatch.setattr(sources, "read_source", lambda *_: (json.dumps([row]).encode(), ""))
+    assert sources.lookup_lyrics(name, artist, 150).text == "sample"
+    assert sources.lookup_lyrics(name, artist, 160) is None

@@ -7,7 +7,7 @@ from sqlalchemy import and_, or_, select, update
 
 from . import telegram
 from .database import async_session
-from .lyrics_sources import lookup_lyrics
+from .lyrics_sources import filename_artist, lookup_lyrics
 from .models import File
 from .routers.streaming import _audio_metadata, storage_message
 
@@ -68,7 +68,7 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
         artist = (getattr(audio, "performer", None) or "").strip()
         if not artist:
             embedded = await asyncio.wait_for(_audio_metadata(file, message), timeout=15)
-            artist = embedded.artist
+            artist = embedded.artist or filename_artist(file.file_name)
         name = getattr(audio, "title", None) or name
     match = None
     if artist:

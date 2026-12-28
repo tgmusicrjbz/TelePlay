@@ -34,7 +34,7 @@ export default function FileDetailsSheet() {
         <div className="space-y-4 text-sm">
             {artist&&<bdi className="block text-primary-200">{artist}</bdi>}
             {info.data?.lyrics?<div>
-                <p dir="auto" className="select-text whitespace-pre-wrap leading-8 [overflow-wrap:anywhere]">{parseLines(info.data.lyrics).map(line=>line.text).join('\n')}</p>
+                <p dir="auto" className="select-text whitespace-pre-wrap text-right leading-8 [overflow-wrap:anywhere]">{parseLines(info.data.lyrics).map(line=>line.text).join('\n')}</p>
                 {info.data.source_url&&<LyricsSource url={info.data.source_url} className="pt-4"/>}
             </div>:<div role="status" className="py-4 text-center text-dark-300">
                 {info.isFetching?'در حال جست‌وجوی متن آهنگ…':info.isError?<button className="min-h-11 text-primary-200" onClick={()=>void info.refetch()}>دریافت متن انجام نشد. تلاش دوباره</button>:info.isPaused?'اتصال اینترنت را بررسی کن.':'متن آهنگ پیدا نشد.'}

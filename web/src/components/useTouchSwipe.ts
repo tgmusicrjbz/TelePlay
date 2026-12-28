@@ -20,7 +20,7 @@ export function useTouchSwipe(actions: Actions, rowSelector?: string) {
     const ignoreClickUntil = useRef(0);
     const rebound = useRef<Animation>();
 
-    function reset() {
+    function reset(entering=false) {
         const point = swipe.current;
         swipe.current = undefined;
         if (!point?.axis) return;
@@ -30,6 +30,7 @@ export function useTouchSwipe(actions: Actions, rowSelector?: string) {
         const translate = node.style.translate;
         if (!translate) return;
         node.style.removeProperty('translate');
+        if(entering)return;
         rebound.current = node.animate?.([{translate}, {translate:'0px 0px'}],
             {duration:170, easing:'cubic-bezier(.23,1,.32,1)'});
     }
@@ -85,10 +86,10 @@ export function useTouchSwipe(actions: Actions, rowSelector?: string) {
         onPointerUp(event: PointerEvent<HTMLElement>) {
             const point = swipe.current;
             if (!point || point.id !== event.pointerId) return;
-            reset();
-            if (!point.axis || !event.currentTarget.contains(point.node)) return;
+            if (!point.axis || !event.currentTarget.contains(point.node))return reset();
             const dx = event.clientX - point.x, dy = event.clientY - point.y;
             const way = ready(point,dx,dy);
+            reset(Boolean(way&&point.node.hasAttribute('data-chat-tabs')));
             if (way) actions[way]?.(point.node);
         },
         onPointerCancel: cancel,

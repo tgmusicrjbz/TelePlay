@@ -162,7 +162,7 @@
   grid-template-columns: min(36%, 10rem) minmax(0, 1fr);
   align-items: center;
   gap: 1rem;
-  padding: .625rem 1rem 1rem;
+  padding: 1rem;
   border-radius: 1.5rem;
   background: radial-gradient(ellipse at 92% 10%, rgb(var(--primary-500) / .32), transparent 75%), rgb(var(--dark-900) / .72);
 }
@@ -357,4 +357,19 @@
 }
 @container mini-bar (max-width: 326px) {
   .mini-bar-content:has(.mini-bar-reader):has(#komod-transfer-dock:not(:empty)) .mini-bar-transport > button:not(.mini-bar-play) { display: none; }
+}
+
+@media (max-width: 767px) {
+  .playlist-detail {
+    grid-template-columns: min(35%, 9rem) minmax(0,1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: .5rem 1rem;
+    border: 1px solid var(--surface-border);
+    background: var(--ny-card-bg,rgb(var(--dark-900)));
+  }
+  .playlist-detail > span { grid-column: 1; grid-row: 1 / 3; align-self: start; }
+  .playlist-detail-nav { grid-column: 2; grid-row: 1; margin: 0; }
+  .playlist-detail-nav button { background: rgb(var(--primary-500) / .1); color: rgb(var(--primary-200)); }
+  .playlist-detail > div:nth-child(3) { grid-column: 2; grid-row: 2; align-self: center; }
+  .playlist-detail-actions { margin-top: .5rem; }
 }

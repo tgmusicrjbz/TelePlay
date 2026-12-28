@@ -58,7 +58,7 @@ filter_return_targets: dict[int, str] = {}
 filter_previous: dict[tuple[int, str], set[str]] = {}
 search_filter_returns: dict[int, str] = {}
 input_action_queues: dict[int, asyncio.Queue[str]] = {}
-upload_message_queues: dict[int, asyncio.Queue[tuple[object, Message, Message]]] = {}
+upload_message_queues: dict[int, asyncio.Queue[tuple[object, Message, Message | None]]] = {}
 upload_workers: dict[int, asyncio.Task] = {}
 detail_back_targets: dict[int, str] = {}
 sort_preferences: dict[int, list[tuple[str, str]]] = {}
@@ -3543,7 +3543,17 @@ async def resolve_kashoob_forward(message: Message, audio) -> tuple[SourceLyrics
         return None, performer
 
 
-async def _handle_file_impl(client, message: Message, status_msg: Message, *, saving_user=None, show_editor=True, force_editor=False):
+async def app_review_only(message: Message) -> bool:
+    if getattr(getattr(message, "chat", None), "id", None) != message.from_user.id:
+        return False
+    async with async_session() as db:
+        return bool(await db.scalar(
+            select(BotUserState.app_only_review).join(User, User.id == BotUserState.user_id)
+            .where(User.telegram_id == message.from_user.id)
+        ))
+
+
+async def _handle_file_impl(client, message: Message, status_msg: Message | None, *, saving_user=None, show_editor=True, force_editor=False):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
     saving_user = saving_user or message.from_user
@@ -3562,7 +3572,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         show_editor = False
     if show_editor and not force_editor:
         show_editor = review_upload_modes.get(saving_user.id, True)
-    review_pending = show_editor and getattr(getattr(message, "chat", None), "id", None) == saving_user.id
+    review_pending = (status_msg is None or show_editor) and getattr(getattr(message, "chat", None), "id", None) == saving_user.id
     auto_saved_text = "✅ فایل در کمد ذخیره شد." if not group_context else "✅ پیام در کمد خودت ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن."
     caption_meta = parse_file_caption(None if kashoob_audio is not None else message.caption, user_tag_exclusions(user))
     requested_folder = str(caption_meta.get("folder") or "").strip()
@@ -3670,6 +3680,8 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
                 db.add(shortcut)
                 await db.commit()
                 await db.refresh(shortcut)
+                if status_msg is None:
+                    return shortcut
                 if show_editor and group_context:
                     save_editor_group_context[shortcut.id] = True
                 destination_warning = f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد." if unresolved_folder else ""
@@ -3763,6 +3775,8 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
             if show_editor and group_context:
                 save_editor_group_context[file.id] = True
         
+        if status_msg is None:
+            return file
         response = auto_saved_text
         if show_editor:
             async with async_session() as db:
@@ -3777,7 +3791,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message, *, sa
         
     except Exception as e:
         logger.exception("Telegram upload failed for user %s: %s", saving_user.id, e)
-        await status_msg.edit("❌ فایل ذخیره نشد؛ دوباره تلاش کن.")
+        if status_msg is None:
+            await reply_to_request(message, "❌ فایل ذخیره نشد؛ دوباره تلاش کن.")
+        else:
+            await status_msg.edit("❌ فایل ذخیره نشد؛ دوباره تلاش کن.")
         return None
 
 
@@ -3789,11 +3806,13 @@ async def handle_file(client, message: Message):
         return
     if options["save_source"]:
         message.caption = options["source_caption"]
-    asyncio.create_task(acknowledge_request(client, message, "👀"))
+    silent = await app_review_only(message)
+    if not silent:
+        asyncio.create_task(acknowledge_request(client, message, "👀"))
     user_id = message.from_user.id
     queue = upload_message_queues.setdefault(user_id, asyncio.Queue())
     position = queue.qsize() + (1 if user_id in upload_workers else 0)
-    status_msg = await reply_to_request(message, await bot_message("file_save_queued", state="در صف ذخیره…" if position else "در حال ذخیره…"))
+    status_msg = None if silent else await reply_to_request(message, await bot_message("file_save_queued", state="در صف ذخیره…" if position else "در حال ذخیره…"))
     await queue.put((client, message, status_msg))
     worker = upload_workers.get(user_id)
     if worker is None or worker.done():
@@ -3939,16 +3958,20 @@ async def _process_upload_queue(user_id: int) -> None:
                 continue
             try:
                 logger.info("Processing queued Telegram media user=%s message=%s remaining=%s", user_id, message.id, queue.qsize())
-                with contextlib.suppress(Exception):
-                    await status_msg.edit("⏳ در حال ذخیره…")
+                if status_msg is not None:
+                    with contextlib.suppress(Exception):
+                        await status_msg.edit("⏳ در حال ذخیره…")
                 saved = await _handle_file_impl(client, message, status_msg)
-                if saved is not None and saved.pending_review:
+                if status_msg is not None and saved is not None and saved.pending_review:
                     batch_files.append(saved.id)
                     batch_panels.append(getattr(status_msg, "id", 0))
             except Exception as error:
                 logger.exception("Telegram upload queue failed for user %s: %s", user_id, error)
                 with contextlib.suppress(Exception):
-                    await status_msg.edit("❌ ذخیره نشد؛ دوباره بفرست.")
+                    if status_msg is None:
+                        await reply_to_request(message, "❌ ذخیره نشد؛ دوباره بفرست.")
+                    else:
+                        await status_msg.edit("❌ ذخیره نشد؛ دوباره بفرست.")
             finally:
                 queue.task_done()
             if queue.empty() and batch_files:
@@ -4296,13 +4319,15 @@ async def handle_text_note(client, message: Message):
     content = telegram_text_with_links(message.text)
     if not plain_content.strip():
         return
-    asyncio.create_task(acknowledge_request(client, message, "✍️"))
+    silent = await app_review_only(message)
+    if not silent:
+        asyncio.create_task(acknowledge_request(client, message, "✍️"))
     user = await get_or_create_user(
         message.from_user.id, message.from_user.username,
         message.from_user.first_name, message.from_user.last_name,
     )
     active_drawer_id = await get_active_drawer_id(message.from_user.id)
-    review_pending = review_upload_modes.get(message.from_user.id, True)
+    review_pending = silent or review_upload_modes.get(message.from_user.id, True)
     try:
         target_channel_id = user.storage_channel_id or settings.telegram_storage_channel_id
         stored = await forward_to_storage_channel(message, target_channel_id)
@@ -4320,6 +4345,8 @@ async def handle_text_note(client, message: Message):
             db.add(note)
             await db.commit()
             await db.refresh(note)
+        if silent:
+            return
         detail_back_targets[message.from_user.id] = "files:0"
         async with async_session() as db:
             panel_text = await save_editor_text(note, db)

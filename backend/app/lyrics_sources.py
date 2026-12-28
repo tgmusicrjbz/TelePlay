@@ -102,9 +102,14 @@ def normalized(value: str) -> str:
 
 
 def filename_artist(file_name: str) -> str | None:
-    """Only infer an artist from an explicit Artist - Title pair."""
+    """Prefer explicit pairs. For bitrate slugs try a two-part performer.
+    The provider must independently confirm artist, title and duration.
+    """
     stem = PurePath(file_name).stem.replace("_", " ").strip()
     stem = re.sub(r"^\d{1,3}[. -]+", "", stem)
+    slug = re.fullmatch(r"([^\W\d_]+)-([^\W\d_]+)-.+-(?:128|192|256|320)(?:kbps)?", stem, re.I)
+    if slug:
+        return " ".join(slug.groups())
     parts = re.split(r"\s+[-–—]\s+", stem)
     if len(parts) == 2 and all(normalized(part) for part in parts) and not parts[0].isdigit():
         return parts[0].strip()
@@ -124,6 +129,13 @@ def track_title(file_name: str, artist: str) -> str:
         return parts[0].strip()
     if len(parts) == 2 and normalized(parts[0]) == normalized(artist):
         return parts[1].strip()
+    if "-" in title:
+        clean = re.sub(r"-(?:128|192|256|320)$", "", title)
+        words = normalized(clean).split()
+        prefix = normalized(artist).split()
+        if prefix and words[:len(prefix)] == prefix and len(words) > len(prefix):
+            return " ".join(words[len(prefix):])
+        return clean.replace("-", " ").strip()
     return title
 
 

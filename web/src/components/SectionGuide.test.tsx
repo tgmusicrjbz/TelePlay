@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import SectionGuide from './SectionGuide';
+import GuideOffer from './GuideOffer';
+import GuidePicker from './GuidePicker';
+import { guidesDisabled } from './guidePreferences';
 
 beforeEach(() => {
     localStorage.clear();
@@ -25,76 +28,77 @@ afterEach(() => {
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
+
 const ready = () => act(() => { vi.advanceTimersByTime(400); });
 
-it('shows once per section and account, skips hidden targets and supports manual replay', () => {
-    const page = (manual = false, blocked = false) => <>
+it('offers help inline once, without starting a tour or blocking the library', () => {
+    const start = vi.fn();
+    const first = render(<GuideOffer onStart={start}/>);
+    ready();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    click('فعلاً رد کن');
+    expect(start).not.toHaveBeenCalled();
+    expect(guidesDisabled()).toBe(false);
+    first.unmount();
+    render(<GuideOffer onStart={start}/>);
+    expect(screen.queryByText('شروع')).toBeNull();
+});
+
+it('skips hidden controls and lets users exit from a later step', () => {
+    const page = (blocked=false) => <>
         <button hidden aria-label="افزودن به کمد"/>
         <input className="input-search"/>
         <div aria-label="نوع فایل"/>
-        <SectionGuide section="files" manual={manual} blocked={blocked}/>
+        <SectionGuide section="start" blocked={blocked}/>
     </>;
-    const first = render(page());
+    const {rerender} = render(page());
     ready();
     expect(screen.getByText('مرحلهٔ ۱ از ۲')).toBeVisible();
     click('بعدی');
     expect(screen.getByText('مرحلهٔ ۲ از ۲')).toBeVisible();
-    click('قبلی');
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    click('پایان');
-    first.unmount();
-    const again = render(page());
-    ready();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByLabelText('راهنمای تعاملی')).toBeNull();
-    again.rerender(page(true));
-    ready();
     click('رد کردن');
-    again.rerender(page(true,true));
-    again.rerender(page(true));
+    rerender(page(true));
+    rerender(page());
     ready();
     expect(screen.queryByRole('dialog')).toBeNull();
-    again.unmount();
+});
+
+it('persists disabling by account, with an explicit way back from settings', () => {
+    const first = render(<GuideOffer onStart={vi.fn()}/>);
+    click('غیرفعال کردن راهنما');
+    first.unmount();
+    const view=render(<><input className="input-search"/><SectionGuide section="files"/></>);
+    ready();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.unmount();
     localStorage.setItem('komod-current-account','42');
-    render(page());
-    ready();
-    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(guidesDisabled()).toBe(false);
+    localStorage.removeItem('komod-current-account');
+    const run = vi.fn();
+    render(<GuidePicker close={vi.fn()} openHelp={vi.fn()} current={{title:'همین صفحه',run}}
+        groups={[{title:'تنظیمات',topics:[{title:'تغییر حساب و کمد',run}]}]}/>);
+    expect(screen.queryByText('همین صفحه')).toBeNull();
+    click('فعال کردن راهنما');
+    expect(guidesDisabled()).toBe(false);
+    expect(screen.queryByText('تغییر حساب و کمد')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'),{target:{value:'تغییر حساب'}});
+    click('تغییر حساب و کمد');
+    expect(run).toHaveBeenCalledOnce();
 });
 
-it('introduces shared controls once and remembers native cancellation', () => {
-    const page = (section:string) => <>
-        <div className="app-header"><button aria-label="دسترسی سریع"/></div>
-        <input className="input-search"/>
-        <div aria-label="دسته دانلودها"/>
-        <SectionGuide key={section} section={section}/>
-    </>;
-    const {rerender} = render(page('activity'));
-    ready();
-    expect(screen.getByText('مرحلهٔ ۱ از ۲')).toBeVisible();
-    fireEvent(screen.getByRole('dialog'), new Event('cancel'));
-    rerender(page('downloads'));
-    ready();
-    expect(screen.getByText('مرحلهٔ ۱ از ۱')).toBeVisible();
-    click('پایان');
-    rerender(page('activity'));
-    ready();
-    expect(screen.queryByRole('dialog')).toBeNull();
-});
-
-it('waits for lazy content and keeps separate history for settings tabs', async () => {
-    const page = (id:string, blocked=false) => <>
+it('waits for blockers and allows permanent disable during a manual tour', async () => {
+    const page = (blocked=false) => <>
         {blocked && <div data-guide-blocker/>}
-        <button data-guide-tab={id}>{id}</button>
-        <SectionGuide key={id} section={'settings-'+id}/>
+        <button data-guide-tab="security-login">ورود</button>
+        <SectionGuide section="settings-security-login"/>
     </>;
-    const {rerender} = render(page('security-login',true));
+    const {rerender} = render(page(true));
     ready();
     expect(screen.queryByRole('dialog')).toBeNull();
-    await act(async () => { rerender(page('security-login')); });
+    await act(async () => { rerender(page()); });
     ready();
-    expect(screen.getByRole('dialog',{name:'security-login'})).toBeVisible();
-    click('پایان');
-    rerender(page('security-vault'));
-    ready();
-    expect(screen.getByRole('dialog',{name:'security-vault'})).toBeVisible();
+    expect(screen.getByRole('dialog',{name:'ورود'})).toBeVisible();
+    click('غیرفعال کردن راهنما');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(guidesDisabled()).toBe(true);
 });

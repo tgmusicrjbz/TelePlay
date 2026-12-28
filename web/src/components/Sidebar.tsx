@@ -1,3 +1,4 @@
+import { visibleSection } from '../lib/features';
 import './dock.css';
 import { useCallback, useMemo, type RefObject } from 'react';
 import { useDockSwipe } from './useDockSwipe';
@@ -33,7 +34,7 @@ export default function Sidebar({mainRef, swipeDisabled=false}: {mainRef?: RefOb
     // هم‌پخش موقتاً از ناوبری ثابت برداشته شده و از ابزارها/منوهای مربوط
     // به پلی‌لیست قابل دسترسی می‌ماند. این کار در موبایل افقی هم جا را آزاد می‌کند.
     const visibleItems = isSharedWorkspace ? items.filter(item => item.section !== 'playlists') : items;
-    const dockOrder=useMemo(()=>prefs.dock.filter(id=>!isSharedWorkspace||id!=='playlists'),[prefs.dock,isSharedWorkspace]);
+    const dockOrder=useMemo(()=>prefs.dock.filter(visibleSection).filter(id=>!isSharedWorkspace||id!=='playlists'),[prefs.dock,isSharedWorkspace]);
     const dockItems=dockOrder.map(id=>destinations.find(item=>item.section===id)!);
     const selectedFor=(list:NavItem[])=>list.some(item=>item.section===current)?current:activeSection;
     const isSelected=(section:NavSection)=>section===selectedFor(visibleItems);

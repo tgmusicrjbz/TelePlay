@@ -62,10 +62,10 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
             strip.querySelector('[aria-pressed=true]')?.scrollIntoView?.({inline:'nearest',block:'nearest'});
         }
         if(!direction.current)return;
-        const start=motionEnabled()?{transform:'translateX('+direction.current*16+'px)',opacity:.45}:{opacity:.45};
+        const start=motionEnabled()?{transform:'translateX('+direction.current*26+'px)',opacity:.78}:{opacity:.78};
         direction.current=0;
         const animation=panel.current?.animate?.([start,{transform:'none',opacity:1}],{
-            duration:180,easing:'cubic-bezier(.23,1,.32,1)'
+            duration:200,easing:'cubic-bezier(.23,1,.32,1)'
         });
         return ()=>animation?.cancel();
     },[active,current]);
@@ -120,7 +120,7 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
                     {label} <span className="mr-1 text-xs">{size(key).toLocaleString('fa-IR')}</span>
                 </button>)}
             </nav>:!loading&&<p className="py-6 text-center text-sm text-dark-300">هنوز فایلی در این چت نیست.</p>}
-            <div {...tabSwipe} ref={panel} className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
+            <div data-chat-tabs {...tabSwipe} ref={panel} className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
                 {current==='box'&&boxes?.slice(0,limit).map(box=>
                     <button key={'box-'+box.id} className="flex min-h-16 w-full items-center gap-3 text-right" onClick={()=>{close();openBox?.(box.id)}}>
                         <Boxes size={20} className="shrink-0 text-primary-200"/>

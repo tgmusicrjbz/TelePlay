@@ -1,3 +1,4 @@
+import { visibleSection } from '../lib/features';
 import { ArrowDown, ArrowUp, Lock, RotateCcw, X } from 'lucide-react';
 import { defaultDock, tabLabels, updateAppearance, useAppearance, type Tab } from '../lib/appearance';
 import CustomSelect from './CustomSelect';
@@ -5,8 +6,9 @@ import CustomSelect from './CustomSelect';
 const tabOption = (id: Tab) => ({value:id, label:tabLabels[id]});
 
 export default function DockSettings(){
-    const {dock,dockStyle}=useAppearance(s=>s.prefs);
-    const available=(Object.keys(tabLabels) as Tab[]).filter(id=>!dock.includes(id));
+    const {dock:savedDock,dockStyle}=useAppearance(s=>s.prefs);
+    const dock=savedDock.filter(visibleSection);
+    const available=(Object.keys(tabLabels) as Tab[]).filter(visibleSection).filter(id=>!dock.includes(id));
     function move(i:number,to:number){
         const next=dock.slice();
         [next[i],next[to]]=[next[to],next[i]];

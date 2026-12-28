@@ -1,3 +1,4 @@
+import { toPersianDigits } from '../lib/uiText';
 import CustomSelect from './CustomSelect';
 import { useFilterSlide } from './useFilterSlide';
 import { useRtlTabSwipe } from './useTouchSwipe';
@@ -166,7 +167,7 @@ function TransferRow({row,onPause,onCancel,onRetry,onMove}:{row:Row;onPause:()=>
     <span className={row.state==='error'?'text-red-300':row.state==='done'?'text-emerald-300':''}>{stateLabel(row.state)}</span>
     {active&&<span className="text-primary-200">{percent.toLocaleString('fa-IR')}٪</span>}
    </div>
-   {row.detail&&row.detail!==stateLabel(row.state)&&<p dir="auto" className="mt-1 text-right text-xs leading-5 text-dark-400 [overflow-wrap:anywhere]">{row.detail}</p>}
+   {row.detail&&row.detail!==stateLabel(row.state)&&<p dir="auto" className="mt-1 text-right text-xs leading-5 text-dark-400 [overflow-wrap:anywhere]">{row.detail.replace(/[0-9]+(?=\s*[%٪])/g,digits=>toPersianDigits(digits))}</p>}
   </div>
   {(active||retry)&&<div className="flex w-full items-center justify-end gap-1 sm:w-auto">
    {retry&&<button className="btn-secondary flex items-center gap-2 text-xs" onClick={onRetry}><RefreshCw size={15}/>تلاش دوباره</button>}

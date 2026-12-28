@@ -497,10 +497,36 @@ it('renders the saved artist immediately and submits an artist-only change',asyn
     const view=renderPortraitPlayer(null,'audio',{artist:'خواننده قبلی'});
     expect(view.getByText('خواننده قبلی')).toBeVisible();
     fireEvent.click(view.getAllByTitle('گزینه‌های بیشتر')[0]);
-    fireEvent.click(view.getByText('ویرایش نام خواننده'));
+    fireEvent.click(view.getByText('ویرایش نام فایل و خواننده'));
     fireEvent.change(view.getByPlaceholderText('تشخیص خودکار'),{target:{value:'نام تازه'}});
     fireEvent.click(view.getByText('ذخیره'));
     await view.findByText('نام تازه');
     expect(patch).toHaveBeenCalledWith('/files/1',{artist:'نام تازه'});
+    view.unmount();
+});
+
+it('renames a file and artist in one request and has one lyrics entry',async()=>{
+    const patch=vi.spyOn(api,'patch').mockResolvedValue({data:{id:1,artist:'هنرمند',file_name:'تازه.mp3'}});
+    const view=renderPortraitPlayer(null,'audio');
+    fireEvent.click(view.getAllByTitle('گزینه‌های بیشتر')[0]);
+    expect(view.queryByText('متن و همگام‌سازی')).toBeNull();
+    fireEvent.click(view.getByText('ویرایش نام فایل و خواننده'));
+    fireEvent.change(view.getByLabelText('نام فایل'),{target:{value:'تازه.mp3'}});
+    fireEvent.change(view.getByPlaceholderText('تشخیص خودکار'),{target:{value:'هنرمند'}});
+    fireEvent.click(view.getByText('ذخیره'));
+    await view.findByText('هنرمند');
+    expect(patch).toHaveBeenCalledWith('/files/1',{artist:'هنرمند',file_name:'تازه.mp3'});
+    view.unmount();
+});
+
+it('edits the caption inside the audio sheet',async()=>{
+    const put=vi.spyOn(api,'put').mockResolvedValue({data:{id:1,description:'کپشن تازه',file_name:'test-1.mp3'}});
+    const view=renderPortraitPlayer('کپشن قدیمی','audio');
+    fireEvent.click(view.getByTitle('توضیحات آهنگ'));
+    fireEvent.click(view.getByText('ویرایش کپشن فایل'));
+    fireEvent.change(view.getByLabelText('کپشن فایل'),{target:{value:'کپشن تازه'}});
+    fireEvent.click(view.getByText('ذخیره کپشن'));
+    await view.findByText('کپشن تازه');
+    expect(put).toHaveBeenCalledWith('/files/1/description',{description:'کپشن تازه'});
     view.unmount();
 });

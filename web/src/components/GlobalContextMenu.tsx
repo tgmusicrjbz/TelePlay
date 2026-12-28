@@ -1,4 +1,3 @@
-import SectionGuide from './SectionGuide';
 import OpenModeActions from './OpenModeActions';
 import ActionTile from './ActionTile';
 import { useSheetDrag } from './useSheetDrag';
@@ -307,7 +306,6 @@ export default function GlobalContextMenu({activeContextMenu}: {activeContextMen
             className={`cabinet-context-menu fixed z-[99999] flex max-h-[76dvh] flex-col overflow-hidden text-right outline-none ${isMobile ? 'action-sheet inset-x-0 bottom-0 rounded-t-[2rem] pb-[env(safe-area-inset-bottom)]' : 'w-[min(340px,calc(100vw-1.25rem))] animate-scale-in rounded-2xl'} motion-reduce:animate-none`}
             style={isMobile ? undefined : { ...position, transformOrigin: 'top left' }}
             onClick={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}>
-            {!isMultiSelect && <SectionGuide key={String(showMore)} section={`menu-${file ? 'file' : 'folder'}${showMore ? '-more' : ''}`} />}
             <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3">
                 <div className="min-w-0 flex-1 pt-1"><p className="text-[10px] text-dark-500">{file?'گزینه‌های فایل':'گزینه‌های کشو'}</p><strong dir="auto" className="block truncate text-right text-sm">{file?.file_name||folder?.name}</strong></div>
                 <button className="btn-icon h-9 w-9" aria-label="بستن منو" onClick={()=>setActiveContextMenu(null)}><X className="h-4 w-4"/></button>

@@ -1,3 +1,5 @@
+import { AutoTextarea } from './AutoTextarea';
+import { useUpdateFile, type TelegramFile } from '../lib/api';
 import SyncedText from './SyncedText';
 import { useSheetDrag } from './useSheetDrag';
 import { useFilterSlide } from './useFilterSlide';
@@ -201,10 +203,30 @@ export function VideoCaption({ text, onOpen }: { text: string; onOpen: () => voi
     </div>;
 }
 
-export function VideoCaptionSheet({ audio=false, onEditLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
-    onEditLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
+function CaptionEditor({file,close}:{file:TelegramFile;close:()=>void}){
+    const [draft,setDraft]=useState(file.description||'');
+    const update=useUpdateFile();
+    return <form className="min-h-0 overflow-y-auto" onSubmit={event=>{
+        event.preventDefault();
+        update.mutate({id:file.id,description:draft.trim()||null},{onSuccess:close});
+    }}>
+        <label className="block text-sm">کپشن فایل
+            <AutoTextarea autoFocus dir="auto" rows={5} maxLength={20000} className="input my-3 w-full text-right leading-7"
+                value={draft} onChange={e=>setDraft(e.target.value)}/>
+        </label>
+        {update.isError&&<p role="alert" className="text-sm text-red-300">کپشن ذخیره نشد. دوباره تلاش کن.</p>}
+        <div className="flex gap-2">
+            <button disabled={update.isPending} className="btn-primary flex-1">ذخیره کپشن</button>
+            <button type="button" disabled={update.isPending} className="btn-secondary" onClick={close}>انصراف</button>
+        </div>
+    </form>;
+}
+
+export function VideoCaptionSheet({ audio=false, editor, captionFile, onEditLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+    editor?:React.ReactNode; captionFile?:TelegramFile; onEditLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
     time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
+    const [editingCaption,setEditingCaption]=useState(false);
     const [showLyrics, setShowLyrics] = useState(Boolean(lyricsFirst||lyrics||!text));
     const panel = useRef<HTMLElement>(null);
     const tabSlide = useFilterSlide();
@@ -218,19 +240,24 @@ export function VideoCaptionSheet({ audio=false, onEditLyrics, onRetry, lyricsFi
                 <h2 dir="auto">{title}</h2>
                 <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>
             </header>
+            {editor?<div className="min-h-0 overflow-y-auto overscroll-contain">{editor}</div>:
+            editingCaption&&captionFile?<CaptionEditor file={captionFile} close={()=>setEditingCaption(false)}/>:<>
             {audio && <div {...tabSlide} className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
                 <button type="button" aria-pressed={showLyrics} onClick={() => setShowLyrics(true)}>متن آهنگ</button>
                 <button type="button" aria-pressed={!showLyrics} onClick={() => setShowLyrics(false)}>کپشن</button>
             </div>}
+            {!displayingLyrics&&captionFile&&<button type="button" className="btn-secondary mb-3 min-h-11 shrink-0 text-sm"
+                onClick={()=>setEditingCaption(true)}>ویرایش کپشن فایل</button>}
             {displayingLyrics&&<div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 text-xs">
                 {onEditLyrics&&<button type="button" className="btn-secondary min-h-11 flex-1" onClick={onEditLyrics}>
-                    {lyrics?'ویرایش متن':'افزودن متن'} و تبدیل صوت به متن
+                    {lyrics?'ویرایش متن':'افزودن متن'} و همگام‌سازی
                 </button>}
                 {!lyrics&&!loading&&onRetry&&<button type="button" className="min-h-11 px-2 text-primary-200" onClick={onRetry}>تلاش دوباره</button>}
             </div>}
             {displayingLyrics&&lyrics&&onSeek?<SyncedText text={lyrics} time={time} seek={onSeek}/>:
-                <p key={String(showLyrics)} dir="auto">{displayingLyrics ? lyrics||empty : text||'این آهنگ کپشن ندارد.'}</p>}
+                <p key={String(showLyrics)} className="text-right" dir="auto">{displayingLyrics ? lyrics||empty : text||'این آهنگ کپشن ندارد.'}</p>}
             {displayingLyrics && lyricsSource && <LyricsSource url={lyricsSource} className="px-4 pb-4"/>}
+            </>}
         </section>
     </div>;
 }

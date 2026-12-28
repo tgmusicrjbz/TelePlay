@@ -1,3 +1,4 @@
+import { toPersianDigits } from '../lib/uiText';
 import { AutoTextarea } from './AutoTextarea';
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -21,7 +22,7 @@ function Transcript({file,insert}:{file:TelegramFile;insert:(text:string)=>void}
     return <section className="space-y-2 border-b border-white/10 pb-3 text-xs leading-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
             <strong className="flex items-center gap-2 text-sm"><Mic2 size={17}/>رونوشت صدا</strong>
-            {running?<span role="status">{job.message} · {job.progress.toLocaleString('fa-IR')}٪</span>:
+            {running?<span role="status">{toPersianDigits(job.message||'')} · {job.progress.toLocaleString('fa-IR')}٪</span>:
                 <button type="button" className="btn-secondary min-h-11" disabled={create.isPending||jobs.isLoading}
                     onClick={()=>create.mutate({file_id:file.id,title:('رونوشت '+file.file_name).slice(0,180),output_mode:'temporary'})}>
                     {create.isPending?'در حال ثبت…':'تبدیل گفتار به متن'}
@@ -29,7 +30,7 @@ function Transcript({file,insert}:{file:TelegramFile;insert:(text:string)=>void}
         </div>
         {jobs.isError&&<button type="button" className="text-primary-200" onClick={()=>void jobs.refetch()}>دریافت وضعیت انجام نشد. تلاش دوباره</button>}
         {create.isError&&<p role="alert" className="text-red-300">{typeof detail==='string'?detail:'ثبت درخواست انجام نشد. دوباره تلاش کن.'}</p>}
-        {job?.state==='error'&&<p role="alert" className="text-red-300">{job.message}</p>}
+        {job?.state==='error'&&<p role="alert" className="text-red-300">{toPersianDigits(job.message||'')}</p>}
         {job?.state==='done'&&job.content&&<>
             <p dir="auto" className="max-h-28 overflow-y-auto whitespace-pre-wrap rounded-xl bg-dark-800 p-2 [overflow-wrap:anywhere]">{job.content}</p>
             <button type="button" className="min-h-11 text-primary-200" onClick={()=>insert(job.content!)}>جایگزینی پیش‌نویس با رونوشت</button>
@@ -75,7 +76,7 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
     const [edited,setDraft]=useState<string|null>(null);
     const draft=edited??(playback?info?.lyrics||'':null);
     const [timing,setTiming]=useState(false);
-    const [transcribing,setTranscribing]=useState(Boolean(playback));
+    const [transcribing,setTranscribing]=useState(false);
     const client=useQueryClient();
     const toast=useAppStore(state=>state.addToast);
     const picker=useRef<HTMLInputElement>(null);
@@ -112,8 +113,9 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
     </div>;
     const tooLong=draft.trim().length>50000;
     return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!tooLong)save.mutate(draft.trim()||null)}}>
-        {!timing&&transcribing&&<Transcript file={file} insert={setDraft}/>}
-        {!timing&&<div className="flex flex-wrap gap-2 text-xs">
+        {!timing&&<div className="grid grid-cols-2 gap-2 text-xs">
+            <button type="button" aria-expanded={transcribing} className="btn-secondary min-h-11"
+                onClick={()=>setTranscribing(value=>!value)}>رونوشت صدا</button>
             <input hidden ref={picker} type="file" accept=".txt,.lrc,text/plain" onChange={event=>{
                 const source=event.target.files?.[0];
                 event.target.value='';
@@ -123,13 +125,14 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
             {caption?.trim()&&<button type="button" className="btn-secondary min-h-11" disabled={reading||save.isPending} onClick={()=>setDraft(caption.trim())}>استفاده از کپشن</button>}
             {edited!==null&&<button type="button" className="min-h-11 text-primary-200" onClick={()=>setDraft(info?.lyrics||'')}>بازگشت به متن اصلی</button>}
         </div>}
-        {playback&&<button type="button" className="flex min-h-11 items-center gap-2 text-sm text-primary-200 disabled:opacity-50"
+        {!timing&&transcribing&&<Transcript file={file} insert={setDraft}/>}
+        {playback&&<button type="button" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary-500/10 text-sm text-primary-200 disabled:opacity-50"
             disabled={!draft.trim()&&!timing} onClick={()=>setTiming(value=>!value)}>
             <Timer size={17}/>{timing?'بازگشت به ویرایش متن':'همگام‌سازی سطرها با پخش'}
         </button>}
         {timing&&playback?<TimingEditor playback={playback} text={draft} change={setDraft}/>:
             <label className="block text-sm">متن آهنگ
-                <AutoTextarea dir="auto" className="input mt-2 block w-full text-sm leading-7" rows={6}
+                <AutoTextarea dir="auto" className="input mt-2 block max-h-[32dvh] w-full text-right text-sm leading-7" rows={6}
                     disabled={reading||save.isPending} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="هر بند را در یک خط بنویس…"/>
             </label>}
         {tooLong&&<p role="alert" className="text-xs text-red-300">متن با زمان‌ها باید حداکثر ۵۰٬۰۰۰ نویسه باشد.</p>}

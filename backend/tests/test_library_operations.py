@@ -2195,6 +2195,18 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("کمد خودت", private_text)
         self.assertIn("در کمد خودت ذخیره شد", group_text)
 
+    async def test_app_only_review_overrides_automatic_saving_for_private_uploads(self):
+        from app.routers.bot_inbox import inbox, ReviewPreference, set_preference
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            db.add(BotUserState(user_id=user.id, review_uploads=False))
+            await db.commit()
+            await set_preference(ReviewPreference(app_only=True), db, user)
+            result = await inbox(db, user)
+            self.assertTrue(result["app_only"] and result["review"])
+            await set_preference(ReviewPreference(app_only=False), db, user)
+            self.assertFalse((await inbox(db, user))["review"])
+
     async def test_bot_inbox_is_owner_only_and_requires_pending_marker(self):
         from app.routers.bot_inbox import inbox, review, ReviewChange, count_inbox
         async with async_session() as db:
@@ -2373,6 +2385,31 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(job.output_mode,"temporary")
             async with async_session() as db:
                 self.assertIsNone(await db.get(File,job.source_file_id))
+
+    async def test_silent_upload_stays_pending_without_telegram_panels(self):
+        from app.telegram import build_clients
+        build_clients()
+        from app import bot
+        from app.routers.bot_inbox import ReviewPreference, set_preference
+        async with async_session() as db:
+            await set_preference(ReviewPreference(app_only=True), db, await db.get(User, self.user_id))
+        media = SimpleNamespace(file_id="silent", file_unique_id="silent-unique", file_name="silent.mp4",
+                                file_size=1024, mime_type="video/mp4", duration=30, width=640, height=360, thumbs=[])
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=111, username="test", first_name="Mahdi", last_name=None),
+            chat=SimpleNamespace(id=111), video=media, audio=None, document=None, photo=None,
+            caption="", id=503, reply=AsyncMock(),
+        )
+        forwarded = SimpleNamespace(id=904, video=media, audio=None, document=None, photo=None)
+        with patch.object(bot, "forward_to_storage_channel", AsyncMock(return_value=forwarded)), \
+             patch.object(bot, "review_upload_modes", {111: False}), \
+             patch.object(bot, "reply_to_request", AsyncMock()) as reply:
+            await bot.handle_file(None, message)
+            await bot.upload_message_queues[111].join()
+            reply.assert_not_awaited()
+        async with async_session() as db:
+            saved = await db.scalar(select(File).where(File.channel_message_id == 904))
+            self.assertTrue(saved.is_hidden and saved.pending_review)
 
     async def test_telegram_upload_uses_selected_upload_drawer(self):
         from app.telegram import build_clients

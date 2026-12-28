@@ -5,7 +5,7 @@ export const Check = createLucideIcon('Check', [
     ['path', { d:'m4.3 12.3 5 5L20 6.7', strokeWidth: '3', key:'tick' }],
 ]);
 export const CheckSquare = createLucideIcon('CheckSquare', [
-    ['rect', { x: '2', y: '2', width: '20', height: '20', rx: '5', fill:'currentColor', fillOpacity: '.14', key:'box' }],
+    ['rect', { x: '2', y: '2', width: '20', height: '20', rx: '6.5', fill:'currentColor', fillOpacity: '.14', key:'box' }],
     ['path', tick],
 ]);
 export const CheckCircle = createLucideIcon('CheckCircle', [

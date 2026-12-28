@@ -28,8 +28,16 @@ export function useDockSwipe(mainRef: RefObject<HTMLElement> | undefined, tabs: 
         const index = tabs.indexOf(current);
         if (!dock || disabled || index < 0) return;
         let start: { x: number; y: number; id: number; horizontal: boolean } | undefined;
+        const content=main?.querySelector<HTMLElement>('[data-main-scroll]');
+        const motion=!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         let preview: HTMLElement | null = null;
         const reset = () => {
+            if(content?.style.translate){
+                const translate=content.style.translate;
+                content.style.removeProperty('translate');
+                if(!content.dataset.enterOffset)content.animate?.([{translate},{translate:'0px'}],
+                    {duration:160,easing:'cubic-bezier(.23,1,.32,1)'});
+            }
             start = undefined;
             preview?.removeAttribute('data-swipe-target');
             preview = null;
@@ -61,6 +69,10 @@ export function useDockSwipe(mainRef: RefObject<HTMLElement> | undefined, tabs: 
             if (!start) return;
             if (event.touches.length !== 1 || event.defaultPrevented) return reset();
             const tab = destination(event.touches[0]);
+            if(content&&motion&&start?.horizontal){
+                const dx=event.touches[0].clientX-start.x;
+                content.style.translate=(Math.tanh(dx/100)*24)+'px';
+            }
             if (preview?.dataset.section === tab) return;
             preview?.removeAttribute('data-swipe-target');
             preview = tab ? dock.querySelector<HTMLElement>(`[data-section="${tab}"]`) : null;
@@ -70,6 +82,7 @@ export function useDockSwipe(mainRef: RefObject<HTMLElement> | undefined, tabs: 
             if (!start || event.touches.length || event.defaultPrevented || !event.changedTouches.length) return reset();
             const tab = destination(event.changedTouches[0]);
             if (start?.horizontal && event.cancelable) event.preventDefault();
+            if(tab&&content)content.dataset.enterOffset=String(tabs.indexOf(tab)>index?-28:28);
             reset();
             if (tab) select(tab);
         };

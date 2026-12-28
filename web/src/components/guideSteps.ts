@@ -45,9 +45,9 @@ const tabs: Record<string,string> = {
     'admin-add':'اطلاعات کاربر جدید را وارد کن و پیش از ثبت، شناسه را بررسی کن.',
 };
 
-const action = (label:string, hint:string):Step => [`.cabinet-context-menu [data-action="${label}"]`,label,hint];
+const action = (label:string, hint:string) => ({label,hint});
 
-export const menuGuides: Record<string,Step[]> = {
+export const menuGuides: Record<string,ReturnType<typeof action>[]> = {
     'menu-file': [
         action('دانلود','برای دریافت یک نسخه از فایل روی دستگاه، دانلود را بزن.'),
         action('ذخیره آفلاین','برای باز کردن فایل بدون اینترنت از داخل کمد، آن را آفلاین ذخیره کن. بعد در دانلودها پیدایش می‌کنی.'),

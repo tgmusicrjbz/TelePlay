@@ -1,9 +1,10 @@
+import { roomsEnabled } from '../lib/features';
 import {useState} from 'react';
 import {Keyboard,RotateCcw,Search,X} from 'lucide-react';
 import {readShortcuts,saveShortcuts,shortcutActions,shortcutConflict,shortcutFromEvent,ShortcutId} from '../lib/keyboardShortcuts';
 
 const shortcutGroups = [
-  {label:'کمد',items:shortcutActions.slice(0,10)},
+  {label:'کمد',items:shortcutActions.slice(0,10).filter(item=>roomsEnabled||item.id!=='watch')},
   {label:'ویرایش یادداشت',items:shortcutActions.slice(10).filter(item=>!item.id.startsWith('textColor:')&&!item.id.startsWith('highlightColor:'))},
   {label:'رنگ متن',items:shortcutActions.filter(item=>item.id.startsWith('textColor:'))},
   {label:'رنگ هایلایت',items:shortcutActions.filter(item=>item.id.startsWith('highlightColor:'))},

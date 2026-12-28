@@ -1,3 +1,4 @@
+import { roomsEnabled } from './features';
 /**
  * AppState management using Zustand
  */
@@ -225,7 +226,7 @@ export const useAppStore = create<AppState>((set) => ({
     setBreadcrumbs: (breadcrumbs) => set({ breadcrumbs }),
 
     // Navigation Section
-    activeSection: window.location.pathname.startsWith('/playlist') ? 'playlists' : window.location.pathname.startsWith('/rooms') ? 'rooms' : window.location.pathname.startsWith('/studio') || window.location.pathname.startsWith('/settings') ? 'settings' : window.location.pathname.startsWith('/downloads') ? 'downloads' : window.location.pathname.startsWith('/activity') ? 'activity' : 'files',
+    activeSection: window.location.pathname.startsWith('/playlist') ? 'playlists' : roomsEnabled && window.location.pathname.startsWith('/rooms') ? 'rooms' : window.location.pathname.startsWith('/studio') || window.location.pathname.startsWith('/settings') ? 'settings' : window.location.pathname.startsWith('/downloads') ? 'downloads' : window.location.pathname.startsWith('/activity') ? 'activity' : 'files',
     setActiveSection: (section) => set({
         activeSection: section,
         currentFolderId: null,

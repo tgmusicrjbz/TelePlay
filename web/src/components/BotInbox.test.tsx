@@ -82,3 +82,12 @@ it('allows editing another file while the first save is pending',async()=>{
     finish();
     await waitFor(()=>expect(screen.getByDisplayValue('2')).toBeTruthy());
 });
+
+it('approves just one row and saves app-only review independently',async()=>{
+    const put=vi.spyOn(api,'put').mockResolvedValue({data:{app_only:true}});
+    const post=await openQueue();
+    fireEvent.click(screen.getByLabelText('ذخیره 2.txt'));
+    await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{ids:[2],action:'approve'}));
+    fireEvent.click(screen.getByText('تأیید و ویرایش فقط در اپ'));
+    await waitFor(()=>expect(put).toHaveBeenCalledWith('/accounts/bot-inbox/preference',{app_only:true}));
+});

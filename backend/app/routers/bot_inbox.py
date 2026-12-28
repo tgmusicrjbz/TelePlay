@@ -18,6 +18,22 @@ from ..services import sanitize_filename, unreferenced_audio_variant_messages, u
 router = APIRouter(prefix="/accounts/bot-inbox", tags=["bot inbox"])
 
 
+class ReviewPreference(BaseModel):
+    app_only: bool
+
+
+@router.put("/preference")
+async def set_preference(change: ReviewPreference, db: AsyncSession = Depends(get_db),
+                         current_user: User = Depends(get_current_user)):
+    state = await db.get(BotUserState, current_user.id)
+    if state is None:
+        state = BotUserState(user_id=current_user.id)
+        db.add(state)
+    state.app_only_review = change.app_only
+    await db.commit()
+    return change
+
+
 class ReviewChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[int] = Field(min_length=1)
@@ -72,7 +88,8 @@ async def inbox(db: AsyncSession = Depends(get_db), current_user: User = Depends
     return {
         "active_folder_id": active if active in paths else None,
         "destination": general, "per_type": {k: paths[v] for k, v in types.items() if v in paths},
-        "review": state.review_uploads if state else True,
+        "review": state.app_only_review or state.review_uploads if state else True,
+        "app_only": state.app_only_review if state else False,
         "storage": str(current_user.storage_channel_id) if current_user.storage_channel_id else None,
         "folders": [{"id": key, "name": value} for key, value in sorted(paths.items(), key=lambda pair: pair[1])],
         "items": [{

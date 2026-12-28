@@ -71,16 +71,46 @@ body:has(.modal-surface .speech-editor) .komod-side-rail { visibility: hidden; }
 /* Keep enough lines visible when the theme sets a shared minimum field height. */
 .settings-page .settings-surface textarea.input { min-height: 7rem; }
 .settings-page :is(#admin-bot-messages, #delivery-captions, #files-link-caption) textarea.input { min-height: 11rem; }
-@media (max-width: 639px) {
-    .settings-page[data-settings-view="links"] .settings-tabs {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 4px;
-    }
-    .settings-page[data-settings-view="links"] .settings-tabs button {
-        padding-inline: .25rem;
-        font-size: .8rem;
-        white-space: normal;
-    }
-    .settings-page[data-settings-view="links"] .settings-tabs button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* Opaque backing reaches the top inset even in translucent themes. */
+:root .settings-page .settings-tabs.sticky {
+    top: 0;
+    background-color: var(--ny-bg-color, rgb(var(--dark-950)));
+    box-shadow: 0 -1rem 0 1rem var(--ny-bg-color, rgb(var(--dark-950)));
+    isolation: isolate;
+}
+.settings-page .settings-tabs button { white-space: nowrap; }
+.settings-page :is(.settings-tabs [aria-current=page],.settings-segments :is([aria-selected=true],.app-control-selected)) {
+    font-weight: 800;
+    color: var(--ny-ink,rgb(var(--accent-ink,var(--primary-200))));
+}
+.settings-page :is(.settings-heading p,.settings-entry small,.settings-header p,.settings-card > div:first-child p) {
+    font-size: .875rem;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+}
+.settings-page :is(#delivery-monitors,#delivery-captions,#admin-groups,#storage-channel) :is(small, label, p, button) {
+    font-size: .875rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+.settings-page :is(#delivery-monitors,#admin-groups) :is(.btn-icon,button:not(.btn-icon)) { min-height: 42px; }
+.settings-page .monitor-list .btn-icon { width: 44px; }
+.settings-page .monitor-list button svg { width: 19px; height: 19px; }
+.settings-page .monitor-list article { min-width: 0; }
+.settings-page #monitor-editor .input { min-height: 46px; }
+.settings-page #storage-channel > div:nth-child(2) > div,
+.settings-page #admin-groups article {
+    border-radius: var(--ny-panel,1rem);
+    border-color: var(--surface-border);
+    background-color: var(--ny-card-bg,rgb(var(--dark-800) / .45));
+}
+.settings-page #storage-channel > div:nth-child(2) > div:has(button:disabled + span) {
+    background: var(--ny-soft,rgb(var(--primary-500) / .1));
+    border-color: rgb(var(--primary-400) / .5);
+}
+.settings-page #delivery-captions textarea { line-height: 2; padding: 1rem; }
+.settings-page[data-settings-view=admin] :is(#admin-summary + section, #admin-summary ~ div) :is(small,p,button) {
+    font-size: .875rem;
+    line-height: 1.75;
 }

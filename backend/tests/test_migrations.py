@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20261228_0033"
+HEAD_REVISION = "20261228_0034"
 
 
 def migration_env(database_path: Path) -> dict[str, str]:
@@ -91,6 +91,8 @@ class MigrationTests(unittest.TestCase):
                 db.executescript("""
                     CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);
                     INSERT INTO alembic_version VALUES ('20261228_0032');
+                    CREATE TABLE bot_user_states (user_id INTEGER PRIMARY KEY, review_uploads BOOLEAN);
+                    INSERT INTO bot_user_states VALUES (1,1);
                     CREATE TABLE users (id INTEGER PRIMARY KEY, vault_password_hash TEXT);
                     INSERT INTO users VALUES (1,NULL),(2,'configured');
                     CREATE TABLE files (id INTEGER PRIMARY KEY,user_id INTEGER,is_hidden BOOLEAN,is_embedded BOOLEAN);
@@ -102,6 +104,7 @@ class MigrationTests(unittest.TestCase):
             run_alembic(database, "upgrade", "head")
             with sqlite3.connect(database) as db:
                 self.assertEqual(db.execute("SELECT id FROM files WHERE pending_review").fetchall(), [(1,)])
+                self.assertEqual(db.execute("SELECT review_uploads, app_only_review FROM bot_user_states").fetchall(), [(1,0)])
             db.close()
 
     def test_existing_current_schema_is_adopted_without_data_loss(self):

@@ -1,3 +1,4 @@
+import { visibleSection } from '../lib/features';
 import { Check, CheckSquare } from './Checks';
 import '../notionyar/appearance.css';
 import { useEffect, useState } from 'react';
@@ -124,7 +125,7 @@ export function AccentSettings() {
     return <div className="mt-3 text-sm">
         <p className="mb-3 text-dark-400">هر تب با رنگ خودش باز می‌شود. تب‌های بدون رنگ از رنگ کل برنامه پیروی می‌کنند.</p>
         <div className="ny-accents">
-            {(Object.keys(labels) as Scope[]).map(scope => {
+            {(Object.keys(labels) as Scope[]).filter(visibleSection).map(scope => {
                 const color = colors[scope];
                 return <div className="ny-item" key={scope}>
                     <button type="button" aria-label={`رنگ ${labels[scope]}`} onClick={() => setEditing(scope)}>

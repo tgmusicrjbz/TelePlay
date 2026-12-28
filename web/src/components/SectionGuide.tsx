@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, X } from 'lucide-react';
 
 import { menuGuides, settingsSteps, type Step } from './guideSteps';
+import { dismissGuideOffer, guidesDisabled, setGuidesDisabled } from './guidePreferences';
 
 const sections: Record<string, Step[]> = {
-    ...menuGuides,
     menus: [
         ['.cabinet-heading h1','سه‌نقطهٔ فایل','کنار هر فایل، سه‌نقطه را بزن تا دانلود، ذخیرهٔ آفلاین و ارسال به تلگرام را ببینی. از «گزینه‌های بیشتر» به جزئیات، تگ‌ها و پیوندها می‌رسی.'],
         ['.cabinet-heading h1','سه‌نقطهٔ کشو','برای تغییر نام، پین یا جابه‌جایی، منوی کشو را باز کن. در «گزینه‌های بیشتر» می‌توانی رنگ و کاور را تغییر بدهی.'],
@@ -20,7 +20,7 @@ const sections: Record<string, Step[]> = {
         ['[aria-label="مرتب‌سازی"]','ترتیب فایل‌ها','برای پیدا کردن فایل‌های تازه یا بزرگ، ترتیب نمایش را تغییر بده.'],
         ['[aria-label="فقط نشان‌شده‌ها"]','نشان‌شده‌ها و موارد مخفی','برای دیدن نشان‌شده‌ها یک بار بزن. با نگه داشتن همین دکمه به موارد مخفی می‌رسی.'],
         ['[aria-label="انتخاب نما"]','چیدمان کمد','بین فهرست و نماهای شبکه‌ای جابه‌جا شو.'],
-        ['.cabinet-heading h1','منوی سه‌نقطه','روی کارت فایل، کشو یا جعبه، سه‌نقطه را بزن تا کارهای مربوط به همان مورد را ببینی. در اولین بازدید، راهنمای منو هم باز می‌شود.'],
+        ['.cabinet-heading h1','منوی سه‌نقطه','روی کارت فایل، کشو یا جعبه، سه‌نقطه را بزن تا کارهای مربوط به همان مورد را ببینی.'],
     ],
     playlists: [
         ['[data-guide="create-playlist"]', 'پلی‌لیست بساز', 'یک نام برای فهرستت انتخاب کن. بعد از ساخت، پلی‌لیست را باز کن و فایل‌ها را اضافه کن.'],
@@ -81,20 +81,18 @@ const sections: Record<string, Step[]> = {
 
 const common: Step[] = [
     ['.app-header [aria-label="دسترسی سریع"]', 'ظاهر برنامه را تغییر بده', 'از دسترسی سریع، رنگ برنامه و حالت روشن یا تیره را انتخاب کن.'],
-    ['.komod-side-rail nav, .komod-bottom-dock', 'بخش‌های دیگر را بشناس', 'از این نوار بین بخش‌ها جابه‌جا شو. هر بخش بار اول خودش را معرفی می‌کند. برای مرور آموزش‌ها در تنظیمات علامت سؤال را بزن.'],
+    ['.komod-side-rail nav, .komod-bottom-dock', 'بخش‌های دیگر را بشناس', 'از این نوار بین بخش‌ها جابه‌جا شو. برای مرور آموزش‌ها در تنظیمات علامت سؤال را بزن.'],
 ];
 
-// A replay from Settings also covers the next opening of each real menu
-// during this visit. The menus live in separate React trees.
-const pendingMenus = new Set<string>();
+const menuSections = ['menu-file','menu-folder','menu-pack'];
 
 function findTarget(selector: string) {
     return Array.from(document.querySelectorAll<HTMLElement>(selector)).find(node =>
         node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
 }
 
-export default function SectionGuide({ section, manual = false, blocked = false }: {
-    section: string; manual?: boolean; blocked?: boolean;
+export default function SectionGuide({ section, blocked = false }: {
+    section: string; blocked?: boolean;
 }) {
     const shown = useRef(false);
     const [steps, setSteps] = useState<Step[]>([]);
@@ -106,20 +104,12 @@ export default function SectionGuide({ section, manual = false, blocked = false 
     const close = () => setSteps([]);
 
     useEffect(() => {
-        if (blocked || shown.current) return;
-        const account = localStorage.getItem('komod-current-account');
-        const prefix = 'komod-guide:' + (account || 'local') + ':';
-        const menu = section.startsWith('menu-');
-        if (section === 'menus' && manual) Object.keys(menuGuides).forEach(id => pendingMenus.add(id));
-        if (!manual && !pendingMenus.has(section) && localStorage.getItem(prefix + section)) return;
-
+        if (blocked || shown.current || guidesDisabled()) return;
         // Lazy sections and the storage prompt can mount after the header.
         let timer: number;
         const start = () => {
-            if (document.querySelector('[data-guide-blocker], dialog[open], .modal-backdrop') ||
-                (!menu && document.querySelector('[role="dialog"][aria-modal="true"], .cabinet-context-menu'))) return;
-            const intro = section === 'intro' || (!manual && !menu && !localStorage.getItem(prefix + 'intro'));
-            const candidates = section === 'intro' ? common : sections[section] ?? settingsSteps(section);
+            if (document.querySelector('[data-guide-blocker], dialog[open], .modal-backdrop, [role="dialog"][aria-modal="true"], .cabinet-context-menu')) return;
+            const candidates = section === 'intro' ? common : section === 'start' ? sections.files.slice(0,3) : sections[section] ?? settingsSteps(section);
             const available = candidates.filter(([selector]) => findTarget(selector));
             if (section === 'menus' || section === 'files') {
                 const dots = ['[aria-label="گزینه‌های فایل"]','[aria-label="گزینه‌های کشو"]','[title="گزینه‌های جعبه"]'];
@@ -132,12 +122,9 @@ export default function SectionGuide({ section, manual = false, blocked = false 
             if (!available.length) return;
             shown.current = true;
             observer.disconnect();
-            pendingMenus.delete(section);
-            const shared = intro && section !== 'intro' ? common.filter(([selector]) => findTarget(selector)) : [];
-            if (shared.length) localStorage.setItem(prefix + 'intro', '1');
-            localStorage.setItem(prefix + section, '1');
+            dismissGuideOffer();
             setIndex(0);
-            setSteps([...shared, ...available]);
+            setSteps(available);
         };
         const schedule = () => {
             if (!timer) timer = window.setTimeout(() => { timer = 0; start(); }, 350);
@@ -148,9 +135,8 @@ export default function SectionGuide({ section, manual = false, blocked = false 
         return () => {
             observer.disconnect();
             window.clearTimeout(timer);
-            if (section === 'menus') pendingMenus.clear();
         };
-    }, [section, manual, blocked]);
+    }, [section, blocked]);
 
     useLayoutEffect(() => {
         const modal = dialog.current;
@@ -214,18 +200,28 @@ export default function SectionGuide({ section, manual = false, blocked = false 
             onClick={event => { if (event.target === event.currentTarget) close(); }}
             className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 text-white backdrop:bg-transparent">
             <div ref={ring} aria-hidden="true" className="pointer-events-none absolute rounded-2xl border-2 border-primary-400 shadow-[0_0_0_200vmax_rgba(0,0,0,.66)]"/>
-            <div ref={panel} className="absolute w-[min(21rem,calc(100%-24px))] overflow-auto overscroll-contain rounded-2xl border border-white/10 bg-dark-900 p-4 text-right shadow-2xl">
-                <div className="flex items-center justify-between">
+            <div ref={panel} className="absolute flex w-[min(21rem,calc(100%-24px))] flex-col overflow-auto overscroll-contain rounded-2xl border border-white/10 bg-dark-900 p-4 text-right shadow-2xl">
+                <div className="flex shrink-0 items-center justify-between">
                     <span className="text-xs font-semibold text-primary-300">مرحلهٔ {(index+1).toLocaleString('fa-IR')} از {steps.length.toLocaleString('fa-IR')}</span>
-                    <button type="button" aria-label="بستن راهنما" onClick={close} className="btn-icon -my-1 -ml-2 h-10 w-10"><X size={18}/></button>
+                    <button type="button" onClick={close} className="flex min-h-10 items-center gap-1 px-1 text-xs text-dark-300 hover:text-white">رد کردن<X size={15}/></button>
                 </div>
+                <div key={index} className="min-h-16 overflow-y-auto overscroll-contain">
                 <div aria-live="polite" aria-atomic="true">
                     <h2 id="guide-title" className="mt-2 font-bold">{step[1]}</h2>
                     <p className="mt-1 text-sm leading-7 text-dark-200">{step[2]}</p>
                 </div>
-                <div className="mt-4 flex items-center justify-between">
-                    <button type="button" className="min-h-11 px-2 text-sm text-dark-300" onClick={index ? () => setIndex(index-1) : close}>{index ? 'قبلی' : 'رد کردن'}</button>
-                    <button type="button" className="btn-primary flex min-h-11 items-center gap-2 px-5 text-sm" onClick={index+1 === steps.length ? close : () => setIndex(index+1)}>
+                {section === 'menus' && <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer py-2 font-semibold text-primary-200">جزئیات گزینه‌ها</summary>
+                    <dl className="pb-1">
+                        {[...menuGuides[menuSections[index]], ...(menuGuides[menuSections[index]+'-more'] ?? [])].map(({label,hint})=>
+                            <div key={label} className="border-t border-white/10 py-2"><dt className="font-semibold">{label}</dt><dd className="mt-1 leading-5 text-dark-300">{hint}</dd></div>)}
+                    </dl>
+                </details>}
+                </div>
+                <div className="mt-3 flex shrink-0 items-center justify-between">
+                    <button type="button" className="min-h-11 text-xs text-dark-300 hover:text-white" onClick={() => {setGuidesDisabled(true); close();}}>غیرفعال کردن راهنما</button>
+                    {index>0 && <button type="button" className="mr-auto min-h-11 px-3 text-sm text-dark-200" onClick={()=>setIndex(index-1)}>قبلی</button>}
+                    <button type="button" className="btn-primary flex min-h-11 items-center gap-2 px-3 text-sm" onClick={index+1 === steps.length ? close : () => setIndex(index+1)}>
                         {index+1 === steps.length ? 'پایان' : <>بعدی <ArrowLeft size={16}/></>}
                     </button>
                 </div>

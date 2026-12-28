@@ -14,7 +14,7 @@ type Item = {
     is_favorite: boolean; is_pinned: boolean; is_blurred: boolean;
 };
 type Queue = {
-    active_folder_id: number|null; destination: string; per_type: Record<string, string>; review: boolean; storage: string | null;
+    active_folder_id: number|null; destination: string; per_type: Record<string, string>; app_only: boolean; review: boolean; storage: string | null;
     folders: {id: number; name: string}[]; items: Item[];
 };
 type Action = 'edit' | 'approve' | 'delete' | 'clear-chat';
@@ -40,7 +40,7 @@ export default function BotInbox({close}:{close:()=>void}) {
     const [busy,setBusy] = useState(false);
     const [tab,setTab] = useState<'queue'|'destination'|'help'>('queue');
     const [error,setError] = useState('');
-    const [notice,setNotice] = useState('');
+
     const {data, isFetching, isError, refetch} = useQuery({
         queryKey:['bot-inbox'], gcTime:0, retry:false, refetchOnWindowFocus:false,
         queryFn:async () => {
@@ -72,18 +72,27 @@ export default function BotInbox({close}:{close:()=>void}) {
     const selected = available.filter(item=>ids.includes(item.id));
     const all = selected.length === available.length && available.length > 0;
     const paths = new Map(data?.folders.map(folder=>[folder.id,folder.name]));
-    const navigate = (next:typeof screen) => { setError(''); setNotice(''); setScreen(next); };
+    const navigate = (next:typeof screen) => { setError(''); setScreen(next); };
     const back = () => { if (!busy) { if(screen==='list')close(); else navigate('list'); } };
     const setDestination = async (folder_id:number|null) => {
-        setBusy(true); setError(''); setNotice('');
+        setBusy(true); setError('');
         try {
             await api.put('/accounts/bot-upload-drawer',{folder_id});
             await refetch();
             setTab('queue');
-            setNotice('مقصد فایل‌های بعدی تغییر کرد.');
+            addToast('مقصد فایل‌های بعدی تغییر کرد.');
         } catch {
             setError('تغییر مقصد انجام نشد. کشو و اتصال را بررسی کن.');
         } finally { setBusy(false); }
+    };
+    const toggleReview = async (app_only:boolean) => {
+        setBusy(true);
+        try {
+            await api.put(endpoint+'/preference',{app_only});
+            await refetch();
+            addToast(app_only?'بررسی فقط در اپ فعال شد.':'تنظیم قبلی ربات بازگردانده شد.');
+        } catch { addToast('تنظیم بررسی ذخیره نشد.','error'); }
+        finally { setBusy(false); }
     };
     const submit = async (action:Action, fields:Record<string,unknown>={}) => {
         if(busy)return;
@@ -94,17 +103,17 @@ export default function BotInbox({close}:{close:()=>void}) {
             navigate('list');
             return;
         }
-        setBusy(true); setError(''); setNotice('');
+        setBusy(true); setError('');
         try {
             if(action==='clear-chat'){
                 const {data:result} = await api.post<{deleted:number;failed:number;waiting:number}>(endpoint+'/clear-chat');
                 setScreen('list');
-                setNotice(count(result.deleted)+' پیام پاک شد.'+(result.waiting?' فایل‌های در حال تبدیل باقی ماندند.':'')+(result.failed?' حذف '+count(result.failed)+' پیام انجام نشد.':''));
+                addToast(count(result.deleted)+' پیام پاک شد.'+(result.waiting?' فایل‌های در حال تبدیل باقی ماندند.':'')+(result.failed?' حذف '+count(result.failed)+' پیام انجام نشد.':''));
                 return;
             }
             const {data:result} = await api.post(endpoint,{ids,action,...fields});
             setIds([]); setScreen('list');
-            setNotice(count(result.count)+' مورد '+'حذف شد.'+
+            addToast(count(result.count)+' مورد '+'حذف شد.'+
                 (result.cleanup_failed?' حذف از فضای ذخیره‌سازی کامل نشد.':''));
             await refetch();
             for(const key of ['files','folders','folderTree','activity','tags','storage-stats']){
@@ -126,9 +135,9 @@ export default function BotInbox({close}:{close:()=>void}) {
         subtitle={screen==='list'&&data?count(items.length)+' مورد در انتظار تأیید':undefined}
         headerActions={screen==='list'&&<button className="btn-icon" aria-label="تازه‌سازی صف" disabled={busy||isFetching}
             onClick={()=>{setIds([]);navigate('list');void refetch()}}><RefreshCw size={16} className={isFetching?'animate-spin':''}/></button>}
-        footer={(confirming||screen==='edit'||(tab==='queue'&&selected.length>0)||error||notice)?<div className="w-full space-y-2">
+        footer={(confirming||screen==='edit'||(tab==='queue'&&selected.length>0)||error)?<div className="w-full space-y-2">
             {error && <p role="alert" className="text-xs leading-6 text-red-300">{error}</p>}
-            {notice && <p role="status" className="text-xs leading-6 text-primary-200">{notice}</p>}
+
             <div className="flex items-center gap-2 text-sm">
                 {confirming ? <>
                     <button disabled={busy} className="min-h-12 flex-1 rounded-xl bg-red-500/15 font-bold text-red-300" onClick={()=>void submit(screen)}>{busy?'در حال حذف…':clearing?'پاک کردن پیام‌ها':'حذف از صف'}</button>
@@ -165,6 +174,17 @@ export default function BotInbox({close}:{close:()=>void}) {
                     <div className="flex justify-between gap-4 py-3"><dt className="text-dark-300">فضای ذخیره</dt><dd>{data.storage?<bdi dir="ltr">{data.storage}</bdi>:'فضای پیش‌فرض کمد'}</dd></div>
                 </dl>
             </div>:tab==='queue'?<>
+            <div className="mb-2 divide-y divide-white/10 rounded-2xl bg-dark-800/60 px-3 text-sm">
+                <button type="button" disabled={busy} className="flex min-h-14 w-full items-center gap-3 text-right" onClick={()=>setTab('destination')}>
+                    <Folder size={19} className="shrink-0 text-primary-300"/>
+                    <span className="min-w-0 flex-1">مقصد بعدی<bdi className="block truncate text-xs text-dark-300">{Object.keys(data.per_type).length?'بر اساس نوع فایل':data.destination}</bdi></span>
+                    <span className="text-primary-200">تغییر</span>
+                </button>
+                <label className="flex cursor-pointer items-center gap-3 py-3">
+                    <input className={checkbox} type="checkbox" disabled={busy} checked={!!data.app_only} onChange={e=>void toggleReview(e.target.checked)}/>
+                    <span>تأیید و ویرایش فقط در اپ<small className="mt-1 block leading-5 text-dark-300">فایل‌های تازه بدون پیام ربات در این صف می‌مانند.</small></span>
+                </label>
+            </div>
             {!items.length ? <div className="my-8 text-center text-sm"><Check className="mx-auto mb-2 text-primary-300"/>موردی برای بررسی نمانده است.</div> :
             <div className="space-y-2">
                 <label className="flex min-h-12 cursor-pointer items-center gap-3 px-3 text-sm">
@@ -176,22 +196,29 @@ export default function BotInbox({close}:{close:()=>void}) {
                     const checked=ids.includes(item.id);
                     const saving=pending.has(item.id);
                     const {stem,extension}=splitName(item.file_name);
-                    return <div key={item.id} aria-busy={saving} className={'flex items-center gap-2 rounded-2xl border px-3 transition-colors '+(checked?'border-primary-400/50 bg-primary-500/10':'border-white/[.09] bg-white/[.025] hover:bg-white/[.05]')}>
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-4">
+                    return <div key={item.id} aria-busy={saving} className={'flex flex-wrap items-center gap-x-2 rounded-2xl border px-3 transition-colors '+(checked?'border-primary-400/50 bg-primary-500/10':'border-white/[.09] bg-white/[.025] hover:bg-white/[.05]')}>
+                        <label className="flex min-w-0 flex-[1_1_13rem] cursor-pointer items-center gap-3 py-3">
                             <input type="checkbox" disabled={busy||saving} aria-label={item.file_name} className={checkbox} checked={checked} onChange={()=>setIds(checked?ids.filter(id=>id!==item.id):[...ids,item.id])}/>
                             <span className="min-w-0 text-xs leading-5">
                                 <span className="mb-1 flex items-baseline gap-1 text-[15px] font-semibold leading-6">
                                     <bdi className="line-clamp-2 min-w-0 break-words text-right">{stem}</bdi>
-                                    {extension&&<bdi dir="ltr" className="max-w-[40%] truncate text-xs text-dark-300">{extension}</bdi>}
+                                    {extension&&<bdi dir="ltr" className="max-w-[40%] shrink-0 truncate text-xs text-dark-300">{extension}</bdi>}
                                 </span>
-                                <span className="block break-words text-primary-200">{item.folder_id?paths.get(item.folder_id)||'مقصد در دسترس نیست':'ریشهٔ کمد'}</span>
-                                <span className="block text-dark-400">{labels[item.file_type] || item.file_type} · <bdi>{toPersianDigits(formatFileSize(item.file_size))}</bdi></span>
+                                <span className="break-words text-primary-200">{item.folder_id?paths.get(item.folder_id)||'مقصد در دسترس نیست':'ریشهٔ کمد'}</span>
+                                <span className="text-dark-400"> · {labels[item.file_type] || item.file_type} · <bdi>{toPersianDigits(formatFileSize(item.file_size))}</bdi></span>
                                 {item.description&&<bdi className="line-clamp-2 break-words text-right text-dark-300">{item.description}</bdi>}
                                 {item.tags.length>0&&<span className="block truncate text-dark-300">{item.tags.map(t=>'#'+t).join(' ')}</span>}
                             </span>
                         </label>
                         {saving?<span role="status" className="flex flex-col items-center gap-1 text-xs text-primary-200"><Loader2 size={20} className="animate-spin"/>در حال ثبت</span>:
-                        <button disabled={busy} aria-label={'ویرایش '+item.file_name} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary-500/10 text-primary-200 hover:bg-primary-500/20" onClick={()=>{setIds([item.id]);navigate('edit')}}><Pencil size={20}/></button>}
+                        <div className="ms-auto flex items-center gap-1 py-2 text-xs">
+                            <button disabled={busy} aria-label={'ذخیره '+item.file_name} className="btn-primary flex min-h-11 items-center gap-1 px-3" onClick={()=>{
+                                setIds(prev=>prev.filter(id=>id!==item.id));
+                                review.mutate({ids:[item.id],action:'approve',fields:{}});
+                            }}><Check size={16}/>ذخیره</button>
+                            <button disabled={busy} aria-label={'ویرایش '+item.file_name} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary-500/10 text-primary-200 hover:bg-primary-500/20" onClick={()=>{setIds([item.id]);navigate('edit')}}><Pencil size={18}/></button>
+                            <button disabled={busy} aria-label={'لغو '+item.file_name} className="min-h-11 rounded-xl px-3 text-red-300 hover:bg-red-500/10" onClick={()=>{setIds([item.id]);navigate('delete')}}>لغو</button>
+                        </div>}
                     </div>;
                 })}
             </div>}

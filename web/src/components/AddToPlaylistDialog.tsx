@@ -23,6 +23,8 @@ export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id
     const { data: playlists = [], isLoading, isError, refetch } = usePlaylists();
     const add = useAddPlaylistItems();
     const create = useCreatePlaylist();
+    const [search,setSearch]=useState('');
+    const visible=playlists.filter(item=>item.name.toLocaleLowerCase('fa').includes(search.trim().toLocaleLowerCase('fa')));
     const [creating, setCreating] = useState(false);
     const [name, setName] = useState('');
     if (!files.length) return null;
@@ -73,14 +75,17 @@ export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id
                     <Plus/>ساخت پلی‌لیست تازه
                 </button>
             )}
+            {playlists.length>5&&<input type="search" className="input mt-2 w-full text-sm" aria-label="جست‌وجوی پلی‌لیست"
+                placeholder="جست‌وجوی پلی‌لیست…" value={search} onChange={event=>setSearch(event.target.value)}/>}
         </header>
         <div className="queue-list">
-            {playlists.map(item => (
+            {!visible.length&&playlists.length>0&&<p role="status">پلی‌لیستی با این نام پیدا نشد.</p>}
+            {visible.map(item => (
                 <button key={item.id} type="button" disabled={add.isPending} onClick={() => addTo(item.id)}
                     className="queue-item">
                     <PlaylistCollage urls={item.cover_urls} customUrl={item.cover_file_id || !item.cover_urls?.length ? item.cover_url : null} compact />
                     <span className="min-w-0 flex-1">
-                        <strong dir="auto" title={item.name} className="block truncate">{item.name}</strong>
+                        <strong dir="auto" title={item.name} className="block truncate text-right">{item.name}</strong>
                         <small>{item.item_count.toLocaleString('fa-IR')} مورد</small>
                     </span>
                     <ListPlus aria-hidden="true"/>

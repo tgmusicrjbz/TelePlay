@@ -1,4 +1,3 @@
-import ModalShell from './ModalShell';
 import { backupOrigin, constrainedNetwork } from '../lib/networkQuality';
 import {miniDefault} from '../lib/visualDefaults';
 import LyricsEditor from './LyricsEditor';
@@ -412,7 +411,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         shuffleQueue();
         clearTimeout(shuffleTimer.current);
         setShuffleFlash(true);
-        shuffleTimer.current = setTimeout(() => setShuffleFlash(false), 550);
+        shuffleTimer.current = setTimeout(() => setShuffleFlash(false), 280);
         addToast(playQueue.length > 2 ? 'ادامهٔ صف تصادفی شد و پخش پیوسته روشن است.' : 'پخش پیوسته برای مورد بعدی روشن شد.', 'info');
     };
     const rememberAudioSwitch = () => {
@@ -695,11 +694,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
     const { data: audioInfo, isFetching: fetchingArtist, isError: textError, refetch: retryAudio } = useAudioInfo(file,showCaption&&!isVideo);
     const [editingLyrics,setEditingLyrics]=useState(false);
-    useEffect(()=>setEditingLyrics(false),[playbackEntryKey,isMinimized]);
+    useEffect(()=>setEditingLyrics(false),[playbackEntryKey,isMinimized,showCaption]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
     const artistPlaceholder=!artist&&fetchingArtist?<span aria-label="دریافت نام خواننده" role="status"
         className="mx-auto mt-1 block h-3 w-24 max-w-full rounded-full bg-current opacity-20 motion-safe:animate-pulse"/>:null;
     const changeArtist=useUpdateFile();
+    const [nameDraft,setNameDraft]=useState('');
     const [artistDraft,setArtistDraft]=useState<string|null>(null);
     useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
 
@@ -1706,7 +1706,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     </button>;
 
     const transport = <div dir="ltr" className={isVideo ? 'video-dock-center' : 'audio-dock-center'}>
-        {!isVideo && <button type="button" className={`icon-btn ${shuffleFlash ? 'active' : ''}`} disabled={!canShuffle} onClick={shuffleAndContinue} title="پخش تصادفی" aria-label="پخش تصادفی"><Shuffle /></button>}
+        {!isVideo && <button type="button" className={`icon-btn shuffle-action ${shuffleFlash ? 'active' : ''}`} disabled={!canShuffle} onClick={shuffleAndContinue} title="پخش تصادفی" aria-label="پخش تصادفی"><Shuffle /></button>}
         <button type="button" className="icon-btn" disabled={!hasQueue} onClick={playPrevious} title="قبلی" aria-label="قبلی"><SkipBack /></button>
         <button type="button" className={`icon-btn ${isVideo ? '' : 'seek-desktop-only'}`} onClick={() => handleSkip(-10)} title="۱۰ ثانیه عقب" aria-label="۱۰ ثانیه عقب"><PlayerSeekIcon backward /></button>
         <button type="button" className="play-btn" onClick={togglePlay} aria-label={isPlaying ? 'مکث' : 'پخش'} title={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause /> : (
@@ -1741,20 +1741,25 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </>}
         </div>
         <div className="komod-menu-group" role="group" aria-label="فایل و نمایش">
-            {!isVideo&&!readOnlyWorkspace&&file.id>0&&<button onClick={()=>{closePanels();setEditingLyrics(true)}}><FileText/>متن و همگام‌سازی</button>}
             {!isVideo&&!readOnlyWorkspace&&file.id>0&&(artistDraft===null?
-                <button onClick={()=>setArtistDraft(artist||'')}><Pencil/>ویرایش نام خواننده</button>:
+                <button onClick={()=>{changeArtist.reset();setNameDraft(currentName);setArtistDraft(artist||'')}}><Pencil/>ویرایش نام فایل و خواننده</button>:
                 <form className="p-2" onSubmit={e=>{
                     e.preventDefault();
-                    changeArtist.mutate({id:file.id,artist:artistDraft.trim()||null},{
-                        onSuccess:()=>{setArtistDraft(null);setShowMoreMenu(false);addToast('نام خواننده ذخیره شد.')},
+                    if(!nameDraft.trim())return;
+                    changeArtist.mutate({id:file.id,artist:artistDraft.trim()||null,
+                        ...(nameDraft.trim()!==currentName?{file_name:nameDraft.trim()}:{})},{
+                        onSuccess:()=>{setArtistDraft(null);setShowMoreMenu(false);addToast('مشخصات آهنگ ذخیره شد.')},
                     });
                 }}>
+                    <label className="mb-3 block text-sm">نام فایل
+                        <input required autoFocus dir="auto" className="input mt-2 w-full text-right" maxLength={255}
+                            value={nameDraft} onChange={e=>setNameDraft(e.target.value)}/>
+                    </label>
                     <label className="text-sm">نام خواننده
-                        <input autoFocus className="input mt-2 w-full focus:!outline-none" maxLength={512} value={artistDraft} onChange={e=>setArtistDraft(e.target.value)} placeholder="تشخیص خودکار"/>
+                        <input className="input mt-2 w-full focus:!outline-none" maxLength={512} value={artistDraft} onChange={e=>setArtistDraft(e.target.value)} placeholder="تشخیص خودکار"/>
                     </label>
                     {changeArtist.isError&&<p role="alert" className="text-sm text-red-300">نام ذخیره نشد. دوباره تلاش کن.</p>}
-                    <button type="submit" className="btn-primary mt-2 w-full" disabled={changeArtist.isPending}>ذخیره</button>
+                    <button type="submit" className="btn-primary mt-2 w-full" disabled={changeArtist.isPending||!nameDraft.trim()}>ذخیره</button>
                 </form>)}
             {!isVideo && <button onClick={() => {setShowMoreMenu(false); void toggleFullscreen();}}>
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
@@ -2145,12 +2150,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 </div>
             )}
 
-            {editingLyrics&&!isMinimized&&<ModalShell title="متن و همگام‌سازی" subtitle={cleanFileName} onClose={()=>setEditingLyrics(false)} zIndex={310} fitVisualViewport>
-                <LyricsEditor key={file.id} file={file} caption={caption} info={audioInfo} onSaved={()=>setEditingLyrics(false)} onCancel={()=>setEditingLyrics(false)}
-                    playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>
-            </ModalShell>}
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
-                onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>{setShowCaption(false);setEditingLyrics(true)}:undefined}
+                onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>setEditingLyrics(true):undefined}
+                editor={editingLyrics&&<LyricsEditor key={file.id} file={file} caption={caption} info={audioInfo}
+                    onSaved={()=>setEditingLyrics(false)} onCancel={()=>setEditingLyrics(false)}
+                    playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>}
+                captionFile={!isVideo&&!readOnlyWorkspace&&file.id>0?(extendedFile?.id===file.id?extendedFile:file):undefined}
                 onRetry={file.id>0?()=>void retryAudio():undefined}
                 audio={!isVideo} lyricsFirst={lyricsFirst} loading={fetchingArtist} failed={textError} label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
                 time={safeCurrentTime} onSeek={commitSeek} lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>

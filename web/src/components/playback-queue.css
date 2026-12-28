@@ -89,3 +89,18 @@
   .playback-queue header { padding-block: 6px; }
   .playback-queue nav { margin-top: 5px; }
 }
+
+.playback-queue.playlist-picker {
+    background: var(--ny-card-bg, rgb(var(--dark-900)));
+    color: var(--ny-ink, rgb(var(--dark-100)));
+    border-color: var(--surface-border);
+    padding: .75rem;
+}
+.playlist-picker > header { padding: 0 0 .75rem; border-bottom: 1px solid var(--surface-border); }
+.playlist-picker .queue-create-trigger { min-height: 48px; justify-content: center; background: var(--ny-soft,rgb(var(--primary-500) / .12)); }
+.playlist-picker .queue-heading { margin-bottom: .5rem; font-size: 1rem; font-weight: 700; }
+.playlist-picker .queue-list { padding: .5rem 0; }
+.playlist-picker .queue-item { gap: .875rem; min-height: 72px; border-radius: var(--ny-control,1rem); }
+.playlist-picker .queue-item strong { font-size: .95rem; }
+.playlist-picker .queue-item small { display: block; margin-top: .2rem; color: rgb(var(--dark-300)); }
+.playlist-picker .queue-item > span:first-child { width: 52px; height: 52px; }

@@ -1859,7 +1859,9 @@
 
 .komod-player [data-player-cover].audio-cover { pointer-events: auto; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .audio-cover-rail { transition: transform 220ms cubic-bezier(.23, 1, .32, 1); }
+  .audio-cover-rail { transition: transform 270ms cubic-bezier(.32,.72,0,1); }
+  .komod-cover-art { transition: opacity 200ms cubic-bezier(.23,1,.32,1), scale 240ms cubic-bezier(.23,1,.32,1); }
+  .komod-cover-art:not([data-player-cover-art]) { opacity: .62; scale: .94; }
 }
 
 .komod-player .quick-speed {
@@ -1896,3 +1898,7 @@
   .komod-player .portrait-actions { gap: 0; bottom: 36px; }
   .komod-player .portrait-video .portrait-actions .icon-btn { height: 38px; }
 }
+
+.komod-player .audio-layout .shuffle-action:not(.active) { background: transparent; color: rgb(var(--dark-300)); }
+.komod-player .audio-layout .shuffle-action.active { color: rgb(var(--primary-300)); background: rgb(var(--primary-500) / .18); }
+.komod-player .portrait-sheet :is(p,textarea) { text-align: right; }

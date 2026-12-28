@@ -1,3 +1,5 @@
+import { roomsEnabled } from '../lib/features';
+import GuideOffer from './GuideOffer';
 import SectionGuide from './SectionGuide';
 import { AutoTextarea } from './AutoTextarea';
 import { constrainedNetwork } from '../lib/networkQuality';
@@ -20,7 +22,7 @@ import CabinetPopover from './CabinetPopover';
 /**
  * Main FileBrowser component - the core of the web interface
  */
-import { lazy, Suspense, useEffect, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Folder as FolderIcon, Grid, Grid3X3, LayoutGrid, List, Search, ChevronRight, Home, Clipboard, ArrowUp, Film, Music, Image as ImageIcon, FileText, StickyNote, FolderInput, Trash2, Pencil, X, Boxes, ArrowDown, ArrowDownUp, Plus, Square, ListChecks, ListPlus, Upload, Star, RefreshCw, Link2, DownloadCloud, Download, Send, Eye, EyeOff, Minus, Play, Tags, Cloud, FileAudio, Sparkles, Combine, MoreVertical, UploadCloud } from 'lucide-react';
@@ -175,7 +177,7 @@ export default function FileBrowser() {
     const settingsView = useAppearance(state=>state.settingsView);
     const inTransferCenter = activeSection==='settings' && settingsView==='transfers';
     const {data:workspaces=[]} = useWorkspaces(Boolean(activeWorkspaceId));
-    const replayHere = (replay === 'menus' ? 'files' : replay) === activeSection ? replay : null;
+    const replayHere = (replay === 'menus' || replay === 'start' ? 'files' : replay) === activeSection ? replay : null;
     useEffect(() => { if (!replayHere) setReplay(null); }, [activeSection, replayHere]);
     const activeSharedWorkspace = activeWorkspaceId ? workspaces.find(space=>space.user_id===activeWorkspaceId) : undefined;
     useEffect(()=>{
@@ -193,7 +195,7 @@ export default function FileBrowser() {
     useEffect(()=>{
         const syncSection=()=>{
             const path=window.location.pathname;
-            const section=path.startsWith('/playlist')?'playlists':path.startsWith('/rooms')?'rooms':path.startsWith('/downloads')?'downloads':path.startsWith('/settings')||path.startsWith('/studio')?'settings':path.startsWith('/activity')?'activity':'files';
+            const section=path.startsWith('/playlist')?'playlists':roomsEnabled&&path.startsWith('/rooms')?'rooms':path.startsWith('/downloads')?'downloads':path.startsWith('/settings')||path.startsWith('/studio')?'settings':path.startsWith('/activity')?'activity':'files';
             if(useAppStore.getState().activeSection!==section)setActiveSection(section);
         };
         window.addEventListener('popstate',syncSection);
@@ -714,6 +716,21 @@ export default function FileBrowser() {
 
     const mainRef = useRef<HTMLElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const sectionKey = activeSection==='settings'?settingsView:activeSection;
+    const previousSection = useRef(sectionKey);
+    useLayoutEffect(()=>{
+        const node=containerRef.current;
+        if(!node || previousSection.current===sectionKey)return;
+        previousSection.current=sectionKey;
+        const offset=Number(node.dataset.enterOffset||0);
+        delete node.dataset.enterOffset;
+        if(document.activeElement?.matches(':focus-visible')&&!offset)return;
+        const start=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? {opacity:.85} : {opacity:.76,transform:`translate3d(${offset}px,${offset?0:6}px,0)`};
+        const animation=node.animate?.([start,{transform:'none',opacity:1}],
+            {duration:190,easing:'cubic-bezier(.23,1,.32,1)'});
+        return ()=>animation?.cancel();
+    },[sectionKey]);
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const [isSelecting, setIsSelecting] = useState(false);
     const selectionStart = useRef({ x: 0, y: 0 });
@@ -1172,6 +1189,7 @@ export default function FileBrowser() {
         window.history.pushState({},'', '/settings');
     };
     const openWatchTogether = () => {
+        if(!roomsEnabled)return;
         setShowAddMenu(false);
         setActiveSection('rooms');
         if (window.location.pathname !== '/rooms') window.history.pushState({},'', '/rooms');
@@ -1495,6 +1513,7 @@ export default function FileBrowser() {
             window.setTimeout(()=>dismissImportJobs(cancelledIds),1200);
         }catch(error:any){addToast(error?.response?.data?.detail||'لغو صف انجام نشد.','error')}
     };
+    const [guideTarget, setGuideTarget] = useState<HTMLDivElement | null>(null);
     const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
     const showCounterSkeleton = (showPacks && packsLoading) || (showFolders && (foldersLoading || foldersFetching)) || (showFiles && (isLoading || (filesFetching && page === 1))) || (hiddenOnly && folderTreeLoading);
     const sectionTitle = activeSection === 'activity' ? 'فعالیت' : (breadcrumbs[breadcrumbs.length - 1]?.name || 'کمد من');
@@ -1520,7 +1539,7 @@ export default function FileBrowser() {
     };
     const scopeSortFields:SortField[]=contentScope==='files'?['name','type','size','duration','created','updated']:contentScope==='folders'?['name','count','created','updated']:['name','created','updated'];
     const currentSort: SortCriterion = sortCriteria[0] ?? { field: 'created', direction: 'desc' };
-    const updateSort = (index: number, next: SortCriterion) => { setActiveSavedFilterId(null); setSortCriteria(sortCriteria.map((item, itemIndex) => itemIndex === index ? next : item)); };
+    const updateSort = (next: SortCriterion) => { setActiveSavedFilterId(null); setSortCriteria([next]); };
     const applySavedFilter = (filter: SavedFilter) => {
         const [rawField, rawDirection] = (filter.sort || 'created:desc').split(':');
         const fields:SortField[]=['name','type','size','duration','created','updated'];
@@ -1867,8 +1886,8 @@ export default function FileBrowser() {
 
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
-                        {activeSection !== 'settings' &&
-                            <SectionGuide blocked={Boolean(drawerChat || openPackId || previewFile)} key={activeSection} section={replayHere ?? activeSection} manual={Boolean(replayHere)} />}
+                        {activeSection !== 'settings' && replayHere &&
+                            <SectionGuide blocked={Boolean(drawerChat || openPackId || previewFile)} key={activeSection} section={replayHere} />}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (
@@ -1887,6 +1906,7 @@ export default function FileBrowser() {
                                 <button type="button" onClick={event => { event.currentTarget.focus(); setShowAddMenu(true); }} aria-haspopup="dialog" aria-label="افزودن به کمد" className="btn-primary flex !h-11 !min-h-11 shrink-0 items-center justify-center gap-2 !rounded-xl !px-3 !py-0 text-sm shadow-lg shadow-primary-500/20"><Plus aria-hidden="true" className="h-5 w-5"/><span>افزودن<span className="hidden sm:inline"> به کمد</span></span></button>
                             </>
                         )}
+                        {activeSection === 'settings' && <div ref={setGuideTarget} className="empty:hidden"/>}
                     </div>
                 </header>
 
@@ -1894,7 +1914,7 @@ export default function FileBrowser() {
                 <div
                     ref={containerRef}
                     data-main-scroll="true"
-                    className={`relative flex-1 overflow-auto overscroll-y-contain p-4 outline-none transition sm:p-6 lg:p-8 ${previewFile&&isPlayerMinimized?'pb-52 md:pb-24':'pb-28 md:pb-6'} ${isFileDragOver?'ring-2 ring-inset ring-primary-400/60 bg-primary-500/[.04]':''}`}
+                    className={`relative flex-1 overflow-auto overscroll-y-contain p-4 outline-none transition-colors sm:p-6 lg:p-8 ${previewFile&&isPlayerMinimized?'pb-52 md:pb-24':'pb-28 md:pb-6'} ${isFileDragOver?'ring-2 ring-inset ring-primary-400/60 bg-primary-500/[.04]':''}`}
                     style={{ overscrollBehaviorY: 'contain' }}
                     onTouchStart={handlePullStart}
                     onTouchMove={handlePullMove}
@@ -1912,7 +1932,9 @@ export default function FileBrowser() {
                 >
                     {isFileDragOver&&<div className="pointer-events-none fixed inset-4 z-[220] flex items-center justify-center rounded-3xl border-2 border-dashed border-primary-400/60 bg-dark-950/80 backdrop-blur-sm"><div className="text-center"><Upload className="mx-auto h-10 w-10 text-primary-300"/><p className="mt-3 font-bold">فایل‌ها را اینجا رها کن</p><p className="mt-1 text-xs text-dark-400">چند فایل با هم هم پشتیبانی می‌شود</p></div></div>}
                     {pullEnabled && pullDistance > 0 && <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-dark-900/95 px-3 py-1.5 text-xs text-primary-200 shadow-xl backdrop-blur" style={{ transform: `translate(-50%, ${pullDistance / 3}px)` }}>{pullDistance >= 52 ? 'رها کن تا تازه بشه ✨' : 'برای تازه‌سازی پایین بکش'}</div>}
-                    {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage onReplay={setReplay} headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
+                    {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage guideTarget={guideTarget} onReplay={setReplay} headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
+                    {activeSection === 'files' && !replayHere && !currentFolderId && !readOnlyWorkspace && !previewFile && !hiddenOnly &&
+                        <GuideOffer onStart={()=>setReplay('start')}/>}
                     <div className="cabinet-heading mx-auto mb-4 flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className={`page-heading flex min-w-0 items-center gap-3 ${activeSection==='files'?'rounded-[1.4rem] border border-white/[.065] bg-gradient-to-l from-primary-500/[.08] via-dark-900/55 to-transparent px-3 py-3 sm:px-4':''}`}>
                             {activeSection==='files'&&<span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-primary-300/15 bg-primary-500/15 text-primary-200 shadow-lg shadow-primary-950/10">{breadcrumbs.length>1?<FolderIcon className="h-5 w-5"/>:<Home className="h-5 w-5"/>}</span>}
@@ -2014,18 +2036,18 @@ export default function FileBrowser() {
                                         onClick={() => toggleFileType(type)}/>)}
                             </div>}
                             {showSort && sortButtonRef.current && <CabinetPopover anchor={sortButtonRef.current} panelClassName="cabinet-sort" label="گزینه‌های مرتب‌سازی" onClose={() => setShowSort(false)}>
-                                <div role="group" aria-label="معیار مرتب‌سازی" className="grid grid-cols-2 gap-1 md:grid-cols-1">
-                                    {scopeSortFields.map(field => <button key={field} type="button" aria-pressed={field === currentSort.field}
-                                        className={`flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-xl px-2 text-right text-xs leading-5 md:min-h-9 md:px-3 ${field === currentSort.field ? 'app-control-selected' : 'text-dark-300 hover:bg-white/[.05]'}`}
-                                        onClick={() => { setActiveSavedFilterId(null); setSortCriteria([{ field, direction: field === 'created' || field === 'updated' ? 'desc' : 'asc' }]); }}>
-                                        {sortLabels[field]}{field === currentSort.field && <Check aria-hidden="true" className="h-4 w-4 shrink-0"/>}
-                                    </button>)}
-                                </div>
-                                <div className="mt-1 grid grid-cols-2 gap-1 border-t border-white/[.08] pt-1">
-                                    {(['asc','desc'] as const).map(direction => <button key={direction} aria-pressed={currentSort.direction === direction}
-                                        onClick={() => updateSort(0, { ...currentSort, direction })} className={`flex min-h-11 items-center justify-center gap-1 rounded-xl text-xs md:min-h-9 ${currentSort.direction === direction ? 'app-control-selected' : 'text-dark-300 hover:bg-white/[.05]'}`}>
-                                        {direction === 'asc' ? <><ArrowUp className="h-3.5 w-3.5"/>صعودی</> : <><ArrowDown className="h-3.5 w-3.5"/>نزولی</>}
-                                    </button>)}
+                                <div role="group" aria-label="معیار مرتب‌سازی" className="grid gap-1">
+                                    {scopeSortFields.map(field => {
+                                        const active=field===currentSort.field;
+                                        const ascending=currentSort.direction==='asc';
+                                        const Arrow=ascending?ArrowUp:ArrowDown;
+                                        return <button key={field} type="button" aria-pressed={active}
+                                            aria-label={sortLabels[field]+(active?(ascending?'، صعودی':'، نزولی'):'')}
+                                            className={`flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 text-sm ${active?'app-control-selected':'text-dark-300 hover:bg-white/[.05]'}`}
+                                            onClick={()=>active?updateSort({field,direction:ascending?'desc':'asc'}):updateSort({field,direction:['created','updated'].includes(field)?'desc':'asc'})}>
+                                            {sortLabels[field]}{active&&<Arrow aria-hidden size={17}/>}
+                                        </button>;
+                                    })}
                                 </div>
                             </CabinetPopover>}
                         </div>

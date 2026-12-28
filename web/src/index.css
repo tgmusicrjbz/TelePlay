@@ -1515,7 +1515,7 @@ bdi {
 @media (max-width: 767px) {
     .cabinet-sort [role="group"] button:last-child:nth-child(odd) { grid-column: 1 / -1; }
     :root .cabinet-sort {
-        width: min(16rem, calc(100vw - 1rem));
+        width: min(13rem, calc(100vw - 1rem));
         padding: 6px;
     }
 }
@@ -1533,7 +1533,7 @@ textarea.auto-textarea {
 
 .inbox-check {
   appearance: none;
-  border: 1.5px solid var(--ny-input-border, rgb(var(--app-white) / .25));
+  border: 1.5px solid var(--ny-accent,rgb(var(--primary-400)));
   border-radius: .45rem;
   background: var(--ny-input-bg, transparent);
   display: grid;
@@ -1562,3 +1562,27 @@ textarea.chat-input {
   field-sizing: content;
   max-height: calc(6lh + 1.25rem);
 }
+
+:root .cabinet-sort { width: min(13rem,calc(100vw - 1rem)); }
+:root .app-main input.input-search:focus {
+    border-color: var(--ny-accent,rgb(var(--primary-500)));
+    outline: 2px solid var(--ny-accent,rgb(var(--primary-500)));
+    outline-offset: -2px;
+    box-shadow: none;
+}
+:root.ny .app-main input.input-search:not(:focus) {
+    border-color: color-mix(in srgb,var(--ny-accent) 55%,var(--ny-card-border));
+}
+.selection-box, .inbox-check { border-radius: 32%; }
+.selection-box:not(.bg-primary-500) {
+    border-color: var(--ny-accent,rgb(var(--primary-400)));
+    background: color-mix(in srgb, var(--ny-accent,rgb(var(--primary-500))) 14%, rgb(var(--dark-900)));
+}
+:is(.lucide-square,.lucide-check-square,.lucide-minus-square) rect:not([fill="currentColor"]) {
+    rx: 6px;
+    fill: rgb(var(--primary-500) / .1);
+}
+:is(.lucide-square,.lucide-check-square,.lucide-minus-square) {
+    color: var(--ny-accent,rgb(var(--primary-300)));
+}
+input[type=checkbox] { accent-color: var(--ny-accent,rgb(var(--primary-500))); }
