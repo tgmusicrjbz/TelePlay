@@ -1,3 +1,4 @@
+import { AutoTextarea } from './AutoTextarea';
 import { Check } from './Checks';
 import { useEffect, useMemo, useState } from 'react';
 import { AudioLines, BrainCircuit, FileAudio, FileText, Plus, ShieldCheck } from 'lucide-react';
@@ -38,7 +39,7 @@ export default function AIModelsAdminPanel(){
     </div>;
 }
 
-function ModelIdsField({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}){return <label className="text-xs text-dark-400">{label}<textarea dir="ltr" value={value} onChange={event=>onChange(event.target.value)} className="input mt-1.5 min-h-28 w-full resize-y text-left font-mono text-[11px] leading-6" placeholder="model-id"/></label>}
+function ModelIdsField({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}){return <label className="text-xs text-dark-400">{label}<AutoTextarea dir="ltr" value={value} onChange={event=>onChange(event.target.value)} className="input mt-1.5 min-h-28 w-full text-left font-mono text-[11px] leading-6" placeholder="model-id"/></label>}
 
 function CostRow({item,value,onChange}:{item:AIModelOption;value:number;onChange:(value:number)=>void}) {
     return <label className="flex min-w-0 items-center gap-3 rounded-2xl border border-white/[.06] bg-dark-950/35 p-3">

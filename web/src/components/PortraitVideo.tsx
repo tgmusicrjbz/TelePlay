@@ -201,8 +201,8 @@ export function VideoCaption({ text, onOpen }: { text: string; onOpen: () => voi
     </div>;
 }
 
-export function VideoCaptionSheet({ audio=false, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
-    audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
+export function VideoCaptionSheet({ audio=false, onEditLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+    onEditLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
     time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
     const [showLyrics, setShowLyrics] = useState(Boolean(lyricsFirst||lyrics||!text));
@@ -221,6 +221,12 @@ export function VideoCaptionSheet({ audio=false, lyricsFirst, loading, failed, t
             {audio && <div {...tabSlide} className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
                 <button type="button" aria-pressed={showLyrics} onClick={() => setShowLyrics(true)}>متن آهنگ</button>
                 <button type="button" aria-pressed={!showLyrics} onClick={() => setShowLyrics(false)}>کپشن</button>
+            </div>}
+            {displayingLyrics&&<div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 text-xs">
+                {onEditLyrics&&<button type="button" className="btn-secondary min-h-11 flex-1" onClick={onEditLyrics}>
+                    {lyrics?'ویرایش متن':'افزودن متن'} و تبدیل صوت به متن
+                </button>}
+                {!lyrics&&!loading&&onRetry&&<button type="button" className="min-h-11 px-2 text-primary-200" onClick={onRetry}>تلاش دوباره</button>}
             </div>}
             {displayingLyrics&&lyrics&&onSeek?<SyncedText text={lyrics} time={time} seek={onSeek}/>:
                 <p key={String(showLyrics)} dir="auto">{displayingLyrics ? lyrics||empty : text||'این آهنگ کپشن ندارد.'}</p>}

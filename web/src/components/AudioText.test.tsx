@@ -55,3 +55,19 @@ it('follows forward and backward playback and seeks by line, including zero',()=
     expect(activeLine(parseLines(text),5.24)).toBe(0);
     expect(stamp(59.999)).toBe('[01:00.00]');
 });
+
+it('lets the user edit a caption and import timed text without a transcription service',async()=>{
+    vi.spyOn(api,'get').mockResolvedValue({data:[]});
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <LyricsEditor file={file} caption="نمونه" info={{artist:null,lyrics:null}}/>
+    </QueryClientProvider>);
+    fireEvent.click(view.getByText('افزودن متن آهنگ'));
+    fireEvent.click(view.getByText('استفاده از کپشن'));
+    const field=view.getByLabelText('متن آهنگ');
+    expect(field).toHaveValue('نمونه');
+    const input=view.container.querySelector('input[type=file]')!;
+    fireEvent.change(input,{target:{files:[{size:24,text:async()=>'[00:01.20]نمونه'}]}});
+    await waitFor(()=>expect(field).toHaveValue('[00:01.20]نمونه'));
+    fireEvent.change(field,{target:{value:'ویرایش'}});
+    expect(field).toHaveValue('ویرایش');
+});

@@ -1,3 +1,4 @@
+import { AutoTextarea } from './AutoTextarea';
 import { usePacks } from '../lib/api';
 import ChatSelectionBar from './ChatSelectionBar';
 import { useEffect, useMemo, useState } from 'react';
@@ -87,7 +88,7 @@ function DrawerEditor({folder,files,close}:{folder:Folder;files:TelegramFile[];c
                 </div>}
                 <label className="block">نام کشو<input dir="auto" className="input mt-2 w-full text-right" required maxLength={255} value={name} onChange={e=>setName(e.target.value)}/></label>
                 <label className="block">توضیحات کشو
-                    <textarea dir="auto" rows={5} maxLength={1024} placeholder="این کشو برای چیست؟" className="input mt-2 block !h-auto w-full resize-y text-right leading-7" value={description} onChange={e=>setDescription(e.target.value)}/>
+                    <AutoTextarea dir="auto" rows={5} maxLength={1024} placeholder="این کشو برای چیست؟" className="input mt-2 block w-full text-right leading-7" value={description} onChange={e=>setDescription(e.target.value)}/>
                     <span dir="ltr" className="mt-1 block text-left text-xs tabular-nums text-dark-300">{description.length.toLocaleString('fa-IR')} / ۱٬۰۲۴</span>
                 </label>
                 {error&&<p role="alert" className="text-red-300">{error}</p>}

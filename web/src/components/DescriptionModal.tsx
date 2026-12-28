@@ -1,3 +1,4 @@
+import { AutoTextarea } from './AutoTextarea';
 import { useEffect, useRef, useState } from 'react';
 import { AlignLeft, AtSign, Eye, Hash, ImagePlus, Link, Link2, Pencil, Sparkles } from 'lucide-react';
 import InternalFileLinkPicker from './InternalFileLinkPicker';
@@ -61,7 +62,7 @@ export default function DescriptionModal({ isOpen, itemType, currentDescription,
     return (<>
         <ModalShell title={`${preview ? 'پیش‌نمایش' : currentDescription ? 'ویرایش' : 'افزودن'} توضیحات ${itemType === 'file' ? 'فایل' : 'کشو'}`} icon={<AlignLeft/>} onClose={onClose} width="lg" zIndex={100000}>
             <form onSubmit={submit}>
-                <div className="mb-2 flex items-center gap-1 rounded-xl border border-white/[.06] bg-white/[.025] p-1">{!preview&&<><button type="button" className="btn-icon h-9 w-9" title="پیوند وب" onClick={()=>insertLink('عنوان لینک','https://')}><Link className="h-4 w-4"/></button><button type="button" className="btn-icon h-9 w-9" title="تصویر از نشانی وب" onClick={()=>{const input=textareaRef.current;if(!input)return;const start=input.selectionStart,end=input.selectionEnd,alt=description.slice(start,end)||'تصویر',value=`![${alt}](https://)`;setDescription(`${description.slice(0,start)}${value}${description.slice(end)}`)}}><ImagePlus className="h-4 w-4"/></button><button type="button" className="btn-icon h-9 w-9" title="پیوند به فایل کمد" onClick={()=>setShowFilePicker(true)}><Link2 className="h-4 w-4"/></button></>}<span className="mr-1 min-w-0 flex-1 text-xs text-dark-500">{preview?'نمایش نهایی متن، پیوندها و رسانه‌ها':'پیوند یا تصویر را در محل نشانگر بگذار'}</span><button type="button" onClick={()=>setPreview(value=>!value)} className={`flex h-9 items-center gap-1 rounded-lg px-2 text-xs ${preview?'bg-primary-500/15 text-primary-100':'text-dark-300'}`}>{preview?<Pencil className="h-3.5 w-3.5"/>:<Eye className="h-3.5 w-3.5"/>}{preview?'ویرایش':'پیش‌نمایش'}</button></div>{preview?<DescriptionPreview content={description}/>:<textarea
+                <div className="mb-2 flex items-center gap-1 rounded-xl border border-white/[.06] bg-white/[.025] p-1">{!preview&&<><button type="button" className="btn-icon h-9 w-9" title="پیوند وب" onClick={()=>insertLink('عنوان لینک','https://')}><Link className="h-4 w-4"/></button><button type="button" className="btn-icon h-9 w-9" title="تصویر از نشانی وب" onClick={()=>{const input=textareaRef.current;if(!input)return;const start=input.selectionStart,end=input.selectionEnd,alt=description.slice(start,end)||'تصویر',value=`![${alt}](https://)`;setDescription(`${description.slice(0,start)}${value}${description.slice(end)}`)}}><ImagePlus className="h-4 w-4"/></button><button type="button" className="btn-icon h-9 w-9" title="پیوند به فایل کمد" onClick={()=>setShowFilePicker(true)}><Link2 className="h-4 w-4"/></button></>}<span className="mr-1 min-w-0 flex-1 text-xs text-dark-500">{preview?'نمایش نهایی متن، پیوندها و رسانه‌ها':'پیوند یا تصویر را در محل نشانگر بگذار'}</span><button type="button" onClick={()=>setPreview(value=>!value)} className={`flex h-9 items-center gap-1 rounded-lg px-2 text-xs ${preview?'bg-primary-500/15 text-primary-100':'text-dark-300'}`}>{preview?<Pencil className="h-3.5 w-3.5"/>:<Eye className="h-3.5 w-3.5"/>}{preview?'ویرایش':'پیش‌نمایش'}</button></div>{preview?<DescriptionPreview content={description}/>:<AutoTextarea
                     ref={textareaRef}
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
@@ -69,7 +70,7 @@ export default function DescriptionModal({ isOpen, itemType, currentDescription,
                     rows={7}
                     autoFocus
                     placeholder="یک توضیح کوتاه بنویس…"
-                    className="w-full resize-y px-4 py-3 bg-dark-700 border border-dark-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-full px-4 py-3 bg-dark-700 border border-dark-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                 />}
                 {!preview&&<div className="mt-2 rounded-xl border border-white/[.06] bg-white/[.025] p-1.5">
                     <div className="mb-1 flex items-center gap-1.5 px-1 text-[10px] text-dark-500"><Sparkles className="h-3.5 w-3.5"/>تمیزکاری توضیحات</div>

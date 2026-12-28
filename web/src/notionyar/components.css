@@ -21,7 +21,7 @@
   color: var(--ny-text-color);
 }
 .ny .ny-field { display: block; inline-size: 100%; min-inline-size: 0; }
-.ny textarea.ny-field { field-sizing: content; max-height: 210px; resize: vertical; }
+.ny textarea.ny-field { field-sizing: content; max-height: 210px; resize: none; }
 .ny .ny-button {
   display: inline-flex;
   gap: var(--ny-gap);

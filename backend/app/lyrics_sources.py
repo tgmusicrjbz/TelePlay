@@ -101,12 +101,27 @@ def normalized(value: str) -> str:
     return " ".join("".join(c if c.isalnum() else " " for c in value if not unicodedata.combining(c)).split())
 
 
+def filename_artist(file_name: str) -> str | None:
+    """Only infer an artist from an explicit Artist - Title pair."""
+    stem = PurePath(file_name).stem.replace("_", " ").strip()
+    stem = re.sub(r"^\d{1,3}[. -]+", "", stem)
+    parts = re.split(r"\s+[-–—]\s+", stem)
+    if len(parts) == 2 and all(normalized(part) for part in parts) and not parts[0].isdigit():
+        return parts[0].strip()
+    return None
+
+
 def track_title(file_name: str, artist: str) -> str:
     path = PurePath(file_name)
     title = (path.stem if path.suffix.lower() in {
         ".mp3", ".flac", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".wma", ".aiff", ".m4b",
     } else path.name).strip()
+    title = title.replace("_", " ")
+    title = re.sub(r"\s*[-(\[]?\s*(?:128|192|256|320)\s*kbps[)\]]?\s*$", "", title, flags=re.I)
+    title = re.sub(r"^\d{1,3}[. -]+(?=.+\s+[-–—]\s+)", "", title)
     parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+    if len(parts) == 2 and normalized(parts[1]) == normalized(artist):
+        return parts[0].strip()
     if len(parts) == 2 and normalized(parts[0]) == normalized(artist):
         return parts[1].strip()
     return title
@@ -216,4 +231,11 @@ def lookup_lyrics(file_name: str, artist: str, duration: int) -> SourceLyrics | 
     rows = json.loads(raw)
     if not isinstance(rows, list):
         raise ValueError("Unexpected LRCLIB response")
-    return match_lrclib(rows, title, artist, duration)
+    match = match_lrclib(rows, title, artist, duration)
+    if match or rows:
+        return match
+    # A free-text search also handles providers indexing punctuation differently.
+    query = urlencode({"q": normalized(artist + " " + title)})
+    raw, _ = read_source(f"https://lrclib.net/api/search?{query}", "application/json", 2_000_000)
+    candidates = json.loads(raw)
+    return match_lrclib(candidates, title, artist, duration) if isinstance(candidates, list) else None

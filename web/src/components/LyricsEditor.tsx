@@ -1,3 +1,4 @@
+import { AutoTextarea } from './AutoTextarea';
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, Mic2, Pause, Play, Timer } from 'lucide-react';
@@ -70,13 +71,25 @@ function TimingEditor({playback,text,change}:{playback:Playback;text:string;chan
     </div>;
 }
 
-export default function LyricsEditor({file,info,onSaved,onCancel,playback}:{file:TelegramFile;info?:AudioInfo;onSaved?:()=>void;onCancel?:()=>void;playback?:Playback}){
+export default function LyricsEditor({file,info,onSaved,onCancel,playback,caption=file.description}:{file:TelegramFile;caption?:string|null;info?:AudioInfo;onSaved?:()=>void;onCancel?:()=>void;playback?:Playback}){
     const [edited,setDraft]=useState<string|null>(null);
     const draft=edited??(playback?info?.lyrics||'':null);
     const [timing,setTiming]=useState(false);
     const [transcribing,setTranscribing]=useState(Boolean(playback));
     const client=useQueryClient();
     const toast=useAppStore(state=>state.addToast);
+    const picker=useRef<HTMLInputElement>(null);
+    const [reading,setReading]=useState(false);
+    async function importText(source:File){
+        if(source.size>250_000){toast('حجم فایل متنی بیش از حد مجاز است.','error');return}
+        setReading(true);
+        try{
+            const text=(await source.text()).trim();
+            if(!text||text.includes('�')||text.includes('\0'))throw new Error();
+            setDraft(text);
+        }catch{toast('فایل خوانده نشد. متن را با کدگذاری UTF-8 ذخیره کن.','error')}
+        finally{setReading(false)}
+    }
     const save=useMutation({
         mutationFn:(lyrics:string|null)=>api.patch('/files/'+file.id,{lyrics}),
         onSuccess:async(_,lyrics)=>{
@@ -100,20 +113,30 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback}:{file
     const tooLong=draft.trim().length>50000;
     return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!tooLong)save.mutate(draft.trim()||null)}}>
         {!timing&&transcribing&&<Transcript file={file} insert={setDraft}/>}
+        {!timing&&<div className="flex flex-wrap gap-2 text-xs">
+            <input hidden ref={picker} type="file" accept=".txt,.lrc,text/plain" onChange={event=>{
+                const source=event.target.files?.[0];
+                event.target.value='';
+                if(source)void importText(source);
+            }}/>
+            <button type="button" disabled={reading||save.isPending} className="btn-secondary min-h-11" onClick={()=>picker.current?.click()}>ورود فایل TXT یا LRC</button>
+            {caption?.trim()&&<button type="button" className="btn-secondary min-h-11" disabled={reading||save.isPending} onClick={()=>setDraft(caption.trim())}>استفاده از کپشن</button>}
+            {edited!==null&&<button type="button" className="min-h-11 text-primary-200" onClick={()=>setDraft(info?.lyrics||'')}>بازگشت به متن اصلی</button>}
+        </div>}
         {playback&&<button type="button" className="flex min-h-11 items-center gap-2 text-sm text-primary-200 disabled:opacity-50"
             disabled={!draft.trim()&&!timing} onClick={()=>setTiming(value=>!value)}>
             <Timer size={17}/>{timing?'بازگشت به ویرایش متن':'همگام‌سازی سطرها با پخش'}
         </button>}
         {timing&&playback?<TimingEditor playback={playback} text={draft} change={setDraft}/>:
             <label className="block text-sm">متن آهنگ
-                <textarea dir="auto" className="input mt-2 block !h-auto w-full resize-y text-sm leading-7" rows={6}
-                    disabled={save.isPending} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="هر بند را در یک خط بنویس…"/>
+                <AutoTextarea dir="auto" className="input mt-2 block w-full text-sm leading-7" rows={6}
+                    disabled={reading||save.isPending} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="هر بند را در یک خط بنویس…"/>
             </label>}
         {tooLong&&<p role="alert" className="text-xs text-red-300">متن با زمان‌ها باید حداکثر ۵۰٬۰۰۰ نویسه باشد.</p>}
         {info?.custom&&!draft.trim()&&<p className="text-xs leading-6">با حذف متن دستی، اگر فایل متن داخلی داشته باشد دوباره نمایش داده می‌شود.</p>}
         {save.isError&&<p role="alert" className="text-sm text-red-300">ذخیره نشد. اتصال و دسترسی را بررسی کن.</p>}
         <div className="flex gap-2">
-            <button type="submit" className="btn-primary flex-1" disabled={save.isPending||tooLong||(!draft.trim()&&!info?.custom)}>{draft.trim()||!info?.custom?'ذخیره متن':'حذف متن دستی'}</button>
+            <button type="submit" className="btn-primary flex-1" disabled={reading||save.isPending||tooLong||(!draft.trim()&&!info?.custom)}>{draft.trim()||!info?.custom?'ذخیره متن':'حذف متن دستی'}</button>
             <button type="button" className="btn-secondary" disabled={save.isPending} onClick={()=>{setDraft(null);onCancel?.()}}>انصراف</button>
         </div>
     </form>;

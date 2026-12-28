@@ -1520,3 +1520,46 @@ bdi {
         padding: 6px;
     }
 }
+
+textarea { resize: none; }
+textarea.auto-textarea {
+  field-sizing: content;
+  max-height: 60vh;
+  max-height: 60dvh;
+  overflow-y: auto;
+  transition-property: color, background-color, border-color, box-shadow;
+}
+:root textarea.auto-textarea[rows="3"] { min-height: calc(3lh + 1.5rem); }
+:root textarea.auto-textarea[rows="7"] { min-height: calc(7lh + 1.5rem); }
+
+.inbox-check {
+  appearance: none;
+  border: 1.5px solid var(--ny-input-border, rgb(var(--app-white) / .25));
+  border-radius: .45rem;
+  background: var(--ny-input-bg, transparent);
+  display: grid;
+  place-content: center;
+}
+.inbox-check:is(:checked, :indeterminate) {
+  color: rgb(var(--primary-200));
+  border-color: currentColor;
+  background: rgb(var(--primary-500) / .2);
+}
+.inbox-check:checked::after {
+  content: "";
+  width: .45rem;
+  height: .8rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.inbox-check:indeterminate::after {
+  content: "";
+  width: .75rem;
+  border-top: 2px solid currentColor;
+}
+
+textarea.chat-input {
+  field-sizing: content;
+  max-height: calc(6lh + 1.25rem);
+}

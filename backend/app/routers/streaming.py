@@ -628,7 +628,11 @@ async def get_audio_info(
     performer = getattr(message.audio, "performer", None)
     artist = artist or metadata.artist or (performer or "").strip() or None
     lyrics = lyrics or metadata.lyrics
-    if lookup and not lyrics and artist and not file.is_hidden and file.duration and file.user_id == current_user.id == signed_in.id:
+    if lookup and not lyrics and not file.is_hidden and file.duration and file.user_id == current_user.id == signed_in.id:
+        from ..lyrics_sources import filename_artist
+        artist = artist or filename_artist(file.file_name)
+        if not artist:
+            return {"artist": None, "lyrics": None, **extras}
         from ..lyrics_worker import backfill_one
         try:
             await backfill_one(file, performer=artist, title=getattr(message.audio, "title", None))

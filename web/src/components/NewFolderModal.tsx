@@ -1,3 +1,4 @@
+import { AutoTextarea } from './AutoTextarea';
 /**
  * NewFolderModal - modal for creating a new folder
  */
@@ -43,7 +44,7 @@ export default function NewFolderModal({ parentId, onClose }: NewFolderModalProp
                         autoFocus
                         className="input mb-3 w-full"
                     />
-                    <textarea
+                    <AutoTextarea
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
                         maxLength={1024}

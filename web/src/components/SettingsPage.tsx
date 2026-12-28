@@ -452,7 +452,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const groups = [
         { title: "نمای کلی", text: "حساب و میان‌برها", icon: <Grid2X2/>, content: <>
             <section className="settings-surface overflow-hidden">
-                <div className="grid min-w-0 divide-y divide-white/[.07] sm:grid-cols-2 sm:divide-x sm:divide-x-reverse sm:divide-y-0">
+                <div className="grid min-w-0 divide-y bg-gradient-to-l from-primary-500/[.09] to-transparent divide-white/[.07] sm:grid-cols-2 sm:divide-x sm:divide-x-reverse sm:divide-y-0">
                     <ProfileSummaryCard user={user} title={displayName} edit={()=>setProfileOpen(true)}/>
                     <button className="min-w-0 text-right hover:bg-white/[.05]" onClick={()=>setView('storage')}><StorageSummary storage={storage}/></button>
                 </div>
@@ -848,25 +848,29 @@ function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.Rea
     return <button onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`settings-entry group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
 }
 function ProfileSummaryCard({user,title,edit}:{user?:User;title:string;edit:()=>void}) {
-    return <button type="button" className="flex min-h-16 min-w-0 items-center gap-3 px-3 py-2.5 text-right hover:bg-white/[.05]" onClick={edit} aria-label="ویرایش نام و عکس پروفایل">
-        <ProfileAvatar user={user} className="h-11 w-11 !rounded-full"/>
+    return <button type="button" className="group flex min-h-24 min-w-0 items-center gap-4 p-4 text-right transition-colors hover:bg-white/[.05]" onClick={edit} aria-label="ویرایش نام و عکس پروفایل">
+        <ProfileAvatar user={user} className="h-16 w-16 shrink-0 !rounded-full ring-2 ring-primary-300/35 ring-offset-2 ring-offset-dark-900"/>
         <span className="min-w-0 flex-1">
-            <strong dir="auto" className="block truncate text-right text-sm">{title}</strong>
+            <strong dir="auto" className="block truncate text-right text-base">{title}</strong>
             {user?.username&&<bdi dir="ltr" className="block truncate text-right text-xs text-dark-300">@{user.username}</bdi>}
         </span>
-        <Pencil aria-hidden="true" size={16} className="shrink-0 text-primary-200"/>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary-500/10 text-primary-200 group-hover:bg-primary-500/20"><Pencil aria-hidden="true" size={19}/></span>
     </button>;
 }
 function StorageSummary({storage}:{storage?:StorageStats}) {
     const percent = storage && storage.limit>0 ? Math.min(100, storage.total_size/storage.limit*100) : null;
-    return <div className="flex min-h-14 min-w-0 items-center gap-3 px-3 py-2.5">
-        <span className="grid h-11 w-11 shrink-0 place-items-center text-primary-300"><HardDrive aria-hidden="true" size={19}/></span>
-        <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
-                <span className="text-dark-300">فضای استفاده‌شده</span>
-                <strong>{storage?formatFileSize(storage.total_size):'…'}{storage&&storage.limit>0&&<span className="font-normal text-dark-300"> از {formatFileSize(storage.limit)}</span>}</strong>
+    return <div className="flex min-h-24 min-w-0 items-center gap-3 p-4">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary-500/10 text-primary-200"><HardDrive aria-hidden="true" size={23}/></span>
+        <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+                <strong className="text-sm">فضای استفاده‌شده</strong>
+                {storage&&<span className="text-xs text-dark-300">{toPersianDigits(String(storage.total_files))} فایل</span>}
             </div>
-            {percent!==null&&<div role="progressbar" aria-label="فضای استفاده‌شده از سهمیه" aria-valuenow={Math.round(percent)} className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.08]"><div className="h-full rounded-full bg-primary-400/70" style={{width:`${percent}%`}}/></div>}
+            {percent!==null&&<div role="progressbar" aria-label="فضای استفاده‌شده از سهمیه" aria-valuenow={Math.round(percent)} className="h-2 overflow-hidden rounded-full bg-white/[.09]"><div className="h-full rounded-full bg-primary-400" style={{width:percent+'%'}}/></div>}
+            <div className="flex flex-wrap justify-between gap-1 text-xs text-dark-200">
+                <span>{storage?toPersianDigits(formatFileSize(storage.total_size)):'…'}{storage&&storage.limit>0&&<> از {toPersianDigits(formatFileSize(storage.limit))}</>}</span>
+                {percent!==null&&<strong className="text-primary-200">{Math.round(percent).toLocaleString('fa-IR')}٪</strong>}
+            </div>
         </div>
     </div>;
 }

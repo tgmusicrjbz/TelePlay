@@ -32,7 +32,7 @@ it('edits only specified fields when reviewing all uploads',async()=>{
 it('saves a single new name without approving or clearing a caption',async()=>{
     const post=await openQueue();
     fireEvent.click(screen.getByLabelText('ویرایش 1.txt'));
-    fireEvent.change(screen.getByDisplayValue('1.txt'),{target:{value:'new.txt'}});
+    fireEvent.change(screen.getByDisplayValue('1'),{target:{value:'new'}});
     fireEvent.click(screen.getByText('فقط ذخیره'));
     await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{
         ids:[1],action:'edit',file_name:'new.txt',
@@ -67,4 +67,18 @@ it('clears every tag only on the selected files after saving',async()=>{
     await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{
         ids:[1,2],action:'edit',tags:[],tag_mode:'replace',
     }));
+});
+
+it('allows editing another file while the first save is pending',async()=>{
+    const post=await openQueue();
+    let finish!:()=>void;
+    post.mockImplementationOnce(()=>new Promise(resolve=>{finish=()=>resolve({data:{count:1}})}));
+    fireEvent.click(screen.getByLabelText('ویرایش 1.txt'));
+    fireEvent.change(screen.getByLabelText('نام فایل'),{target:{value:'part.2.txt'}});
+    fireEvent.click(screen.getByText('فقط ذخیره'));
+    await screen.findByText('در حال ثبت');
+    expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{ids:[1],action:'edit',file_name:'part.2.txt'});
+    fireEvent.click(screen.getByLabelText('ویرایش 2.txt'));
+    finish();
+    await waitFor(()=>expect(screen.getByDisplayValue('2')).toBeTruthy());
 });

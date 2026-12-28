@@ -160,3 +160,18 @@ def test_foreground_lookup_prefers_saved_or_embedded_lyrics_and_skips_hidden(mon
     match.assert_not_called()
     assert asyncio.run(read()) == "یافت شد"
     match.assert_awaited_once_with(file, performer="نمونه", title=None)
+
+def test_filename_and_free_text_fallback(monkeypatch):
+    from app import lyrics_sources as sources
+    import json
+    name = "01 - خواننده_-_اثر نمونه (320 kbps).mp3"
+    artist = sources.filename_artist(name)
+    assert artist == "خواننده"
+    assert sources.track_title(name, artist) == "اثر نمونه"
+    assert sources.filename_artist("recording.mp3") is None
+    candidate = dict(id=1, trackName="اثر نمونه", artistName=artist, duration=120,
+                     instrumental=False, plainLyrics="متن آزمایشی")
+    read = Mock(side_effect=[(b"[]", ""), (json.dumps([candidate]).encode(), "")])
+    monkeypatch.setattr(sources, "read_source", read)
+    assert sources.lookup_lyrics(name, artist, 120).text == "متن آزمایشی"
+    assert read.call_count == 2

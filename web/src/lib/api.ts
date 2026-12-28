@@ -643,19 +643,29 @@ export interface AudioInfo {
     lyrics: string | null;
 }
 
+const recentArtists=new Map<string,string>();
 export function useAudioInfo(file?: TelegramFile | null, findLyrics=false) {
     const id = file?.file_type === 'audio' ? file.id : 0;
     const client=useQueryClient();
     const key=['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id];
     const cached=client.getQueryData<AudioInfo>(key);
     const lookup=findLyrics&&!file?.is_hidden;
+    // Keep only the track identity in this tab. Never store lyrics or vault metadata.
+    const memoKey=id>0&&!file?.is_hidden&&file?.file_unique_id&&key[1]
+        ? JSON.stringify([...key,file.file_name]) : null;
+    const remembered=memoKey?recentArtists.get(memoKey):undefined;
     return useQuery({
         queryKey: lookup?[...key,'lookup']:key,
         initialData:lookup&&cached?.lyrics?cached:undefined,
-        placeholderData:lookup?cached:undefined,
+        placeholderData:(lookup?cached:undefined)??(remembered?{artist:remembered,lyrics:null}:undefined),
         enabled: id > 0 && Boolean(localStorage.getItem('access_token')),
         queryFn: async ({signal}) => {
             const {data}=await api.get<AudioInfo>(`/stream/${id}/audio-info`, {signal, timeout: 30000, params:lookup?{lookup:true}:undefined});
+            if(memoKey&&!signal.aborted){
+                recentArtists.delete(memoKey);
+                if(data.artist)recentArtists.set(memoKey,data.artist);
+                if(recentArtists.size>100)recentArtists.delete(recentArtists.keys().next().value!);
+            }
             if(lookup&&data.lyrics&&!signal.aborted)client.setQueryData(key,data);
             return data;
         },
@@ -775,21 +785,34 @@ const updateCachedProfile=(client:ReturnType<typeof useQueryClient>,state:Profil
         const next={...current,...state};syncCurrentAccount(next);return next;
     });
 };
-export const useUpdateDisplayName=()=>{
+function useProfileChange<T, R extends ProfilePhotoState|Pick<User,'display_name'>>(
+    field:'name'|'photo', send:(value:T)=>Promise<R>
+){
     const client=useQueryClient();
+    const account=localStorage.getItem('komod-current-account');
+    const isCurrent=()=>account===localStorage.getItem('komod-current-account');
     return useMutation({
-        mutationFn:async(display_name:string)=>(await api.patch<{display_name:string}>('/accounts/profile',{display_name})).data,
-        onSuccess:state=>updateCachedProfile(client,state)
+        scope:{id:'profile-'+account+'-'+field},
+        mutationFn:async(value:T)=>{
+            if(!isCurrent())throw new Error('Account changed');
+            return send(value);
+        },
+        onSuccess:state=>{if(isCurrent())updateCachedProfile(client,state)},
     });
-};
-export const useUpdateProfilePhoto=()=>{const client=useQueryClient();return useMutation({
-    mutationFn:async(file:globalThis.File)=>{const form=new FormData();form.append('upload',file,file.name);return (await api.post<ProfilePhotoState>('/accounts/profile-photo',form)).data},
-    onSuccess:state=>updateCachedProfile(client,state),
-})};
-export const useDeleteProfilePhoto=()=>{const client=useQueryClient();return useMutation({
-    mutationFn:async()=>{await api.delete('/accounts/profile-photo');return {has_profile_photo:false,profile_photo_updated_at:null} satisfies ProfilePhotoState},
-    onSuccess:state=>updateCachedProfile(client,state),
-})};
+}
+
+export const useUpdateDisplayName=()=>useProfileChange('name',async(display_name:string)=>
+    (await api.patch<{display_name:string}>('/accounts/profile',{display_name})).data
+);
+export const useUpdateProfilePhoto=()=>useProfileChange('photo',async(file:globalThis.File)=>{
+    const form=new FormData();
+    form.append('upload',file,file.name);
+    return (await api.post<ProfilePhotoState>('/accounts/profile-photo',form)).data;
+});
+export const useDeleteProfilePhoto=()=>useProfileChange('photo',async(_:void)=>{
+    await api.delete('/accounts/profile-photo');
+    return {has_profile_photo:false,profile_photo_updated_at:null} satisfies ProfilePhotoState;
+});
 
 export const useSuggestFileMetadata = () => useMutation({
     mutationFn: async (id:number) => (await api.post<FileMetadataSuggestion>(`/files/${id}/ai-metadata`)).data,

@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime, timedelta
 import logging
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 
 from . import telegram
 from .database import async_session
@@ -23,9 +23,12 @@ eligible = (
 
 async def backfill_one(target: File | None = None, *, performer: str | None = None, title: str | None = None) -> bool:
     now = datetime.utcnow()
-    lease = now + timedelta(hours=6)
+    lease = now + timedelta(minutes=5 if target is not None else 360)
     due = or_(File.lyrics_lookup_after.is_(None), File.lyrics_lookup_after <= now)
     if target is not None:
+        # Old misses were deferred for 30 days. Respect active leases and explicit opt-outs.
+        due = or_(due, and_(File.lyrics_lookup_after > now + timedelta(hours=6),
+                            File.lyrics_lookup_after <= now + timedelta(days=30)))
         # Keep a foreground lookup tied to the exact record authorized by the caller.
         due = due & (File.id == target.id) & (File.user_id == target.user_id) & (
             File.file_unique_id == target.file_unique_id
@@ -52,7 +55,8 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
         if not claimed.rowcount:
             return True
 
-    values = {"lyrics_lookup_after": now + timedelta(days=30), "updated_at": File.updated_at}
+    retry_after = timedelta(minutes=10) if target is not None else timedelta(days=30)
+    values = {"lyrics_lookup_after": now + retry_after, "updated_at": File.updated_at}
     message = None
     artist = file.artist or performer
     name = title or file.file_name
@@ -69,7 +73,7 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
     match = None
     if artist:
         match = await asyncio.wait_for(
-            asyncio.to_thread(lookup_lyrics, name, artist, file.duration), timeout=12
+            asyncio.to_thread(lookup_lyrics, name, artist, file.duration), timeout=14
         )
     if match and match.text:
         # A foreground lookup already read the tags for this exact track.

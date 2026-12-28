@@ -1,3 +1,4 @@
+import { useAppStore } from '../lib/store';
 import { useEffect, useState } from 'react';
 import { Image, Upload } from 'lucide-react';
 import { api, useFiles, useUpdateDisplayName, useUpdateProfilePhoto, type TelegramFile } from '../lib/api';
@@ -79,16 +80,19 @@ export default function ProfileEditor({name,close}:{name:string;close:()=>void})
         }catch{setError('خواندن عکس انجام نشد. عکس دیگری انتخاب کن.')}
         finally{setBusy(false)}
     }
-    async function save(){
-        setBusy(true);setError('');
-        try{
-            if(photo){await upload.mutateAsync(photo);setPhoto(undefined);setPreview('')}
-            if(draft.trim()!==name)await rename.mutateAsync(draft.trim());
-            close();
-        }catch{setError('ذخیره کامل نشد. دوباره تلاش کن.')}
-        finally{setBusy(false)}
+    const toast=useAppStore(state=>state.addToast);
+    function save(){
+        const changes=[];
+        if(photo) changes.push(upload.mutateAsync(photo));
+        if(draft.trim()!==name) changes.push(rename.mutateAsync(draft.trim()));
+        close();
+        void Promise.allSettled(changes).then(results=>{
+            const failed=results.filter(result=>result.status==='rejected').length;
+            if(failed) toast(failed===results.length?'ذخیرهٔ پروفایل انجام نشد. دوباره تلاش کن.':'بخشی از تغییرات پروفایل ذخیره نشد. نام و عکس را بررسی کن.','error');
+            else toast('تغییرات پروفایل ذخیره شد.','success');
+        });
     }
-    return <ModalShell title="ویرایش پروفایل" onClose={()=>{if(!busy)close()}} fitVisualViewport
+    return <ModalShell title="ویرایش پروفایل" onClose={close} fitVisualViewport
         footer={<button className="btn-primary w-full" onClick={()=>void save()} disabled={busy||!draft.trim()||(!photo&&draft.trim()===name)}>{busy?'در حال آماده‌سازی…':'ذخیره تغییرات'}</button>}>
         <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
             {preview&&<img src={preview} className="mx-auto h-24 w-24 rounded-full object-cover" alt="عکس انتخابی"/>}

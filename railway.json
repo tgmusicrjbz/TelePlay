@@ -3,6 +3,6 @@
   "deploy": {
     "healthcheckPath": "/ready",
     "healthcheckTimeout": 300,
-    "drainingSeconds": "30"
+    "drainingSeconds": 30
   }
 }

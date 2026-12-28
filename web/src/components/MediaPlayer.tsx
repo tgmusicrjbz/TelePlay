@@ -693,7 +693,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
-    const { data: audioInfo, isFetching: fetchingArtist, isError: textError } = useAudioInfo(file,showCaption&&!isVideo);
+    const { data: audioInfo, isFetching: fetchingArtist, isError: textError, refetch: retryAudio } = useAudioInfo(file,showCaption&&!isVideo);
     const [editingLyrics,setEditingLyrics]=useState(false);
     useEffect(()=>setEditingLyrics(false),[playbackEntryKey,isMinimized]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
@@ -1356,8 +1356,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         restoreBounds.current=(chatDock?.firstElementChild??containerRef.current)?.getBoundingClientRect();
         setMinimized(false);
     };
-    const normalizedFileName = (extendedFile?.file_name || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
-    const cleanFileName = withoutFileExtension(normalizedFileName);
+    const currentName = extendedFile?.id===file.id && extendedFile.file_unique_id===file.file_unique_id ? extendedFile.file_name : file.file_name;
+    const normalizedFileName = (currentName || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
+    const cleanFileName = useMemo(()=>withoutFileExtension(normalizedFileName),[normalizedFileName]);
     const playlistName = file._playlistId && queueSource === 'playlist'
         ? queryClient.getQueryData<PlaylistSummary>(['playlists', file._playlistId])?.name
         : undefined;
@@ -1392,6 +1393,15 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         up: restoreFromMinimized,
     });
     const upcoming=next===null?null:playQueue[next];
+    const upcomingId=!economy&&!isVideo&&isPlaying&&upcoming?.file_type==='audio'&&!upcoming.is_hidden&&
+        !upcoming.offlineBlob&&!upcoming.stream_url.startsWith('blob:')?upcoming.id:0;
+    useEffect(()=>{
+        if(upcomingId<=0||upcomingId===file.id||!navigator.onLine)return;
+        void queryClient.prefetchQuery({
+            queryKey:['file',upcomingId], staleTime:60_000,
+            queryFn:async({signal})=>(await api.get<TelegramFile>('/files/'+upcomingId,{signal})).data,
+        });
+    },[upcomingId,file.id,queryClient]);
     useAudioInfo(!economy&&!isVideo&&isPlaying&&upcoming&&!upcoming.artist&&!upcoming.is_hidden?upcoming:null);
     const coverSwipe = useCoverSwipe(playbackEntryKey,
         !inline && !isVideo && !controlsLocked && !openPanel && playQueue.length > 1,
@@ -2136,10 +2146,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
 
             {editingLyrics&&!isMinimized&&<ModalShell title="متن و همگام‌سازی" subtitle={cleanFileName} onClose={()=>setEditingLyrics(false)} zIndex={310} fitVisualViewport>
-                <LyricsEditor key={file.id} file={file} info={audioInfo} onSaved={()=>setEditingLyrics(false)} onCancel={()=>setEditingLyrics(false)}
+                <LyricsEditor key={file.id} file={file} caption={caption} info={audioInfo} onSaved={()=>setEditingLyrics(false)} onCancel={()=>setEditingLyrics(false)}
                     playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>
             </ModalShell>}
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
+                onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>{setShowCaption(false);setEditingLyrics(true)}:undefined}
+                onRetry={file.id>0?()=>void retryAudio():undefined}
                 audio={!isVideo} lyricsFirst={lyricsFirst} loading={fetchingArtist} failed={textError} label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
                 time={safeCurrentTime} onSeek={commitSeek} lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
