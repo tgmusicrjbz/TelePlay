@@ -1,3 +1,4 @@
+import SectionGuide from './SectionGuide';
 import { AutoTextarea } from './AutoTextarea';
 import { constrainedNetwork } from '../lib/networkQuality';
 import {rootDefault} from '../lib/visualDefaults';
@@ -1881,6 +1882,7 @@ export default function FileBrowser() {
                         {inSettings&&(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
                             <ArrowLeftRight aria-hidden="true" className="h-5 w-5"/>
                         </button>}
+                        <SectionGuide key={activeSection} section={activeSection} />
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (

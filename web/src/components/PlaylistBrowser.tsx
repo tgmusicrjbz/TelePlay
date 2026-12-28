@@ -182,7 +182,7 @@ function PlaylistIndex() {
         <header className="mb-3 flex min-h-11 items-center justify-between gap-2">
             <h1 className="text-xl font-black sm:text-2xl">{showRecent ? featured?'منتخب‌ها':'تازه‌ها' : 'پلی‌لیست‌ها'}</h1>
             {playlists.length>0&&<button className="btn-icon ml-auto" aria-label="انتخاب و ترتیب کاورها" title="انتخاب و ترتیب کاورها" onClick={()=>setPicking(true)}><Settings2 size={19}/></button>}
-            {!readOnlyWorkspace && <button type="button" onClick={() => setCreating(true)} className="flex min-h-11 items-center gap-1.5 rounded-full bg-primary-500/15 px-4 text-sm font-bold text-primary-200 hover:bg-primary-500/25">
+            {!readOnlyWorkspace && <button data-guide="create-playlist" type="button" onClick={() => setCreating(true)} className="flex min-h-11 items-center gap-1.5 rounded-full bg-primary-500/15 px-4 text-sm font-bold text-primary-200 hover:bg-primary-500/25">
                 <Plus aria-hidden="true" className="h-4 w-4"/>ساخت پلی‌لیست
             </button>}
         </header>

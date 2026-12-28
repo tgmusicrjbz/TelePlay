@@ -80,7 +80,7 @@ export default function DownloadsPage() {
           </div>
           <button type="button" onClick={() => setStorageOpen(true)} title="مدیریت حافظه" aria-label="مدیریت حافظه"
               className="btn-icon shrink-0"><HardDriveDownload className="h-5 w-5"/></button>
-          <button type="button" onClick={() => setPlaylistEditor('new')} className="btn-primary flex h-10 shrink-0 items-center gap-1.5 px-3 text-xs">
+          <button data-guide="offline-playlist" type="button" onClick={() => setPlaylistEditor('new')} className="btn-primary flex h-10 shrink-0 items-center gap-1.5 px-3 text-xs">
               <Plus className="h-4 w-4"/>پلی‌لیست آفلاین
           </button>
       </header>
