@@ -1927,6 +1927,22 @@ async def list_files(
     )
 
 
+@router.get("/bootstrap")
+async def library_bootstrap(
+    request: Request, folder_sort: Optional[str] = None, file_sort: Optional[str] = None,
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+):
+    """Resolve the default drawer and first page under one authorization check."""
+    from .folders import list_folders
+    folders = await list_folders(parent_id=None, sort=folder_sort, db=db,
+                                 current_user=current_user, request=request)
+    default_id = next((folder.id for folder in folders if folder.is_default), None)
+    page = await list_files(folder_id=default_id, file_type=None, search=None,
+                            page=1, per_page=50, sort=file_sort, all_levels=False,
+                            db=db, current_user=current_user, request=request)
+    return {"folders": folders, "page": page, "folder_id": default_id}
+
+
 @router.get("/recent", response_model=FileListResponse)
 async def get_recent_files(
     limit: int = Query(20, ge=1, le=100),

@@ -311,7 +311,7 @@ def test_stream_range_validator_tracks_actual_media(monkeypatch):
         monkeypatch.setattr(routes, "release_read", AsyncMock())
 
         async def get(offset):
-            request = Request({"type": "http", "headers": [(b"range", f"bytes={offset}-{offset+99}".encode())]})
+            request = Request({"type": "http", "query_string": b"", "headers": [(b"range", f"bytes={offset}-{offset+99}".encode())]})
             response = await routes.stream_file(8, request, None, NS(id=2), 0, 0)
             assert response.status_code == 206
             return response.headers.get("etag")

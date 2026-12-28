@@ -9,13 +9,12 @@ import traceback
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
+from .static_assets import ReleaseAssets
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from urllib.parse import urlencode
 import os
@@ -291,10 +290,12 @@ async def track_unexpected_errors(request: Request, call_next):
             content={"detail": "یک خطای پیش‌بینی‌نشده رخ داد.", "error_id": request_id},
             headers={"X-Request-ID": request_id},
         )
-    if response.status_code >= 500:
+    if response.status_code >= 500 and request.url.path != "/ready":
         logger.error("Server error response [%s] %s %s -> %s", request_id, request.method, request.url.path, response.status_code)
         await persist_error_log(request_id, request.method, request.url.path, f"HTTP {response.status_code} response")
     response.headers["X-Request-ID"] = request_id
+    if request.url.path == "/health":
+        response.headers["Cache-Control"] = "no-store"
     duration_ms = (time.perf_counter() - started_at) * 1000
     response.headers["Server-Timing"] = f'app;dur={duration_ms:.1f}'
     if duration_ms >= 1500 and not request.url.path.startswith("/api/stream/"):
@@ -316,12 +317,15 @@ allowed_origins = [
     "capacitor://localhost",  # Reserved for a future iOS build
 ]
 
+if os.getenv("RAILWAY_SERVICE_ID") == "9f178acf-b587-4be0-b450-0288eb227d39":
+    allowed_origins.extend(["https://komod.rjbzmhd.ir", "https://komod.up.railway.app"])
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "Range", "X-Workspace-User", "X-Komod-Device-ID", "X-Komod-Device-Model"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Range", "X-Workspace-User", "X-Komod-Device-ID", "X-Komod-Device-Model", "X-Komod-Vault-Token"],
     expose_headers=["ETag", "Content-Range", "Accept-Ranges", "Content-Length", "X-Request-ID", "X-Komod-OTP-Required", "Server-Timing"],
 )
 
@@ -375,8 +379,11 @@ async def readiness():
     """Report readiness only when the core database dependency accepts queries."""
     started = time.perf_counter()
     try:
-        async with engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
+        async with asyncio.timeout(8):
+            async with engine.connect() as connection:
+                connected = time.perf_counter()
+                await connection.execute(text("SELECT 1"))
+                queried = time.perf_counter()
     except Exception:
         logger.warning("Readiness database probe failed", exc_info=True)
         return JSONResponse(
@@ -388,6 +395,8 @@ async def readiness():
         content={
             "status": "ready",
             "database": "ok",
+            "checkout_ms": round((connected - started) * 1000, 2),
+            "query_ms": round((queried - connected) * 1000, 2),
             "latency_ms": round((time.perf_counter() - started) * 1000, 2),
         },
         headers={"Cache-Control": "no-store"},
@@ -411,7 +420,7 @@ async def receive_shared_link(
 if os.path.exists("app/static/assets"):
     # Compress only the built frontend. Media streams and range requests
     # must keep their original byte offsets and streaming behavior.
-    assets = GZipMiddleware(StaticFiles(directory="app/static/assets"), minimum_size=1024, compresslevel=5)
+    assets = ReleaseAssets(directory="app/static/assets")
     app.mount("/assets", assets, name="assets")
 
 # ... (API routers are included above) ...

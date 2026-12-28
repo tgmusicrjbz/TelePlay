@@ -52,7 +52,7 @@ async def validate_folder_cover(db: AsyncSession, user_id: int, file_id: int | N
     return cover.id
 
 
-async def ensure_default_folder(db: AsyncSession, user_id: int) -> Folder:
+async def ensure_default_folder(db: AsyncSession, user_id: int, *, commit_changes: bool = False) -> Folder:
     """Create the system drawer once and migrate legacy root files into it."""
     # Existing libraries usually need neither a write nor a per-user lock.
     ready = await db.scalar(select(Folder).where(
@@ -80,6 +80,8 @@ async def ensure_default_folder(db: AsyncSession, user_id: int) -> Folder:
         File.user_id == user_id, File.folder_id.is_(None)
     ).values(folder_id=folder.id))
     await db.flush()
+    if commit_changes:
+        await db.commit()
     return folder
 
 
@@ -104,8 +106,7 @@ async def resolve_incoming_folder(db: AsyncSession, user: User, file_type: str) 
 async def get_all_folder_counts(db: AsyncSession, user_id: int, include_hidden: bool = False, *, media_only: bool = False, allowed=None) -> dict[int, int]:
     # Aggregate files once, then roll up direct counts from leaves to roots.
     # Include hidden branches in the hierarchy to preserve the original semantics.
-    parents = dict((await db.execute(select(Folder.id, Folder.parent_id).where(Folder.user_id == user_id))).all())
-    direct = select(File.folder_id, func.count()).where(
+    direct = select(File.folder_id, func.count().label("total")).where(
         File.user_id == user_id, File.folder_id.is_not(None), File.is_embedded.is_(False),
     )
     if not include_hidden:
@@ -117,7 +118,14 @@ async def get_all_folder_counts(db: AsyncSession, user_id: int, include_hidden: 
         direct = direct.where(File.file_type.in_(("audio", "video")), File.id.not_in(excluded))
         if allowed is not None:
             direct = direct.where(File.folder_id.in_(allowed))
-    counts = dict((await db.execute(direct.group_by(File.folder_id))).all())
+    totals = direct.group_by(File.folder_id).subquery()
+    rows = (await db.execute(
+        select(Folder.id, Folder.parent_id, totals.c.total)
+        .outerjoin(totals, totals.c.folder_id == Folder.id)
+        .where(Folder.user_id == user_id)
+    )).all()
+    parents = {key: parent for key, parent, _ in rows}
+    counts = {key: total for key, _, total in rows if total}
     children = dict.fromkeys(parents, 0)
     for parent in parents.values():
         if parent in children:
@@ -213,8 +221,7 @@ async def list_folders(
 ):
     """List drawers with recursive file counts."""
     if parent_id is None:
-        await ensure_default_folder(db, current_user.id)
-        await db.commit()
+        await ensure_default_folder(db, current_user.id, commit_changes=True)
     stmt = select(Folder).where(Folder.user_id == current_user.id)
     scope = workspace_scope(request)
     if scope and (scope["folder_ids"] or scope["file_ids"]):
@@ -276,8 +283,7 @@ async def get_folder_tree(
     media_only: bool = False,
 ):
     """Get the complete drawer tree with recursive counts."""
-    await ensure_default_folder(db, current_user.id)
-    await db.commit()
+    await ensure_default_folder(db, current_user.id, commit_changes=True)
     stmt = select(Folder).where(Folder.user_id == current_user.id)
     scope = workspace_scope(request)
     if scope and (scope["folder_ids"] or scope["file_ids"]):

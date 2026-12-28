@@ -4,6 +4,9 @@ Multi-client parallel streaming for maximum download speed.
 """
 import asyncio
 import logging
+from collections import OrderedDict
+from time import monotonic
+from weakref import WeakValueDictionary
 from typing import AsyncGenerator
 from contextlib import aclosing
 
@@ -22,6 +25,43 @@ logger.setLevel(logging.INFO)
 
 # Global semaphores to limit concurrency per client across all streams
 _client_semaphores = {}
+
+
+class _Read:
+    """Share one Telegram read while consumers overlap, without orphan tasks."""
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.data = None
+
+
+_inflight = WeakValueDictionary()
+_prefixes = OrderedDict()
+
+
+async def _read_chunk(key, index, fetch):
+    # The route authorizes each request and supplies the actual Telegram
+    # identity. Never retain vault media, public shares or unidentified data.
+    if not key:
+        return await fetch(index)
+    limit = settings.media_prefix_cache_mib
+    if index == 0 and limit:
+        cached = _prefixes.get(key)
+        if cached and cached[0] > monotonic():
+            _prefixes.move_to_end(key)
+            return cached[1]
+        _prefixes.pop(key, None)
+    active = _inflight.setdefault((key, index), _Read())
+    async with active.lock:
+        if active.data is None:
+            data = await fetch(index)
+            if not data:
+                raise RuntimeError("Empty Telegram chunk")
+            active.data = data
+            if index == 0 and limit and len(data) == min(key[-1], 1 << 20):
+                _prefixes[key] = (monotonic() + 180, data)
+                while len(_prefixes) > limit:
+                    _prefixes.popitem(last=False)
+        return active.data
 
 def get_client_semaphore(client_index: int) -> asyncio.Semaphore:
     if client_index not in _client_semaphores:
@@ -49,6 +89,7 @@ async def parallel_stream_generator(
     primary_client: Client | None = None,
     chunk_size: int = 1024 * 1024,
     concurrency: int = None,
+    cache_key: tuple | None = None,
 ):
     """
     Fetch file chunks in parallel using the client pool.
@@ -128,7 +169,7 @@ async def parallel_stream_generator(
         for index in range(start, stop):
             for pos in range(index, min(stop, index + window)):
                 if pos not in pending:
-                    pending[pos] = asyncio.create_task(fetch(pos))
+                    pending[pos] = asyncio.create_task(_read_chunk(cache_key, pos, fetch))
             yield await pending[index]
             del pending[index]
     finally:
@@ -143,6 +184,7 @@ async def stream_file(
     message,
     from_bytes: int,
     until_bytes: int,
+    *, cache_key: tuple | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Stream a file range using the multi-client pool."""
     CHUNK_SIZE = 1024 * 1024
@@ -154,7 +196,7 @@ async def stream_file(
     logger.debug("Streaming %d-%d (%d bytes)", from_bytes, until_bytes, total_bytes_needed)
 
     async with aclosing(parallel_stream_generator(
-        message, from_bytes, total_bytes_needed, primary_client=client
+        message, from_bytes, total_bytes_needed, primary_client=client, cache_key=cache_key
     )) as chunks:
         async for chunk in chunks:
             if bytes_to_skip > 0:

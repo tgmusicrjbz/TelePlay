@@ -117,6 +117,7 @@ class Settings(BaseSettings):
     # new containers during a deployment.
     db_pool_size: int = 2
     db_max_overflow: int = 0
+    media_prefix_cache_mib: int = Field(24, ge=0, le=256)
     
     
     # JWT

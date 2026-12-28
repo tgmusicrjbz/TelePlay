@@ -13,7 +13,11 @@ RUN npm ci
 
 # Copy frontend source code
 COPY web/ ./
+ARG VITE_KOMOD_BACKUP_ORIGIN=https://komod.up.railway.app
 RUN npm run build
+# Railway scopes BuildKit cache IDs to this service. A cold cache is safe.
+RUN --mount=type=cache,id=s/9f178acf-b587-4be0-b450-0288eb227d39-/komod-assets,target=/komod-assets,sharing=locked \
+    node scripts/package-assets.mjs dist /komod-assets
 
 
 # ----------------------------

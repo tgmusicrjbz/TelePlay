@@ -12,7 +12,7 @@ import { AppearancePicker, AccentSettings, DesignSwitch } from './AppearanceSett
 import HeaderBreadcrumb from './HeaderBreadcrumb';
 import { avatarInitial, toPersianDigits } from '../lib/uiText';
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, ArrowRightLeft, Warehouse, Cloud, CloudOff, X, XCircle } from 'lucide-react';
+import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Inbox, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, ArrowRightLeft, Warehouse, Cloud, CloudOff, X, XCircle } from 'lucide-react';
 import { AdminUser, Folder, PublicShareItem, StorageStats, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
@@ -33,7 +33,7 @@ import { quickAccessChanged } from '../lib/quickAccess';
 
 import { useQuery } from '@tanstack/react-query';
 import BotInbox from './BotInbox';
-import { Inbox } from 'lucide-react';
+import { createPortal } from 'react-dom';
 
 const TagSettingsPanel=lazy(()=>import('./TagSettingsPanel'));
 const TagDisplaySettingsPanel=lazy(()=>import('./TagSettingsPanel').then(module=>({default:module.TagDisplaySettingsPanel})));
@@ -54,6 +54,10 @@ const HelpCenter=lazy(()=>import('./HelpCenter'));
 const MediaStudioPage=lazy(()=>import('./MediaStudioPage'));
 
 type SettingsView = 'home' | 'accounts' | 'security' | 'sessions' | 'access' | 'storage' | 'files' | 'links' | 'appearance' | 'markdown' | 'shortcuts' | 'admin' | 'admin-users' | 'admin-groups' | 'admin-messages' | 'admin-captions' | 'admin-ai-models' | 'admin-instagram' | 'tags' | 'transfers' | 'tts' | 'studio' | 'help';
+const shortcutIcons:Partial<Record<SettingsView,typeof Grid2X2>>={
+    appearance:Palette, files:FolderPlus, tts:AudioLines, sessions:MonitorSmartphone, security:KeyRound,
+    storage:Database, markdown:BookOpen, transfers:ListRestart, links:Globe2, tags:Tags, shortcuts:Keyboard, accounts:Users,
+};
 type SettingsHomeLayout = 'cards' | 'list' | 'compact';
 type Permission = 'read' | 'write';
 type SavedColor = { color: string; name: string };
@@ -102,7 +106,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         return requested && settingsViews.includes(requested) && (requested !== 'shortcuts' || supportsDesktopShortcuts()) ? requested : 'home';
     });
     useEffect(() => { if (!desktopShortcuts) setView(current => current === 'shortcuts' ? 'home' : current); }, [desktopShortcuts]);
-    const {data:inboxCount}=useQuery({
+    const {data:inboxCount=0}=useQuery({
         queryKey:['bot-inbox-count'], enabled:ownCabinet && view==='home', retry:false, refetchInterval:60000,
         queryFn:async ()=>(await api.get<number>('/accounts/bot-inbox/count')).data,
     });
@@ -431,26 +435,44 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         setSearchOpen(false);
         requestAnimationFrame(()=>searchButton.current?.focus());
     };
+    const inboxTitle=inboxCount ? `ورودی‌های ربات، ${inboxCount.toLocaleString('fa-IR')} مورد در انتظار تأیید` : 'ورودی‌های ربات';
+    const accountActions=<div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <button type="button" title="تعویض حساب" aria-label="تعویض حساب" data-contextual-tooltip
+            className="btn-icon !h-11 !w-11 text-primary-200" onClick={()=>{setActiveSubsection(null);setView('accounts')}}>
+            <Users size={20}/>
+        </button>
+        {ownCabinet&&<button type="button" title={inboxTitle} aria-label="ورودی‌های ربات" aria-haspopup="dialog" aria-expanded={inboxOpen}
+            data-contextual-tooltip className="btn-icon relative !h-11 !w-11 text-primary-200" onClick={()=>setInboxOpen(true)}>
+            <Inbox size={20}/>
+            {inboxCount>0&&<span dir="ltr" className="absolute left-0 top-0 min-w-4 rounded-full bg-primary-500 px-1 text-center text-[10px] font-bold leading-4 text-white">
+                {inboxCount>99?'۹۹+':inboxCount.toLocaleString('fa-IR')}
+            </span>}
+        </button>}
+    </div>;
     const groups = [
         { title: "نمای کلی", text: "حساب و میان‌برها", icon: <Grid2X2/>, content: <>
-            <section className="page-heading overflow-hidden rounded-2xl border border-white/[.07] bg-gradient-to-bl from-primary-500/[.12] via-dark-900/80 to-dark-950/85">
-                <div className="grid min-w-0 divide-y divide-white/[.07] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+            <section className="settings-surface overflow-hidden">
+                <div className="grid min-w-0 divide-y divide-white/[.07] sm:grid-cols-2 sm:divide-x sm:divide-x-reverse sm:divide-y-0">
                     <ProfileSummaryCard user={user} title={displayName} edit={()=>setProfileOpen(true)}/>
                     <button className="min-w-0 text-right hover:bg-white/[.05]" onClick={()=>setView('storage')}><StorageSummary storage={storage}/></button>
                 </div>
-                {user?.is_admin && <div className="border-t border-white/[.07] px-3 py-2">
+                {user?.is_admin && <div className="border-t border-white/[.07] px-3 py-1 [&>div]:mt-0">
                     <AdminVersionCard compact/>
                 </div>}
             </section>
-            {visibleQuickSettings.length>0&&<section aria-label="دسترسی سریع تنظیمات" className="min-w-0">
-
-                <div className="min-w-0">
-                <div className="grid min-w-0 grid-cols-2 gap-2">{visibleQuickSettings.map(target=>{const item=settingsSearchIndex.find(entry=>entry.view===target)!;return <button type="button" key={target} data-contextual-tooltip onClick={()=>setView(target)} title={item.title} aria-label={item.title} className="flex min-h-24 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-primary-400/15 bg-primary-500/[.06] p-3 text-center text-sm font-semibold text-primary-100 hover:bg-primary-500/[.12]"><span className="shrink-0 [&>svg]:h-6 [&>svg]:w-6">{target==='appearance'?<Palette/>:target==='files'?<FolderPlus/>:target==='tts'?<AudioLines/>:target==='sessions'?<MonitorSmartphone/>:target==='security'?<KeyRound/>:target==='storage'?<Database/>:target==='markdown'?<BookOpen/>:target==='transfers'?<ListRestart/>:target==='links'?<Globe2/>:target==='tags'?<Tags/>:target==='shortcuts'?<Keyboard/>:target==='accounts'?<Users/>:<Grid2X2/>}</span>{!quickIconOnly&&<span className="min-w-0 break-words leading-5 [overflow-wrap:anywhere]">{item.title}</span>}</button>})}</div>
-
-                </div>
-
+            {visibleQuickSettings.length>0&&<section aria-label="دسترسی سریع تنظیمات"
+                className={quickIconOnly?'flex flex-wrap gap-2':'grid min-w-0 auto-rows-fr grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6'}>
+                {visibleQuickSettings.map(target=>{
+                    const item=settingsSearchIndex.find(entry=>entry.view===target)!;
+                    const Icon=shortcutIcons[target]||Grid2X2;
+                    return <button type="button" key={target} data-contextual-tooltip onClick={()=>setView(target)}
+                        title={item.title} aria-label={item.title}
+                        className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-primary-400/15 bg-primary-500/[.06] text-center text-xs font-medium text-primary-100 hover:bg-primary-500/[.12] ${quickIconOnly?'h-11 w-11':'min-h-16 px-1 py-2'}`}>
+                        <Icon aria-hidden="true" size={19} className="shrink-0"/>
+                        {!quickIconOnly&&<span className="max-w-full leading-4 [overflow-wrap:anywhere]">{item.title}</span>}
+                    </button>;
+                })}
             </section>}
-
         </> },
         { title: "حساب و امنیت", text: "ورود، دستگاه‌ها و دسترسی دیگران", icon: <Shield/>, content: <>
                 <SettingsButton layout={homeLayout} icon={<Users/>} title="حساب‌ها" text="افزودن حساب، جابه‌جایی و پشتیبان" onClick={() => setView('accounts')} />
@@ -465,7 +487,6 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <SettingsButton layout={homeLayout} icon={<ListRestart/>} title="مرکز انتقال‌ها" text="دانلود، آپلود، لینک‌ها و ذخیره آفلاین" onClick={() => setView('transfers')} />
             </> },
         { title: "دریافت و خودکارسازی", text: "ورودی لینک‌ها و کارهای زمان‌بندی‌شده", icon: <Globe2/>, content: <>
-                {ownCabinet && <SettingsButton layout={homeLayout} icon={<Inbox/>} title="ورودی‌های ربات" text={inboxCount?inboxCount.toLocaleString('fa-IR')+' مورد در انتظار تأیید':'بررسی فایل‌های تلگرام و تغییر مقصد ذخیره'} onClick={()=>setInboxOpen(true)}/>}
                 <SettingsButton layout={homeLayout} icon={<Globe2/>} title="لینک‌ها و پایش" text="توضیحات لینک و بررسی خودکار منابع" onClick={() => setView('links')} />
             </> },
         { title: "ظاهر و مطالعه", text: "شخصی‌سازی شکل برنامه و متن‌ها", icon: <Palette/>, content: <>
@@ -496,6 +517,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         {ownCabinet&&inboxOpen&&<BotInbox close={()=>setInboxOpen(false)}/>}
         {profileOpen&&<ProfileEditor name={displayName} close={()=>setProfileOpen(false)}/>}
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
+        {view==='home'&&headerTarget&&createPortal(accountActions,headerTarget)}
         <div data-settings-view={view} className={`app-section settings-page mx-auto min-w-0 w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
         <header className="settings-header mb-4 flex min-w-0 items-start gap-3">
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
@@ -513,6 +535,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                     <button type="button" ref={searchButton} onClick={()=>setSearchOpen(true)} aria-label="جست‌وجو در تنظیمات" title="جست‌وجو در تنظیمات" className="btn-icon h-11 w-11"><Search className="h-5 w-5"/></button>
                     <button type="button" onClick={()=>changeConnectionMode(!forceOffline)} className={`btn-icon h-10 w-10 shrink-0 ${forceOffline?'bg-amber-500/10 text-amber-300':'text-emerald-300'}`} title={forceOffline?'حالت آفلاین فعال؛ رفتن به آنلاین':'حالت آنلاین؛ رفتن به آفلاین'} aria-label={forceOffline?'حالت آفلاین فعال؛ رفتن به آنلاین':'حالت آنلاین؛ رفتن به آفلاین'}>{forceOffline?<CloudOff className="h-4 w-4"/>:<Cloud className="h-4 w-4"/>}</button>
                     <span className="flex-1"/>
+                    {!headerTarget&&accountActions}
                     {category!==0&&<SettingsLayoutPicker value={homeLayout} onChange={next=>{setHomeLayout(next);localStorage.setItem('komod-settings-home-layout',next)}}/>}
                 </>}
             </div>}
@@ -556,11 +579,11 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                     </button>)}
                 </nav>
                 <section className="min-w-0">
-                    <h2 className="mb-4 px-1 text-sm text-dark-300">
+                    {category===0?<h2 className="mb-2 px-1 text-sm font-bold text-dark-100">{selectedGroup.title}</h2>:<h2 className="mb-4 px-1 text-sm text-dark-300">
                         <strong className="mb-1 block text-base text-dark-100 md:hidden">{selectedGroup.title}</strong>
                         {selectedGroup.text}
-                    </h2>
-                    <div className={category===0?'space-y-4':homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
+                    </h2>}
+                    <div className={category===0?'space-y-3':homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                         {selectedGroup.content}
                     </div>
                 </section>
@@ -825,26 +848,25 @@ function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.Rea
     return <button onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`settings-entry group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
 }
 function ProfileSummaryCard({user,title,edit}:{user?:User;title:string;edit:()=>void}) {
-    return <button type="button" className="flex min-h-32 min-w-0 items-center gap-4 p-5 text-right hover:bg-white/[.05]" onClick={edit} aria-label="ویرایش نام و عکس پروفایل">
-        <span className="relative shrink-0">
-            <ProfileAvatar user={user} className="h-20 w-20 !rounded-full !text-3xl"/>
-            <span className="absolute bottom-0 left-0 rounded-full bg-primary-600 p-2 text-white"><Camera size={16}/></span>
+    return <button type="button" className="flex min-h-16 min-w-0 items-center gap-3 px-3 py-2.5 text-right hover:bg-white/[.05]" onClick={edit} aria-label="ویرایش نام و عکس پروفایل">
+        <ProfileAvatar user={user} className="h-11 w-11 !rounded-full"/>
+        <span className="min-w-0 flex-1">
+            <strong dir="auto" className="block truncate text-right text-sm">{title}</strong>
+            {user?.username&&<bdi dir="ltr" className="block truncate text-right text-xs text-dark-300">@{user.username}</bdi>}
         </span>
-        <span className="min-w-0">
-            <strong dir="auto" className="block truncate text-right text-xl">{title}</strong>
-            {user?.username&&<bdi dir="ltr" className="block truncate text-right text-sm text-dark-300">@{user.username}</bdi>}
-            <span className="mt-2 flex items-center gap-1 text-sm text-primary-200"><Pencil size={14}/>ویرایش پروفایل</span>
-        </span>
+        <Pencil aria-hidden="true" size={16} className="shrink-0 text-primary-200"/>
     </button>;
 }
 function StorageSummary({storage}:{storage?:StorageStats}) {
     const percent = storage && storage.limit>0 ? Math.min(100, storage.total_size/storage.limit*100) : null;
-    return <div className="flex min-h-28 min-w-0 items-center gap-4 p-5">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-500/10 text-primary-300"><HardDrive aria-hidden="true" className="h-5 w-5"/></span>
+    return <div className="flex min-h-14 min-w-0 items-center gap-3 px-3 py-2.5">
+        <span className="grid h-11 w-11 shrink-0 place-items-center text-primary-300"><HardDrive aria-hidden="true" size={19}/></span>
         <div className="min-w-0 flex-1">
-            <p className="text-sm text-dark-300">فضای استفاده‌شده</p>
-            <strong className="mt-1 block truncate text-lg">{storage?formatFileSize(storage.total_size):'…'}{storage&&storage.limit>0&&<small className="text-sm text-dark-300"> از {formatFileSize(storage.limit)}</small>}</strong>
-            {percent!==null&&<div role="progressbar" aria-label="فضای استفاده‌شده از سهمیه" aria-valuenow={Math.round(percent)} className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[.08]"><div className="h-full rounded-full bg-primary-400/70" style={{width:`${percent}%`}}/></div>}
+            <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
+                <span className="text-dark-300">فضای استفاده‌شده</span>
+                <strong>{storage?formatFileSize(storage.total_size):'…'}{storage&&storage.limit>0&&<span className="font-normal text-dark-300"> از {formatFileSize(storage.limit)}</span>}</strong>
+            </div>
+            {percent!==null&&<div role="progressbar" aria-label="فضای استفاده‌شده از سهمیه" aria-valuenow={Math.round(percent)} className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.08]"><div className="h-full rounded-full bg-primary-400/70" style={{width:`${percent}%`}}/></div>}
         </div>
     </div>;
 }

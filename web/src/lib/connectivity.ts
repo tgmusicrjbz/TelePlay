@@ -1,4 +1,5 @@
 import { getServerOrigin } from './serverOrigin';
+import { recordProbe, constrainedNetwork, backupOrigin } from './networkQuality';
 import { useSyncExternalStore } from 'react';
 
 export type ConnectivityState = 'online' | 'offline' | 'checking';
@@ -56,17 +57,31 @@ export async function checkServerReachability(options: { force?: boolean; timeou
     publish('checking');
     pendingProbe = (async () => {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), options.timeout ?? 2800);
+        const started = performance.now();
+        const timer = window.setTimeout(() => controller.abort(), options.timeout ?? (constrainedNetwork() ? 8000 : 5000));
         try {
-            const response = await fetch(`${getServerOrigin()}/health`, { cache: 'no-store', signal: controller.signal });
+            const origin = getServerOrigin();
+            const probe = (host:string) => fetch(host+'/health', {cache:'no-store', signal:controller.signal});
+            const backup = backupOrigin(origin);
+            const main = probe(origin);
+            const response = backup ? await new Promise<Response>((resolve, reject) => {
+                let failures = 0;
+                const failed = () => { if (++failures === 2) reject(new Error('Routes unavailable')); };
+                for (const pending of [main, probe(backup)]) {
+                    pending.then(result => result.ok ? resolve(result) : failed(), failed);
+                }
+            }) : await main;
             if (!response.ok) throw new Error(`Health check failed with ${response.status}`);
+            recordProbe(performance.now() - started);
             markServerReachable();
             return true;
         } catch {
+            recordProbe(Infinity);
             markServerUnreachable();
             return false;
         } finally {
             window.clearTimeout(timer);
+            controller.abort();
             pendingProbe = null;
         }
     })();

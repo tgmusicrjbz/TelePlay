@@ -8,6 +8,7 @@ import { cachedCurrentUser, clearCurrentAccountSession, syncCurrentAccount, upda
 import { queueOfflineMutation, shouldQueueOffline } from './offlineMutations';
 import { isEffectivelyOnline, markServerReachable, markServerUnreachable } from './connectivity';
 import { getServerOrigin } from './serverOrigin';
+import { constrainedNetwork, retryOrigin } from './networkQuality';
 import { moveFilesInList, moveFoldersInList, removeFilesFromList, removeFoldersFromList, updateFileInList, updateFolderInList } from './libraryCache';
 
 export { getServerOrigin };
@@ -302,7 +303,7 @@ export const api = axios.create({
     timeout: 15000,
 });
 
-const MEDIA_URL_KEYS = new Set(['stream_url', 'thumbnail_url', 'cover_url', 'public_stream_url']);
+const MEDIA_URL_KEYS = new Set(['stream_url', 'thumbnail_url', 'cover_url', 'public_stream_url', 'audio_stream_url', 'compatible_video_stream_url']);
 const resolveResponseMediaUrls = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(resolveResponseMediaUrls);
     if (!value || typeof value !== 'object') return value;
@@ -413,13 +414,16 @@ api.interceptors.response.use(
         // mode, or long timeouts: those need user intent or React Query's own
         // normal retry policy.
         const requestMethod = String(originalRequest?.method || 'get').toLowerCase();
+        const backup = retryOrigin(originalRequest?.baseURL || '', originalRequest?.url || '');
         if (
-            error.code === 'ERR_NETWORK'
+            (error.code === 'ERR_NETWORK' || (backup && (error.code === 'ECONNABORTED' || [502,503,504].includes(error.response?.status))))
+            && originalRequest && !originalRequest.signal?.aborted
             && ['get', 'head', 'options'].includes(requestMethod)
             && !originalRequest?._komodNetworkRetry
             && isEffectivelyOnline()
         ) {
             originalRequest._komodNetworkRetry = true;
+            if (backup) originalRequest.baseURL = backup;
             await new Promise(resolve => window.setTimeout(resolve, 350));
             return api(originalRequest);
         }
@@ -529,7 +533,7 @@ export const useCurrentUser = (enabled = true) => {
     return useQuery({
         queryKey: ['currentUser'],
         queryFn: async ({signal}) => {
-            const { data } = await api.get<User>('/auth/me', { timeout: 5000, signal });
+            const { data } = await api.get<User>('/auth/me', { timeout: constrainedNetwork() ? 12000 : 8000, signal });
             return data;
         },
         enabled: enabled && !!localStorage.getItem('access_token'),
@@ -979,7 +983,8 @@ export const useMoveFolders = () => {
     });
 };
 
-export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = false, includeHidden = false, enabled = true) => {
+export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = false, includeHidden = false, enabled = true, firstPageSort?: string) => {
+    const client = useQueryClient();
     const cacheKey=libraryFolderCacheKey(parentId,sort,favoriteOnly,includeHidden);
     return useQuery({
         queryKey: ['folders', parentId, sort, favoriteOnly, includeHidden],
@@ -991,6 +996,24 @@ export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = f
             if (favoriteOnly) params.favorite_only = true;
             if (includeHidden) params.include_hidden = true;
             if(offlineRequested()) return readJsonCache<Folder[]>(cacheKey)||[];
+            if (firstPageSort !== undefined && parentId === null && !includeHidden && !favoriteOnly
+                && !client.getQueryData(['folders', parentId, sort, favoriteOnly, includeHidden])) {
+                try {
+                    const {data} = await api.get<{folders:Folder[]; page:FileListResponse; folder_id:number|null}>('/files/bootstrap', {
+                        params:{folder_sort:sort, file_sort:firstPageSort}, signal,
+                    });
+                    if (signal.aborted) throw new axios.CanceledError();
+                    if (!Array.isArray(data?.folders) || !Array.isArray(data.page?.files)) throw new Error('Invalid library response');
+                    const key = [data.folder_id, undefined, undefined, 1, firstPageSort, false, false, false, false, false] as const;
+                    client.setQueryData(['files', ...key], data.page);
+                    writeJsonCache(libraryFileCacheKey(...key), data.page);
+                    writeJsonCache(cacheKey, data.folders);
+                    return data.folders;
+                } catch (error) {
+                    // Older deployments may not yet expose the combined endpoint.
+                    if (!axios.isAxiosError(error) || ![404,422].includes(error.response?.status ?? 0)) throw error;
+                }
+            }
             const { data } = await api.get<Folder[]>('/folders', { params, signal });
             writeJsonCache(cacheKey,data);
             return data;

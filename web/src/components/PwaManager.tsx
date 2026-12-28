@@ -2,6 +2,7 @@ import SheetPresence from './SheetPresence';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, PlusSquare, RefreshCw, Share, WifiOff, X } from 'lucide-react';
 import { useConnectivity } from '../lib/connectivity';
+import { constrainedNetwork, networkLink } from '../lib/networkQuality';
 import { isNativeApp } from '../lib/runtime';
 
 interface InstallPromptEvent extends Event {
@@ -58,11 +59,14 @@ export default function PwaManager() {
                 let warmTimer: number | undefined;
                 const warmOffline = () => {
                     window.clearTimeout(warmTimer);
-                    const link = (navigator as Navigator & {connection?: {saveData?: boolean;effectiveType?:string}}).connection;
-                    const slow = link?.saveData || /2g|3g/.test(link?.effectiveType ?? '');
+                    const playing = () => Array.from(document.querySelectorAll('video,audio')).some(m => !(m as HTMLMediaElement).paused);
+                    if (constrainedNetwork() || playing() || localStorage.getItem('komod-force-offline') === '1') {
+                        registration.active?.postMessage({type:'PAUSE_WARM'});
+                        return;
+                    }
                     warmTimer = window.setTimeout(() => {
-                        if (navigator.onLine) registration.active?.postMessage({type:'WARM_OFFLINE', slow});
-                    }, slow ? 15000 : 2500);
+                        if (navigator.onLine && !constrainedNetwork() && !playing()) registration.active?.postMessage({type:'WARM_OFFLINE'});
+                    }, 5000);
                 };
                 warmOffline();
                 if (registration.waiting) setWaitingWorker(registration.waiting);
@@ -84,6 +88,12 @@ export default function PwaManager() {
                 document.addEventListener('visibilitychange', checkForUpdate);
                 window.addEventListener('focus', checkForUpdate);
                 window.addEventListener('online', warmOffline);
+                const link = networkLink();
+                link?.addEventListener?.('change', warmOffline);
+                window.addEventListener('komod-network-quality', warmOffline);
+                window.addEventListener('komod-connectivity-mode', warmOffline);
+                document.addEventListener('playing', warmOffline, true);
+                document.addEventListener('pause', warmOffline, true);
                 return () => {
                     window.clearInterval(timer);
                     window.clearTimeout(warmTimer);
@@ -91,6 +101,11 @@ export default function PwaManager() {
                     document.removeEventListener('visibilitychange', checkForUpdate);
                     window.removeEventListener('focus', checkForUpdate);
                     window.removeEventListener('online', warmOffline);
+                    link?.removeEventListener?.('change', warmOffline);
+                    window.removeEventListener('komod-network-quality', warmOffline);
+                    window.removeEventListener('komod-connectivity-mode', warmOffline);
+                    document.removeEventListener('playing', warmOffline, true);
+                    document.removeEventListener('pause', warmOffline, true);
                 };
             } catch (error) {
                 console.error('Service worker registration failed', error);

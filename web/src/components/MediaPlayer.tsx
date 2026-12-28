@@ -1,4 +1,5 @@
 import ModalShell from './ModalShell';
+import { backupOrigin, constrainedNetwork } from '../lib/networkQuality';
 import {miniDefault} from '../lib/visualDefaults';
 import LyricsEditor from './LyricsEditor';
 import {collapsePlayer,playerFrame} from '../lib/playerMotion';
@@ -221,6 +222,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const sleepTimeout = useRef<ReturnType<typeof setTimeout>>();
     const sleepDeadline = useRef<number | null>(null);
     const [audioOnly, setAudioOnly] = useState(false);
+    // Changing a media URL while it plays resets the element. Snapshot the
+    // connection budget once per entry, including a manual retry.
+    const economy = useMemo(() => constrainedNetwork(), [playbackEntryKey, streamRetry]);
+    const [alternateEntry, setAlternateEntry] = useState<string | null>(null);
     const [videoHidden, setVideoHidden] = useState(false);
     const [audioVariantUrl, setAudioVariantUrl] = useState<string|null>(file.audio_stream_url || null);
     const [compatibleVideoUrl, setCompatibleVideoUrl] = useState<string|null>(file.compatible_video_stream_url || null);
@@ -424,7 +429,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
 
     useEffect(() => {
-        if (!isVideo || !videoHidden || audioOnly || !playbackSourceReady || audioVariantFailed.current) return;
+        if (!videoHidden || audioOnly || !playbackSourceReady || audioVariantFailed.current) return;
         if (offlineStreamUrl || file.stream_url.startsWith('blob:')) return;
         if (audioVariantUrl) {
             rememberAudioSwitch();
@@ -432,11 +437,15 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             return;
         }
         const abort = new AbortController();
-        void api.post<{ stream_url?: string }>(`/stream/${file.id}/audio-variant`, undefined, { signal: abort.signal })
+        void api.post<{ stream_url?: string }>(`/stream/${file.id}/audio-variant`, undefined, { signal: abort.signal, timeout: 900000 })
             .then(({data}) => {
                 if (!abort.signal.aborted && data.stream_url) setAudioVariantUrl(data.stream_url);
             })
             .catch(() => {
+                if (!isVideo && !abort.signal.aborted) {
+                    setVideoHidden(false);
+                    addToast('نسخهٔ کم‌حجم آماده نشد. پخش با کیفیت اصلی ادامه دارد.', 'info');
+                }
                 // The existing video stream keeps playing with its picture hidden.
             });
         return () => abort.abort();
@@ -961,10 +970,16 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const media = event.currentTarget;
         const code = media.error?.code;
         if (!code || media !== videoRef.current) return;
+        if (code === 2 && backup && alternateEntry !== playbackEntryKey && !offlineStreamUrl && navigator.onLine) {
+            rememberAudioSwitch();
+            setAlternateEntry(playbackEntryKey);
+            return;
+        }
         if (audioOnly && videoHidden) {
             audioVariantFailed.current = true;
             if (!audioSwitch.current) rememberAudioSwitch();
             setAudioOnly(false);
+            if (!isVideo) setVideoHidden(false);
             return;
         }
         const source = media.currentSrc;
@@ -1358,8 +1373,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     const selectedStreamUrl = audioOnly && audioVariantUrl ? audioVariantUrl : (offlineStreamUrl||compatibleVideoUrl||file.stream_url);
     const isOfflineSource = selectedStreamUrl.startsWith('blob:');
-    const relativeStreamUrl = isOfflineSource ? selectedStreamUrl : `${selectedStreamUrl}${selectedStreamUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token || '')}&retry=${streamRetry}`;
-    const authorizedStreamUrl = isOfflineSource ? relativeStreamUrl : getAbsoluteUrl(relativeStreamUrl);
+    const relativeStreamUrl = isOfflineSource ? selectedStreamUrl : `${selectedStreamUrl}${selectedStreamUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token || '')}&retry=${streamRetry}${economy ? '&economy=1' : ''}`;
+    const primaryStream = isOfflineSource ? relativeStreamUrl : getAbsoluteUrl(relativeStreamUrl);
+    const backup = primaryStream.startsWith(location.origin + '/api/stream/') && /^\/api\/stream\/\d+(?:\/(?:audio|compatible))?$/.test(new URL(primaryStream).pathname) ? backupOrigin(location.origin) : '';
+    const authorizedStreamUrl = backup && alternateEntry === playbackEntryKey ? backup + primaryStream.slice(location.origin.length) : primaryStream;
     const externalUrl = publicUrl || authorizedStreamUrl;
 
     const thumbnailFor = (source?: string | null) => {
@@ -1375,7 +1392,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         up: restoreFromMinimized,
     });
     const upcoming=next===null?null:playQueue[next];
-    useAudioInfo(!isVideo&&isPlaying&&upcoming&&!upcoming.artist&&!upcoming.is_hidden?upcoming:null);
+    useAudioInfo(!economy&&!isVideo&&isPlaying&&upcoming&&!upcoming.artist&&!upcoming.is_hidden?upcoming:null);
     const coverSwipe = useCoverSwipe(playbackEntryKey,
         !inline && !isVideo && !controlsLocked && !openPanel && playQueue.length > 1,
         previous !== null, next !== null, direction => {
@@ -1386,14 +1403,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     // A local audio blob can still have server artwork or a cached PWA cover.
     // In Capacitor the WebView origin is different from the media server.
     const artwork = useMemo(() => {
-        if (isVideo || file.id <= 0) return null;
+        if (isVideo || file.id <= 0 || (economy && file.thumbnail_url && !offlineStreamUrl)) return null;
         const url = new URL(resolveServerUrl(`/api/stream/${file.id}/thumbnail?artwork=1&v=2`));
         if (file.user_id) url.searchParams.set('workspace', String(file.user_id));
         const vault = file.is_hidden && sessionStorage.getItem('komod-vault-token');
         if (vault) url.searchParams.set('vault_token', vault);
         if (token) url.searchParams.set('token', token);
         return url.href;
-    }, [isVideo, file.id, file.user_id, file.is_hidden, token]);
+    }, [isVideo, file.id, file.user_id, file.is_hidden, token, economy, file.thumbnail_url, offlineStreamUrl]);
     const authorizedThumbnailUrl = thumbnailFor(file.thumbnail_url);
     const [loadedArt, setLoadedArt] = useState<{ url: string; size: number }>();
     const [loadedThumb, setLoadedThumb] = useState<{ url: string; size: number }>();
@@ -1464,7 +1481,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             loop={repeatMode === 'one' && sleepMode !== 'track' && sleepMode !== 'end'}
             controls={false}
             playsInline
-            preload={playbackSourceReady ? 'auto' : 'none'}
+            preload={playbackSourceReady ? economy ? 'metadata' : 'auto' : 'none'}
         />
     ) : (
         <audio
@@ -1480,7 +1497,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onError={handleError}
             onEnded={handleEnded}
             loop={repeatMode === 'one' && sleepMode !== 'track' && sleepMode !== 'end'}
-            preload={playbackSourceReady ? 'auto' : 'none'}
+            preload={playbackSourceReady ? economy ? 'metadata' : 'auto' : 'none'}
         />
     );
 
@@ -1733,6 +1750,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
             </button>}
             {hasText && <button onClick={() => { setShowMoreMenu(false); setLyricsFirst(!isVideo); setShowCaption(true); }}><FileText/>{isVideo?textLabel:'متن آهنگ'}</button>}
+            {file.file_type==='audio' && file.id>0 && !readOnlyWorkspace && !offlineStreamUrl && !file.stream_url.startsWith('blob:') &&
+                <button aria-pressed={videoHidden} onClick={toggleAudioOnly}><Headphones />{audioOnly ? 'کیفیت اصلی' : videoHidden ? 'لغو انتظار برای صدای کم‌حجم' : 'صدای کم‌حجم (۶۴ کیلوبیت)'}</button>}
             {isVideo && <>
                 <button aria-pressed={videoHidden} onClick={toggleAudioOnly}><Headphones />{videoHidden ? 'نمایش تصویر' : 'فقط صدا'}</button>
                 {!readOnlyWorkspace && file.id>0 && <button className={portrait?'':'komod-mobile-action'} onClick={openPlaylistDrawer}><ListPlus />افزودن به پلی‌لیست</button>}

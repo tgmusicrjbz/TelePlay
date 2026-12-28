@@ -73,7 +73,10 @@ function injectOfflineBuildAssets() {
             const indexHtml = (await readFile(indexPath, 'utf8')).replace(
                 '</head>', library ? `    <meta name="komod-library-module" content="/${library.file}" />\n  </head>` : '</head>',
             )
-            const worker = await readFile(workerPath, 'utf8')
+            const integrity = Object.fromEntries(await Promise.all(assets.map(async file =>
+                [file, 'sha256-' + createHash('sha256').update(await readFile(path.join(outputDirectory,file))).digest('base64')])))
+            const worker = (await readFile(workerPath, 'utf8'))
+                .replace('/*__KOMOD_INTEGRITY__*/ {}', JSON.stringify(integrity))
             // Keep the emergency fallback independent of React and hashed styles.
             const fallbackPath = path.join(outputDirectory, 'offline.html')
             const tokens = await Promise.all(['themes', 'tokens'].map(name =>

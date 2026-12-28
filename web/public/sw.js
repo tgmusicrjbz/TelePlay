@@ -8,6 +8,25 @@ const CORE_ASSETS = ['/', '/index.html', '/boot.js', '/offline.html', '/offline.
 // so one flaky optional request cannot invalidate an otherwise working update.
 const CORE_BUILD_ASSETS = /*__KOMOD_CORE_BUILD_ASSETS__*/ [];
 const OPTIONAL_BUILD_ASSETS = /*__KOMOD_OPTIONAL_BUILD_ASSETS__*/ [];
+const INTEGRITY = /*__KOMOD_INTEGRITY__*/ {};
+const STATIC_HOST = 'https://komod-static.rjbzmhd.ir';
+let cdnReady = false;
+let checkedAt = 0;
+
+async function checkCdn() {
+  if (self.location.origin !== 'https://komod.rjbzmhd.ir' || Date.now() - checkedAt < 300000
+      || !('integrity' in Request.prototype)) return;
+  checkedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const response = await fetch(STATIC_HOST + '/.well-known/komod-assets', {
+      credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', signal:controller.signal,
+    });
+    cdnReady = response.status === 204;
+  } catch { cdnReady = false; }
+  finally { clearTimeout(timer); }
+}
 
 async function trimCache(cacheName, maximumEntries) {
   const cache = await caches.open(cacheName);
@@ -26,12 +45,28 @@ function validAsset(path, response) {
 
 // Keep the deadline active through body consumption, including stalled
 // connections that return headers but never finish sending the script.
-async function fetchShellResource(input, consume, timeout = 12000) {
+async function fetchShellResource(input, consume, timeout = 12000, alternate = false) {
+  const url = new URL(typeof input === 'string' ? input : input.url, self.location.origin);
+  const digest = url.origin === self.location.origin && INTEGRITY[url.pathname];
+  const mirror = self.location.origin === 'https://komod.rjbzmhd.ir' && digest && 'integrity' in Request.prototype;
+  const cdn = mirror && cdnReady && !alternate;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
+  const timer = setTimeout(() => controller.abort(), cdn ? 4000 : timeout);
   try {
-    const response = await fetch(input, { cache: 'no-store', signal: controller.signal });
+    const response = alternate || cdn
+      ? await fetch((cdn ? STATIC_HOST : 'https://komod.up.railway.app') + url.pathname, {
+          mode:'cors', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+          integrity:digest, signal:controller.signal,
+        })
+      : await fetch(input, { cache: digest ? 'default' : 'no-store', signal: controller.signal });
     return await consume(response);
+  } catch (error) {
+    if (!mirror || alternate || error?.name === 'QuotaExceededError') throw error;
+    if (cdn) {
+      cdnReady = false;
+      return fetchShellResource(input, consume, timeout);
+    }
+    return fetchShellResource(input, consume, 10000, true);
   } finally {
     clearTimeout(timer);
   }
@@ -45,6 +80,13 @@ async function readShell(response) {
 }
 
 async function cacheRequiredAsset(cache, asset) {
+  if (INTEGRITY[asset]) {
+    const existing = await caches.match(asset).catch(() => undefined);
+    if (validAsset(asset, existing)) {
+      await cache.put(asset, existing);
+      return;
+    }
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await fetchShellResource(asset, response => {
@@ -60,6 +102,7 @@ async function cacheRequiredAsset(cache, asset) {
 }
 
 self.addEventListener('install', event => {
+  event.waitUntil(checkCdn());
   event.waitUntil(
     caches.open(CACHE_NAME).then(async cache => {
       const { response, html } = await fetchShellResource('/index.html', readShell);
@@ -70,7 +113,12 @@ self.addEventListener('install', event => {
       const requiredAssets = [...new Set(['/boot.js', ...CORE_BUILD_ASSETS, ...assetPaths])];
       // Keep the boot graph atomic. The previous worker remains active if the
       // HTML, entry script, CSS, or one of their static imports is unavailable.
-      await Promise.all(requiredAssets.map(asset => cacheRequiredAsset(cache, asset)));
+      let cursor = 0;
+      const link = self.navigator?.connection;
+      const parallel = link?.saveData || /2g|3g/.test(link?.effectiveType || '') ? 1 : 3;
+      await Promise.all(Array.from({length:parallel}, async () => {
+        while (cursor < requiredAssets.length) await cacheRequiredAsset(cache, requiredAssets[cursor++]);
+      }));
       await Promise.all([
         cache.put('/index.html', response.clone()),
         cache.put('/', response.clone()),
@@ -84,22 +132,26 @@ self.addEventListener('install', event => {
 });
 
 let optionalWarmPromise = null;
+let warmingPaused = false;
 function warmOptionalAssets(slow) {
+  warmingPaused = !!slow;
+  if (warmingPaused) return;
   if (optionalWarmPromise) return optionalWarmPromise;
   optionalWarmPromise = (async () => {
     const cache = await caches.open(CACHE_NAME);
     let cursor = 0;
     const workers = Array.from({ length: Math.min(slow ? 1 : 2, OPTIONAL_BUILD_ASSETS.length) }, async () => {
-      while (cursor < OPTIONAL_BUILD_ASSETS.length) {
+      while (!warmingPaused && cursor < OPTIONAL_BUILD_ASSETS.length) {
         const asset = OPTIONAL_BUILD_ASSETS[cursor++];
         if (await cache.match(asset)) continue;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
         try {
-          const response = await fetch(asset, { cache: 'reload', signal: controller.signal });
-          if (validAsset(asset, response)) await cache.put(asset, response);
+          const existing = await caches.match(asset);
+          if (validAsset(asset, existing)) await cache.put(asset, existing);
+          else await fetchShellResource(asset, response => {
+            if (!validAsset(asset, response)) throw new Error('Invalid optional asset');
+            return cache.put(asset, response);
+          }, 8000);
         } catch { /* Retried when the app next comes online. */ }
-        finally { clearTimeout(timeout); }
       }
     });
     await Promise.all(workers);
@@ -110,12 +162,12 @@ function warmOptionalAssets(slow) {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => {
-      // Keep the immediately previous shell. An already-open client can still
+      // Keep two previous shells. An already-open client can still
       // request one of its lazy chunks after a deployment; deleting that cache
       // made Downloads/MediaPlayer crash whenever the network was unavailable.
       const oldShells = keys.filter(key => key.startsWith('komod-shell-') && key !== CACHE_NAME);
-      const previousShell = oldShells[oldShells.length - 1];
-      const keep = new Set([CACHE_NAME, previousShell, COVER_CACHE].filter(Boolean));
+      const previousShells = oldShells.slice(-2);
+      const keep = new Set([CACHE_NAME, ...previousShells, COVER_CACHE]);
       return Promise.all(keys.filter(key =>
         ((key.startsWith('komod-shell-') || key.startsWith('komod-covers-')) && !keep.has(key))
       ).map(key => caches.delete(key)));
@@ -126,7 +178,11 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
-  if (event.data?.type === 'WARM_OFFLINE') event.waitUntil(warmOptionalAssets(event.data.slow));
+  if (event.data?.type === 'PAUSE_WARM') warmingPaused = true;
+  if (event.data?.type === 'WARM_OFFLINE') {
+    event.waitUntil(checkCdn());
+    event.waitUntil(warmOptionalAssets(event.data.slow));
+  }
 });
 
 self.addEventListener('fetch', event => {

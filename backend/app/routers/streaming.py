@@ -213,12 +213,12 @@ async def prepare_audio_variant(
     file_id: int, request: Request, db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create and cache a low-bandwidth AAC version for video audio-only mode."""
+    """Create a low-bandwidth AAC copy on explicit user request."""
     file = (await db.execute(select(File).where(
         File.id == file_id, File.user_id == current_user.id,
     ))).scalar_one_or_none()
-    if file is None or file.file_type != "video":
-        raise HTTPException(status_code=404, detail="Video not found")
+    if file is None or file.file_type not in {"video", "audio"}:
+        raise HTTPException(status_code=404, detail="Media not found")
     if file.is_hidden:
         require_vault_access(request, current_user)
     if file.audio_variant_message_id:
@@ -234,13 +234,13 @@ async def prepare_audio_variant(
             return {"stream_url": f"/api/stream/{file.id}/audio", "size": file.audio_variant_size, "cached": True}
         message = await get_message_from_channel(file.channel_message_id, file.storage_channel_id)
         if message is None:
-            raise HTTPException(status_code=404, detail="فایل ویدیو در فضای ذخیره‌سازی پیدا نشد.")
+            raise HTTPException(status_code=404, detail="فایل در فضای ذخیره‌سازی پیدا نشد.")
         with tempfile.TemporaryDirectory(prefix="komod-audio-") as temporary:
             source = Path(temporary) / "source"
             output = Path(temporary) / "audio.m4a"
             downloaded = await telegram.tg_client.download_media(message, file_name=str(source))
             if not downloaded:
-                raise HTTPException(status_code=502, detail="دریافت ویدیو برای ساخت نسخه صوتی انجام نشد.")
+                raise HTTPException(status_code=502, detail="دریافت فایل برای ساخت نسخه صوتی انجام نشد.")
             process = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-y", "-loglevel", "error", "-i", str(downloaded),
                 "-vn", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", str(output),
@@ -495,7 +495,8 @@ async def stream_file(
         # Return a bounded 206 response for open-ended browser requests. The
         # browser asks for the next range as needed, while playback starts with
         # a few chunks instead of scheduling the entire file before first byte.
-        until_bytes = min(until_bytes, from_bytes + 4 * 1024 * 1024 - 1)
+        chunks = 1 if request.query_params.get("economy") == "1" else 4
+        until_bytes = min(until_bytes, from_bytes + chunks * 1024 * 1024 - 1)
     if from_bytes >= file_size or from_bytes < 0 or until_bytes < from_bytes:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
     req_length = until_bytes - from_bytes + 1
@@ -505,11 +506,15 @@ async def stream_file(
     async def file_streamer():
         """Count only the completed final piece of an explicit download."""
         sent = 0
+        options = {}
+        if media_id and not file.is_hidden and file.file_type in {"audio", "video"}:
+            options["cache_key"] = (file.user_id, file.id, media_id, file_size)
         async for chunk in stream_file_generator(
             telegram.tg_client,
             message,
             from_bytes,
-            until_bytes
+            until_bytes,
+            **options,
         ):
             sent += len(chunk)
             yield chunk

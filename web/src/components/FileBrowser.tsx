@@ -1,3 +1,4 @@
+import { constrainedNetwork } from '../lib/networkQuality';
 import {rootDefault} from '../lib/visualDefaults';
 import OpenModeActions from './OpenModeActions';
 import SheetPresence from './SheetPresence';
@@ -113,7 +114,7 @@ export default function FileBrowser() {
     const [backgroundReady, setBackgroundReady] = useState(false);
     useEffect(() => {
         // Let first paint and the visible library requests take priority.
-        const timer = window.setTimeout(() => setBackgroundReady(true), 1200);
+        const timer = window.setTimeout(() => setBackgroundReady(true), constrainedNetwork() ? 6500 : 1200);
         return () => window.clearTimeout(timer);
     }, []);
     const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
@@ -460,7 +461,10 @@ export default function FileBrowser() {
     const [rootFilesMode, setRootFilesMode] = useState(() => rootDefault());
     const [incomingFolderSetting, setIncomingFolderSetting] = useState(() => localStorage.getItem('komod-incoming-folder') || 'default');
     const {data:incomingPreferences}=useAccountPreferences();
-    const { data: rootFolders } = useFolders(null, folderSortValue, false, showHidden, activeSection==='files'||showImportDrive||showImportLink);
+    const bootstrap = activeSection==='files' && currentFolderId===null && rootFilesMode==='files'
+        && contentScope==='all' && !fileTypeFilter.length && !favoriteOnly && !searchQuery && !showHidden;
+    const { data: rootFolders } = useFolders(null, folderSortValue, false, showHidden, activeSection==='files'||showImportDrive||showImportLink,
+        bootstrap ? sortValue : undefined);
 
     const [routeFolderId,setRouteFolderId]=useState<number|null>(()=>{
         const raw=window.location.pathname==='/'?new URLSearchParams(window.location.search).get('folder'):null;
@@ -1844,7 +1848,7 @@ export default function FileBrowser() {
                             </div>}
                             </div>
                         </div>}
-                        {(activeSection === 'playlists' || activeSection === 'settings') && <div ref={setHeaderTarget} className="min-w-0" />}
+                        {(activeSection === 'playlists' || activeSection === 'settings') && <div ref={setHeaderTarget} className={activeSection==='settings'?'flex min-w-0 flex-1 items-center justify-between gap-1':'min-w-0'} />}
                         {activeSection === 'downloads' && <span className="truncate text-sm font-semibold text-white">دانلودها</span>}
                         {activeSection === 'rooms' && <span className="truncate text-sm font-semibold text-white">هم‌پخش</span>}
 

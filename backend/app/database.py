@@ -51,6 +51,9 @@ elif is_supabase_session_pooler:
         max_overflow=0,
         pool_timeout=30,
         pool_recycle=900,
+        # Prefer the most recently used connection after idle periods.
+        # Pre-ping remains enabled to detect upstream disconnects.
+        pool_use_lifo=True,
     )
 else:
     engine_options.update(
