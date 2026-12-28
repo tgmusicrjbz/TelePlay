@@ -125,6 +125,8 @@ it('selects on hold, ignores scroll and goes directly to file actions',async()=>
     vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}});
     const anchor=bubble.querySelector('button[aria-haspopup]')!;
     vi.spyOn(anchor,'getBoundingClientRect').mockReturnValue(new DOMRect(24,80,32,32));
+    fireEvent.click(bubble.parentElement!,{clientX:80,clientY:82});
+    expect(menu).toHaveBeenCalledWith(pack.items[1],80,82);
     fireEvent.click(bubble.querySelector('footer')!);
     expect(menu).toHaveBeenCalledWith(pack.items[1],0,0);
     fireEvent.click(anchor);

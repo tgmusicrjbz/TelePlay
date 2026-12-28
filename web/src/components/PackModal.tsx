@@ -1,6 +1,6 @@
 import ActionTile from './ActionTile';
 import ModalShell from './ModalShell';
-import OpenModeActions from './OpenModeActions';
+import ChatSelectionBar from './ChatSelectionBar';
 import CabinetPopover from './CabinetPopover';
 import { ChatThumbnail, chatUrl } from './ChatThumbnail';
 import { SlidersHorizontal } from 'lucide-react';
@@ -11,7 +11,7 @@ import { useVisibleCaption } from './TagChips';
 import { FileText, File as FileIcon, Music, Film, Image, MessagesSquare, MoreVertical } from 'lucide-react';
 import { Check, CheckSquare } from './Checks';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Folder as DrawerIcon, AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronDown, ChevronUp, Bold, BookOpen, Boxes, ChevronLeft, ChevronRight, Code2, DownloadCloud, Eye, EyeOff, Grid3X3, Heading2, Italic, Link2, List, ListChecks, Loader2, Maximize2, Minimize2, Minus, PanelBottomClose, Pencil, PencilLine, Plus, Quote, Save, Search, Send, Square, Table2, Trash2, Upload, X } from 'lucide-react';
+import { Folder as DrawerIcon, AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronDown, ChevronUp, Bold, BookOpen, Boxes, ChevronLeft, ChevronRight, Code2, Eye, EyeOff, Grid3X3, Heading2, Italic, Link2, List, ListChecks, Loader2, Maximize2, Minimize2, Minus, PanelBottomClose, Pencil, PencilLine, Plus, Quote, Save, Search, Square, Table2, Trash2, Upload, X } from 'lucide-react';
 import { api, canPreviewText, Folder, Pack, PackSummary, sendFilesToTelegram, TelegramFile, useAddPackItems, useCreatePack, useDeleteFiles, useDeletePack, useFiles, useFolderTree, usePack, usePacks, useRemovePackItem, useRemovePackItems, useUpdatePack, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CustomSelect from './CustomSelect';
@@ -234,7 +234,6 @@ export function PackViewer({ packId, editOnOpen=false, initialFileId, onClose, o
     const modes = [['carousel','ورقی',Boxes],['grid','کاشی',Grid3X3],['list','فهرست',List],['chat','چت',MessagesSquare]] as const;
     const ActiveView=modes.find(([mode])=>mode===(chat?'chat':viewMode))?.[2]??Boxes;
     const actions=<>
-        {selectionMode&&<button title="پایان انتخاب" className="btn-icon" onClick={clearPackSelection}><Check size={18}/></button>}
         <button className="btn-icon text-primary-200" title="نمای جعبه" aria-expanded={anchor?.dataset.menu==='views'} data-menu="views" onClick={e=>setAnchor(e.currentTarget)}><ActiveView size={20}/></button>
         <button className="btn-icon" title="گزینه‌های جعبه" aria-expanded={anchor?.dataset.menu==='options'} data-menu="options" onClick={e=>setAnchor(e.currentTarget)}><MoreVertical size={20}/></button>
         {anchor&&<CabinetPopover compact={anchor.dataset.menu==='views'} anchor={anchor} label="گزینه‌های جعبه" onClose={()=>setAnchor(null)}>
@@ -271,7 +270,14 @@ export function PackViewer({ packId, editOnOpen=false, initialFileId, onClose, o
                 {item&&(media||canPreviewText(item.file))&&<button title="کوچک‌نمایی" className="btn-icon" onClick={()=>window.dispatchEvent(new Event('komod-pack-minimize-content'))}><PanelBottomClose size={19}/></button>}
                 {actions}
             </div>
-        </header>}{selectionMode&&!cleanView&&<div role="toolbar" aria-label="انتخاب پیام‌ها" dir="rtl" className="mx-3 mt-2 flex min-h-12 shrink-0 items-center gap-1 overflow-x-auto rounded-2xl border border-primary-400/20 bg-dark-900/95 p-1.5 shadow-xl sm:mx-auto sm:w-[min(100%-2rem,64rem)]"><span className="shrink-0 px-2 text-xs font-semibold text-primary-200">{selectedItemIds.size.toLocaleString('fa-IR')} انتخاب</span><button className="btn-icon shrink-0" title={selectedItemIds.size===pack.items.length?'لغو انتخاب همه':'انتخاب همه'} onClick={()=>setSelectedItemIds(selectedItemIds.size===pack.items.length?new Set():new Set(pack.items.map(entry=>entry.id)))}>{selectedItemIds.size===pack.items.length?<CheckSquare className="h-4 w-4"/>:<Square className="h-4 w-4"/>}</button><button disabled={!selectedItemIds.size} className="btn-icon shrink-0 text-sky-300 disabled:opacity-30" title="ارسال به تلگرام" onClick={sendSelected}><Send className="h-4 w-4"/></button><button disabled={!selectedItemIds.size} className="btn-icon shrink-0 text-primary-200 disabled:opacity-30" title="ذخیره آفلاین" onClick={saveSelectedOffline}><DownloadCloud className="h-4 w-4"/></button>{localStorage.getItem('komod-active-workspace-permission')!=='read'&&<OpenModeActions files={selectedEntries.map(entry=>entry.file)} layout="icons" close={clearPackSelection}/>}<button disabled={!selectedItemIds.size} className="btn-icon shrink-0 text-amber-200 disabled:opacity-30" title="برداشتن از جعبه" onClick={()=>setConfirmDelete('selected-remove')}><X className="h-4 w-4"/></button><button disabled={!selectedItemIds.size} className="btn-icon shrink-0 text-red-300 disabled:opacity-30" title="حذف فایل‌ها" onClick={()=>setConfirmDelete('selected-delete')}><Trash2 className="h-4 w-4"/></button></div>}{cleanView&&<div className="fixed left-3 top-[max(.75rem,env(safe-area-inset-top))] z-30 flex gap-2"><button className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 dark-media-overlay bg-black/55 backdrop-blur" onClick={()=>setCleanView(false)} title="خروج از تمام‌صفحه"><Minimize2 className="h-4 w-4"/></button>{item&&(item.file.file_type==='video'||item.file.file_type==='audio'||canPreviewText(item.file))&&<button className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary-400/20 dark-media-overlay bg-black/55 text-primary-200 backdrop-blur" onClick={()=>window.dispatchEvent(new Event('komod-pack-minimize-content'))} title="کوچک‌نمایی"><PanelBottomClose className="h-4 w-4"/></button>}</div>}
+        </header>}
+        {selectionMode&&!cleanView&&<ChatSelectionBar files={selectedEntries.map(entry=>entry.file)}
+            all={selectedItemIds.size===pack.items.length} clear={clearPackSelection}
+            readOnly={localStorage.getItem('komod-active-workspace-permission')==='read'}
+            toggleAll={()=>setSelectedItemIds(selectedItemIds.size===pack.items.length?new Set():new Set(pack.items.map(entry=>entry.id)))}
+            send={sendSelected} offline={saveSelectedOffline}
+            remove={()=>setConfirmDelete('selected-remove')} deleteFiles={()=>setConfirmDelete('selected-delete')}/>}
+        {cleanView&&<div className="fixed left-3 top-[max(.75rem,env(safe-area-inset-top))] z-30 flex gap-2"><button className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 dark-media-overlay bg-black/55 backdrop-blur" onClick={()=>setCleanView(false)} title="خروج از تمام‌صفحه"><Minimize2 className="h-4 w-4"/></button>{item&&(item.file.file_type==='video'||item.file.file_type==='audio'||canPreviewText(item.file))&&<button className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary-400/20 dark-media-overlay bg-black/55 text-primary-200 backdrop-blur" onClick={()=>window.dispatchEvent(new Event('komod-pack-minimize-content'))} title="کوچک‌نمایی"><PanelBottomClose className="h-4 w-4"/></button>}</div>}
         {chat ? <PackChat key={packId} pack={{...pack,cover_url:chatUrl(pack.cover_url)}} menu={openItemMenu}
             close={onClose} actions={actions} onEditRoom={()=>setEditing(true)}
             refresh={(id,body)=>{if(id&&body!==undefined)packTextPreviewCache.set(id,body)}}

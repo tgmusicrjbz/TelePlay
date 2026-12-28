@@ -166,7 +166,7 @@ it('shows the artist below the name and separates lyrics from the caption for th
     act(()=>useAppStore.getState().playNext());
     expect(view.queryByRole('dialog')).toBeNull();
     expect(view.queryByText('هنرمند آزمایشی')).toBeNull();
-    expect(view.container.querySelector('[data-player-panel-trigger="caption"]')).toBeNull();
+    expect(view.container.querySelector('[data-player-panel-trigger="caption"]')).toBeVisible();
     view.unmount();
 });
 
@@ -176,7 +176,8 @@ it('opens lyrics without a caption and omits the artist when absent', async () =
     const view = renderPortraitPlayer(null, 'audio');
     fireEvent.click(await view.findByRole('button',{name:'نمایش متن آهنگ'}));
     expect(view.getByRole('dialog')).toHaveTextContent('متن آزمایشی');
-    expect(view.queryByRole('button',{name:'کپشن'})).toBeNull();
+    fireEvent.click(view.getByRole('button',{name:'کپشن'}));
+    expect(view.getByRole('dialog')).toHaveTextContent('این آهنگ کپشن ندارد.');
     expect(view.container.querySelector('.audio-artist')).toBeNull();
     view.unmount();
 });

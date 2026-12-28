@@ -219,7 +219,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
         '--bubble':chatColor,
     }),[wallpaper,chatColor]);
     return <main dir="rtl" className="relative flex min-h-0 flex-1 flex-col bg-dark-950">
-        {close&&<header className="shrink-0 bg-dark-900 pt-[env(safe-area-inset-top)]">
+        {close&&!selected&&<header className="shrink-0 bg-dark-900 pt-[env(safe-area-inset-top)]">
             <div className="mx-auto flex min-h-[76px] max-w-4xl items-center gap-1 px-2 py-3 sm:gap-3">
                 <button className="btn-icon" aria-label="بازگشت از چت" onClick={close}><ArrowRight size={23}/></button>
                 <button className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={()=>setProfile(true)}>
@@ -234,7 +234,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
             </div>
         </header>}
         <div ref={dock} className="relative shrink-0 bg-dark-900"/>
-        {searchOpen&&<div className="shrink-0 bg-dark-900 px-3 pb-2">
+        {searchOpen&&!selected&&<div className="shrink-0 bg-dark-900 px-3 pb-2">
             <div className="mx-auto flex min-h-11 max-w-3xl items-center gap-2 rounded-2xl bg-dark-800 px-3 focus-within:ring-1 focus-within:ring-primary-400">
                 <Search size={17} className="text-dark-300"/>
                 <input autoFocus={Boolean(close)} type="search" aria-label="جست‌وجو در پیام‌ها" placeholder="متن، کپشن، نام فایل یا تگ" value={query}
@@ -296,6 +296,11 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                     const sticker=/\.webp$/i.test(file.file_name);
                     return <div key={item.id}>
                         {divider}
+                        <div onClick={event=>{
+                            if(event.target!==event.currentTarget||isText||window.getSelection()?.toString())return;
+                            if(selected)toggle(item.id);
+                            else menu(item,event.clientX,event.clientY);
+                        }}>
                         <article data-message-id={item.id} data-selected={selected?.has(item.id)}
                             style={video?{width:`min(86vw, 29rem, ${Math.max(22, ratio * (ratio < 1 ? 57 : 49))}dvh)`}:undefined}
                             className="chat-message relative w-fit min-w-[10rem] max-w-[97%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[83%]"
@@ -327,7 +332,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                                     menu(item,e.clientX,e.clientY);
                                 }
                             }}>
-                            {(!isText||!body)&&<button type="button" className={video?'relative block w-full overflow-hidden rounded-xl':visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
+                            {(!isText||!body)&&<button type="button" className={video?'relative block w-full overflow-hidden rounded-xl':visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-fit max-w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
                                 <span style={video?{aspectRatio:ratio}:undefined} className={video?'relative grid max-h-[58dvh] w-full place-items-center overflow-hidden bg-black/60 [&>img]:absolute [&>img]:object-contain':visual?'relative grid max-w-full place-items-center overflow-hidden bg-dark-950/40 '+(sticker?'h-40 w-40':'h-[clamp(10rem,32dvh,21rem)] w-[min(83vw,28rem)]'):'relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-100'}>
                                     {visual||playable||file.thumbnail_url?thumbnail(file):<Icon size={22}/>}
                                     {playable&&<Play className="chat-play absolute rounded-full bg-black/60 p-2 text-white" size={visual?44:34} fill="currentColor"/>}
@@ -356,6 +361,7 @@ export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,se
                                 <time dir="ltr" className="mr-auto px-1 tabular-nums">{time}</time>
                             </footer>
                         </article>
+                        </div>
                     </div>;
                 })}
                 {filtered&&timeline.length<count&&<button className="mx-auto min-h-11 text-sm text-primary-200" onClick={expand}>نتایج بیشتر</button>}

@@ -16,7 +16,7 @@ from ..models import AppSetting, File, Folder, User
 from ..processing_jobs import TERMINAL_STATES, delete_finished_jobs, delete_job, job_status, list_job_statuses
 from ..stt import GeminiSTTProvider, STTJob, consume_stt_quota, stt_queue
 from ..gemini_keys import decrypt_user_keys
-from ..tts import STT_MODEL_OPTIONS, load_tts_settings, model_quota_cost, route_ai_model
+from ..tts import STT_MODEL_OPTIONS, load_tts_settings, model_options, model_quota_cost, route_ai_model
 
 router = APIRouter(prefix="/stt", tags=["Speech to text"])
 AI_MODEL_COSTS_KEY = "ai_model_quota_costs"
@@ -117,13 +117,13 @@ async def enqueue_stt_job(
         raise HTTPException(status_code=503, detail="برای این نوع رونویسی یا ویرایش متن، کلید Gemini لازم است.")
     stt_model = route_ai_model(preferences, "stt", int(source.duration or 0), bool(payload.prompt.strip()))
     text_model = route_ai_model(preferences, "text", sum(len(item) for item in post_prompts), sum(len(item) for item in post_prompts) > 300)
-    costs: dict[str, int] = {item["value"]: int(item.get("cost", 1)) for item in STT_MODEL_OPTIONS}
+    costs: dict[str, int] = {item["value"]: int(item.get("cost", 1)) for item in model_options(STT_MODEL_OPTIONS, [])}
     costs_row = await db.get(AppSetting, AI_MODEL_COSTS_KEY)
     if costs_row:
         try:
             parsed = json.loads(costs_row.value)
             if isinstance(parsed, dict):
-                costs = parsed
+                costs.update(parsed)
         except (TypeError, ValueError, json.JSONDecodeError):
             pass
     quota_cost = model_quota_cost(costs, stt_model)

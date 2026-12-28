@@ -21,10 +21,15 @@ eligible = (
 )
 
 
-async def backfill_one() -> bool:
+async def backfill_one(target: File | None = None, *, performer: str | None = None, title: str | None = None) -> bool:
     now = datetime.utcnow()
     lease = now + timedelta(hours=6)
     due = or_(File.lyrics_lookup_after.is_(None), File.lyrics_lookup_after <= now)
+    if target is not None:
+        # Keep a foreground lookup tied to the exact record authorized by the caller.
+        due = due & (File.id == target.id) & (File.user_id == target.user_id) & (
+            File.file_unique_id == target.file_unique_id
+        ) & (File.file_name == target.file_name) & (File.artist == target.artist)
     async with async_session() as db:
         file = await db.scalar(
             select(File).where(*eligible, due)
@@ -49,14 +54,17 @@ async def backfill_one() -> bool:
 
     values = {"lyrics_lookup_after": now + timedelta(days=30), "updated_at": File.updated_at}
     message = None
-    artist = file.artist
-    name = file.file_name
+    artist = file.artist or performer
+    name = title or file.file_name
     if not artist:
         message = await asyncio.wait_for(storage_message(file), timeout=10)
         if not message:
             return True
         audio = getattr(message, "audio", None)
         artist = (getattr(audio, "performer", None) or "").strip()
+        if not artist:
+            embedded = await asyncio.wait_for(_audio_metadata(file, message), timeout=15)
+            artist = embedded.artist
         name = getattr(audio, "title", None) or name
     match = None
     if artist:
@@ -64,12 +72,14 @@ async def backfill_one() -> bool:
             asyncio.to_thread(lookup_lyrics, name, artist, file.duration), timeout=12
         )
     if match and match.text:
-        async with asyncio.timeout(15):
-            message = message or await storage_message(file)
-            if not message:
-                return True
-            embedded = await _audio_metadata(file, message)
-        if embedded.lyrics:
+        # A foreground lookup already read the tags for this exact track.
+        if target is None:
+            async with asyncio.timeout(15):
+                message = message or await storage_message(file)
+                if not message:
+                    return True
+                embedded = await _audio_metadata(file, message)
+        if target is None and embedded.lyrics:
             values["lyrics_lookup_after"] = datetime.max
         else:
             values.update(custom_lyrics=match.text, lyrics_source_url=match.url, updated_at=datetime.utcnow())

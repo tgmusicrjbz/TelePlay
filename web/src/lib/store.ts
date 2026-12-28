@@ -133,7 +133,8 @@ interface AppState {
     openLinkedContentFile: (file: TelegramFile) => void;
     goBackContentPreview: () => void;
     detailsFile: TelegramFile | null;
-    setDetailsFile: (file: TelegramFile | null) => void;
+    detailsTab: 'info' | 'lyrics';
+    setDetailsFile: (file: TelegramFile | null, tab?: 'info' | 'lyrics') => void;
     aiToolsFile: TelegramFile | null;
     setAIToolsFile: (file: TelegramFile | null) => void;
 
@@ -309,7 +310,8 @@ export const useAppStore = create<AppState>((set) => ({
         return { contentPreviewFile: previous, contentPreviewHistory: state.contentPreviewHistory.slice(0, -1) };
     }),
     detailsFile: null,
-    setDetailsFile: (file) => set({ detailsFile: file }),
+    detailsTab: 'info',
+    setDetailsFile: (file, tab='info') => set({ detailsFile: file, detailsTab:tab }),
     aiToolsFile: null,
     setAIToolsFile: (file) => set({ aiToolsFile: file }),
 

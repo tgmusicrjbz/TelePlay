@@ -825,6 +825,12 @@
     gap: 10px;
   }
 
+  /* Balance the five equalizer bars and four gaps beside the title. */
+  .komod-player .audio-meta::after {
+    content: "";
+    flex: 0 0 27px;
+  }
+  .komod-player[data-controls-locked="true"] .audio-meta::after { display: none; }
   .komod-player .audio-meta {
     flex-direction: row;
     align-items: center;

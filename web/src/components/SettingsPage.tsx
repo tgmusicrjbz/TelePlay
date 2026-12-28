@@ -31,6 +31,10 @@ import { supportsDesktopShortcuts, useDesktopShortcuts } from '../lib/desktopSho
 import { getTransferPanelDefault, setTransferPanelDefault, type TransferPanelDefault } from '../lib/transferPanelPreference';
 import { quickAccessChanged } from '../lib/quickAccess';
 
+import { useQuery } from '@tanstack/react-query';
+import BotInbox from './BotInbox';
+import { Inbox } from 'lucide-react';
+
 const TagSettingsPanel=lazy(()=>import('./TagSettingsPanel'));
 const TagDisplaySettingsPanel=lazy(()=>import('./TagSettingsPanel').then(module=>({default:module.TagDisplaySettingsPanel})));
 const TransferCenter=lazy(()=>import('./TransferCenter'));
@@ -86,6 +90,8 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const desktopShortcuts = useDesktopShortcuts();
     const setActiveSection = useAppStore(state => state.setActiveSection);
     const addToast = useAppStore(state => state.addToast);
+    const [inboxOpen,setInboxOpen]=useState(false);
+    const ownCabinet=!Number(localStorage.getItem('komod-active-workspace'));
     const [profileOpen,setProfileOpen]=useState(false);
     const [view, setView] = useState<SettingsView>(() => {
         const target = localStorage.getItem('komod-settings-target') as SettingsView | null;
@@ -96,6 +102,10 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         return requested && settingsViews.includes(requested) && (requested !== 'shortcuts' || supportsDesktopShortcuts()) ? requested : 'home';
     });
     useEffect(() => { if (!desktopShortcuts) setView(current => current === 'shortcuts' ? 'home' : current); }, [desktopShortcuts]);
+    const {data:inboxCount}=useQuery({
+        queryKey:['bot-inbox-count'], enabled:ownCabinet && view==='home', retry:false, refetchInterval:60000,
+        queryFn:async ()=>(await api.get<number>('/accounts/bot-inbox/count')).data,
+    });
     const { data: storage } = useStorageStats();
     const { data: user } = useCurrentUser();
     const { data: sessions = [] } = useSessions(view==='sessions');
@@ -369,6 +379,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
             : activeSubsection
         : activeSubsection==='files-storage' ? 'files-root' : activeSubsection;
     const selectedSubsection = sectionLinks.some(item=>item.id===requestedSubsection) ? requestedSubsection : sectionLinks[0]?.id || null;
+    const showInboxResult=ownCabinet && 'ورودی‌های ربات صف تأیید فایل‌های تلگرام'.includes(settingsQuery.trim());
     const settingsSearchResults=useMemo(()=>{
         const query=settingsQuery.trim().toLocaleLowerCase('fa');
         if(!query)return [];
@@ -453,6 +464,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                 <SettingsButton layout={homeLayout} icon={<ListRestart/>} title="مرکز انتقال‌ها" text="دانلود، آپلود، لینک‌ها و ذخیره آفلاین" onClick={() => setView('transfers')} />
             </> },
         { title: "دریافت و خودکارسازی", text: "ورودی لینک‌ها و کارهای زمان‌بندی‌شده", icon: <Globe2/>, content: <>
+                {ownCabinet && <SettingsButton layout={homeLayout} icon={<Inbox/>} title="ورودی‌های ربات" text={inboxCount?inboxCount.toLocaleString('fa-IR')+' مورد در انتظار تأیید':'بررسی فایل‌های تلگرام و تغییر مقصد ذخیره'} onClick={()=>setInboxOpen(true)}/>}
                 <SettingsButton layout={homeLayout} icon={<Globe2/>} title="لینک‌ها و پایش" text="توضیحات لینک و بررسی خودکار منابع" onClick={() => setView('links')} />
             </> },
         { title: "ظاهر و مطالعه", text: "شخصی‌سازی شکل برنامه و متن‌ها", icon: <Palette/>, content: <>
@@ -480,6 +492,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const selectedGroup = groups[category] ?? groups[0];
 
     return <SettingsSectionContext.Provider value={selectedSubsection}>
+        {ownCabinet&&inboxOpen&&<BotInbox close={()=>setInboxOpen(false)}/>}
         {profileOpen&&<ProfileEditor name={displayName} close={()=>setProfileOpen(false)}/>}
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
         <div data-settings-view={view} className={`app-section settings-page mx-auto min-w-0 w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
@@ -508,7 +521,8 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
 
         {view === 'home' && <div className="space-y-5">
             {settingsQuery.trim() && <section aria-label="نتایج جست‌وجو" className="settings-surface grid min-w-0 grid-cols-1 gap-1 p-2 sm:grid-cols-2">
-                {settingsSearchResults.length ? settingsSearchResults.map(item =>
+                {showInboxResult&&<SettingsButton layout="list" icon={<Inbox/>} title="ورودی‌های ربات" text="بررسی فایل‌های تلگرام و تغییر مقصد ذخیره" onClick={()=>setInboxOpen(true)}/>}
+                {settingsSearchResults.length || showInboxResult ? settingsSearchResults.map(item =>
                     <button type="button" key={item.view}
                         onClick={()=>{setSearchOpen(false);setSettingsQuery('');setActiveSubsection(null);setView(item.view)}}
                         className="flex min-h-14 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-right transition hover:bg-primary-500/10 focus-visible:bg-primary-500/10">

@@ -27,7 +27,7 @@ export default function KashoobLyrics({ file, hasLyrics }: { file: TelegramFile;
                 <input type="url" dir="ltr" className="input mt-2 block w-full text-sm" value={url} maxLength={2000}
                     disabled={attach.isPending} onChange={event => { setUrl(event.target.value); attach.reset(); }} required/>
             </label>
-            <p className="text-xs text-dark-300">متن و منبع برای افراد دارای دسترسی به همین فایل نمایش داده می‌شود.</p>
+            <p className="text-xs text-dark-300">فقط متن برای افراد دارای دسترسی به این فایل نمایش داده می‌شود.</p>
             {attach.isError && <p role="alert" className="text-xs text-red-300">{typeof detail === 'string' ? detail : 'دریافت متن ناموفق بود.'}</p>}
             {attach.isSuccess && <p role="status" className="text-xs text-primary-200">متن و لینک منبع ذخیره شد.</p>}
             <button type="submit" className="btn-secondary min-h-11" disabled={!url.trim() || attach.isPending}>

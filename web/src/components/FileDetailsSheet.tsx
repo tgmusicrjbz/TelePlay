@@ -21,14 +21,31 @@ function findFolder(items: FolderType[], id: number): FolderType | null {
 }
 
 export default function FileDetailsSheet() {
-    const { detailsFile: file, setDetailsFile } = useAppStore();
+    const { detailsFile: file, detailsTab, setDetailsFile } = useAppStore();
     const { data: folders = [] } = useFolderTree();
     const updateFile = useUpdateFile();
-    const info = useAudioInfo(file);
+    const lyricsView=detailsTab==='lyrics'&&file?.file_type==='audio';
+    const info = useAudioInfo(file,lyricsView);
     const artist=file?.artist||info.data?.artist;
     const [tagsText, setTagsText] = useState('');
     useEffect(() => setTagsText((file?.tags || []).join('، ')), [file?.id, file?.tags]);
     if (!file) return null;
+    if(lyricsView)return <ModalShell title="متن آهنگ" subtitle={file.file_name} icon={<FileText/>} onClose={()=>setDetailsFile(null)} width="lg" zIndex={210} fitVisualViewport>
+        <div className="space-y-4 text-sm">
+            {artist&&<bdi className="block text-primary-200">{artist}</bdi>}
+            {info.data?.lyrics?<div>
+                <p dir="auto" className="select-text whitespace-pre-wrap leading-8 [overflow-wrap:anywhere]">{parseLines(info.data.lyrics).map(line=>line.text).join('\n')}</p>
+                {info.data.source_url&&<LyricsSource url={info.data.source_url} className="pt-4"/>}
+            </div>:<div role="status" className="py-4 text-center text-dark-300">
+                {info.isFetching?'در حال جست‌وجوی متن آهنگ…':info.isError?<button className="min-h-11 text-primary-200" onClick={()=>void info.refetch()}>دریافت متن انجام نشد. تلاش دوباره</button>:info.isPaused?'اتصال اینترنت را بررسی کن.':'متن آهنگ پیدا نشد.'}
+            </div>}
+            <div className="divide-y divide-white/[.07] border-t border-white/[.07]">
+                {file.id>0&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&<LyricsEditor key={file.id} file={file} info={info.data}/>}
+                {file.id>0&&info.data?.can_attach_kashoob&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&
+                    <KashoobLyrics file={file} hasLyrics={Boolean(info.data?.lyrics)}/>}
+            </div>
+        </div>
+    </ModalShell>;
     const folder = file.folder_id ? findFolder(folders, file.folder_id) : null;
     const rows = [
         [FileType2, 'نوع فایل', labels[file.file_type]],
@@ -58,9 +75,6 @@ export default function FileDetailsSheet() {
                         <button className="min-h-11 text-primary-200" onClick={()=>void info.refetch()}>تلاش دوباره</button>
                     </> : info.isPaused ? 'اطلاعات آهنگ آفلاین در دسترس نیست.' : 'نام خواننده و متن آهنگ در فایل ثبت نشده‌اند.'}
                 </div>}
-                {file.id>0&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&<LyricsEditor key={file.id} file={file} info={info.data}/>}
-                {file.id>0&&info.data?.can_attach_kashoob&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&
-                    <KashoobLyrics file={file} hasLyrics={Boolean(info.data?.lyrics)}/>}
             </div>}
             <div className="divide-y divide-white/[.06] overflow-hidden rounded-2xl border border-white/[.07] bg-dark-800/45">{rows.map(([Icon, label, value]) => <div key={label} className="flex items-center gap-3 px-4 py-3.5"><Icon className="h-4 w-4 shrink-0 text-primary-300"/><span className="text-xs text-dark-400">{label}</span><strong dir="auto" className="mr-auto max-w-[58%] text-left text-sm font-medium text-dark-100">{value}</strong></div>)}</div>
             <div className="mt-3 rounded-2xl border border-white/[.07] bg-dark-800/45 p-3"><label className="flex items-center gap-2 text-xs text-dark-300"><Hash className="h-4 w-4 text-primary-300"/>تگ‌ها</label><TagChips tags={file.tags} editable/><div className="mt-2 flex gap-2"><input value={tagsText} onChange={event=>setTagsText(event.target.value)} className="input min-w-0 flex-1" placeholder="تگ‌ها را وارد کن"/><button disabled={updateFile.isPending} className="btn-secondary flex h-11 w-11 items-center justify-center" title="ذخیره تگ‌ها" onClick={async()=>{const tags=tagsText.split(/[،,\n]+/).map(tag=>tag.trim().replace(/^#/, '')).filter(Boolean);const updated=await updateFile.mutateAsync({id:file.id,tags});setDetailsFile(updated);}}><Save className="h-4 w-4"/></button></div><div className="mt-2 flex flex-wrap gap-1">{getTagPresets().slice(0,8).map(tag=><button key={tag} onClick={()=>{const current=tagsText.split(/[،,\n]+/).map(item=>item.trim()).filter(Boolean);if(!current.includes(tag))setTagsText([...current,tag].join('، '));}} className="rounded-full border border-white/[.08] bg-white/[.035] px-2.5 py-1 text-[10px] text-dark-300 hover:border-primary-400/30 hover:text-primary-200">+ {tag}</button>)}</div></div>

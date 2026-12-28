@@ -13,7 +13,7 @@ from sqlalchemy import select
 from .database import async_session
 from .downloader import ImportJob, link_importer
 from .models import SourceMonitor, TelegramDestination, User
-from .tts import TTSJob, consume_tts_quota, load_tts_settings, tts_queue
+from .tts import TTSJob, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .gemini_keys import decrypt_user_keys
 from .config import get_settings
 
@@ -342,6 +342,7 @@ class SourceMonitorService:
                     owner = await db.get(User, user.id)
                     await consume_tts_quota(db, user.id, len(text))
                     preferences = load_tts_settings(owner)
+                    preferences["model"] = route_ai_model(preferences, "tts", len(text))
                     personal_keys = decrypt_user_keys(owner.gemini_api_keys_encrypted)
                 for chat_id in destinations:
                     await tts_queue.enqueue(TTSJob(

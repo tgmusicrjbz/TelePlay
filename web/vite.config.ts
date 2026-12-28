@@ -110,7 +110,9 @@ export default defineConfig({
         jsxImportSource: process.env.NODE_ENV === 'production' ? '/src/lib/compact-jsx' : 'react',
     }), compactClasses(async () => (await filesUnder(path.resolve(__dirname,'src'))).filter(file=>/\.(?:tsx?|css)$/.test(file))), injectOfflineBuildAssets()],
     // Consolidate identical license notices (notably one per Lucide icon).
-    esbuild: { legalComments: 'eof' },
+    // Keep native optional chaining instead of expanding every null check.
+    // All of the module build targets support this syntax.
+    esbuild: { legalComments: 'eof', supported: { 'optional-chain': true } },
     build: {
         manifest: true,
         rollupOptions: {

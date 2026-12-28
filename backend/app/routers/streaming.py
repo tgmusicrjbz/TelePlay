@@ -589,6 +589,7 @@ async def _audio_metadata(file, message) -> AudioMetadata:
 async def get_audio_info(
     file_id: int, request: Request, response: Response,
     db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+    lookup: bool = False,
 ):
     file = await accessible_media_file(db, file_id, current_user, with_lyrics=True)
     if not file or file.file_type != "audio":
@@ -620,8 +621,26 @@ async def get_audio_info(
             raise
         raise HTTPException(status_code=503, detail="Audio metadata temporarily unavailable") from exc
     performer = getattr(message.audio, "performer", None)
-    return {"artist": artist or metadata.artist or (performer or "").strip() or None,
-            "lyrics": lyrics or metadata.lyrics, **extras}
+    artist = artist or metadata.artist or (performer or "").strip() or None
+    lyrics = lyrics or metadata.lyrics
+    if lookup and not lyrics and artist and not file.is_hidden and file.duration and file.user_id == current_user.id == signed_in.id:
+        from ..lyrics_worker import backfill_one
+        try:
+            await backfill_one(file, performer=artist, title=getattr(message.audio, "title", None))
+        except Exception as exc:
+            logger.debug("Foreground lyrics lookup deferred", exc_info=True)
+            raise HTTPException(status_code=503, detail="Lyrics lookup temporarily unavailable") from exc
+        # An edit or a background worker may have won the claim while metadata loaded.
+        row = (await db.execute(select(File.custom_lyrics, File.lyrics_source_url).where(
+            File.id == file.id, File.user_id == current_user.id, File.is_hidden.is_(False),
+            File.file_unique_id == file.file_unique_id,
+        ))).first()
+        if row and row.custom_lyrics:
+            lyrics = row.custom_lyrics
+            extras["custom"] = True
+            if row.lyrics_source_url:
+                extras["source_url"] = row.lyrics_source_url
+    return {"artist": artist, "lyrics": lyrics, **extras}
 
 
 @router.get("/{file_id:int}/thumbnail")

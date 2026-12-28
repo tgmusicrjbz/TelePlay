@@ -1,9 +1,9 @@
 import { usePacks } from '../lib/api';
-import OpenModeActions from './OpenModeActions';
+import ChatSelectionBar from './ChatSelectionBar';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { saveFileOffline } from '../lib/offline';
-import { Camera, CheckSquare, DownloadCloud, Send, Trash2, X, Loader2 } from 'lucide-react';
+import { Camera, Loader2 } from 'lucide-react';
 import { api, sendFilesToTelegram, useDeleteFiles, FileListResponse, Folder, TelegramFile, useUpdateFolder, useUploadFile, useFiles } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import ModalShell from './ModalShell';
@@ -143,15 +143,12 @@ export default function DrawerChat({folder,close,onOpenPack,suspended}:{folder:F
     return <div dir="rtl" className="fixed inset-0 z-[180] flex flex-col bg-dark-950">
         {isError&&<button className="py-2 text-sm text-red-300" onClick={()=>void (isFetchNextPageError?fetchNextPage():refetch())}>دریافت فایل‌ها انجام نشد. تلاش دوباره</button>}
         {!data&&!isError&&<Loader2 className="absolute left-1/2 top-1/2 z-10 motion-safe:animate-spin"/>}
-        {ids.length>0&&<div role="toolbar" aria-label="انتخاب پیام‌ها" className="flex shrink-0 items-center gap-1 overflow-x-auto bg-dark-900 px-3 pt-[env(safe-area-inset-top)]">
-            <button title="پایان انتخاب" className="btn-icon" onClick={clear}><X/></button>
-            <b className="flex-1 text-sm">{ids.length.toLocaleString('fa-IR')} انتخاب</b>
-            <button title="انتخاب همه" disabled={hasNextPage} className="btn-icon disabled:opacity-50" onClick={()=>select(new Set(data?.map(f=>f.id)))}><CheckSquare/></button>
-            <button title="ارسال به تلگرام" className="btn-icon" onClick={()=>void batch(sendFilesToTelegram(ids))}><Send/></button>
-            <button title="ذخیره آفلاین" className="btn-icon" onClick={()=>void batch(Promise.all(selected.map(f=>saveFileOffline(f))))}><DownloadCloud/></button>
-            {!readOnly&&<OpenModeActions files={selected} layout="icons" close={clear}/>}
-            {!readOnly&&<button title="حذف فایل‌ها" className="btn-icon text-red-300" onClick={()=>setConfirm(true)}><Trash2/></button>}
-        </div>}
+        {ids.length>0&&<ChatSelectionBar files={selected} clear={clear} readOnly={Boolean(readOnly)}
+            all={!hasNextPage&&ids.length===data?.length} loading={hasNextPage}
+            toggleAll={()=>ids.length===data?.length?clear():select(new Set(data?.map(f=>f.id)))}
+            send={()=>void batch(sendFilesToTelegram(ids))}
+            offline={()=>void batch(Promise.all(selected.map(f=>saveFileOffline(f))))}
+            deleteFiles={()=>setConfirm(true)}/>}
         {confirm&&<ModalShell title="حذف فایل‌های انتخابی" onClose={()=>setConfirm(false)} zIndex={250} danger>
             <p>این {ids.length.toLocaleString('fa-IR')} فایل از کمد حذف شوند؟</p>
             <button className="btn-primary mt-4" disabled={remove.isPending} onClick={()=>void batch(remove.mutateAsync(ids))}>حذف فایل‌ها</button>

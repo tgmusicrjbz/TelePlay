@@ -238,6 +238,8 @@ async def lifespan(app: FastAPI):
     else:
         from .instagram_inbox import run_instagram_token_refresh_scheduler
         from .lyrics_worker import run_lyrics_backfill
+        from .gemini_catalog import monitor_models
+        tasks.append(asyncio.create_task(monitor_models(), name="gemini-model-catalog"))
         tasks.append(asyncio.create_task(start_external_workers(), name="external-startup"))
         tasks.append(asyncio.create_task(run_instagram_token_refresh_scheduler(), name="instagram-token-refresh"))
         tasks.append(asyncio.create_task(run_lyrics_backfill(), name="lyrics-backfill"))

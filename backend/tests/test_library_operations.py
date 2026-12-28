@@ -345,6 +345,27 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             await accounts.reset_visual_defaults(user, db)
             self.assertIsNone(await accounts.get_visual_defaults(user, db))
 
+    async def test_foreground_lyrics_only_updates_the_requested_track(self):
+        from app.lyrics_sources import SourceLyrics
+        from app.lyrics_worker import backfill_one
+        async with async_session() as db:
+            song = self.make_file(self.user_id, self.folder_id, 993)
+            other = self.make_file(self.user_id, self.folder_id, 994)
+            for item in (song, other):
+                item.file_type, item.duration, item.artist = "audio", 123, "نمونه"
+            db.add_all([song, other])
+            await db.commit()
+            found = SourceLyrics("متن آزمایشی", "https://lrclib.net/api/get/1")
+            with patch("app.lyrics_worker.lookup_lyrics", return_value=found) as lookup:
+                self.assertTrue(await backfill_one(song, title="قطعه"))
+                self.assertFalse(await backfill_one(song, title="قطعه"))
+                lookup.assert_called_once_with("قطعه", "نمونه", 123)
+            await db.refresh(song, ["custom_lyrics", "lyrics_source_url"])
+            await db.refresh(other, ["custom_lyrics"])
+            self.assertEqual(song.custom_lyrics, found.text)
+            self.assertEqual(song.lyrics_source_url, found.url)
+            self.assertIsNone(other.custom_lyrics)
+
     async def test_caption_mode_batch_and_manual_lyrics_are_independent(self):
         async with async_session() as db:
             user = await db.get(User, self.user_id)

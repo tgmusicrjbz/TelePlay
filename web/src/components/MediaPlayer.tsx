@@ -311,6 +311,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [rotateFallback, setRotateFallback] = useState(false);
     const actionColor = useAppearance(state => state.prefs.videoActionColor);
     const [showCaption, setShowCaption] = useState(false);
+    const [lyricsFirst,setLyricsFirst]=useState(false);
     const [portraitScreen, setPortraitScreen] = useState(() => window.innerHeight > window.innerWidth);
     const rotateStage = isVideo && landscapeRequested && rotateFallback && portraitScreen && !isMinimized;
     const bottomSheet = portraitScreen && !rotateStage;
@@ -683,19 +684,19 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
-    const { data: audioInfo, isFetching: fetchingArtist } = useAudioInfo(file);
+    const { data: audioInfo, isFetching: fetchingArtist, isError: textError } = useAudioInfo(file,showCaption&&!isVideo);
     const [editingLyrics,setEditingLyrics]=useState(false);
     useEffect(()=>setEditingLyrics(false),[playbackEntryKey,isMinimized]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
     const artistPlaceholder=!artist&&fetchingArtist?<span aria-label="دریافت نام خواننده" role="status"
-        className="block h-3 w-24 max-w-full rounded-full bg-current opacity-20 motion-safe:animate-pulse"/>:null;
+        className="mx-auto mt-1 block h-3 w-24 max-w-full rounded-full bg-current opacity-20 motion-safe:animate-pulse"/>:null;
     const changeArtist=useUpdateFile();
     const [artistDraft,setArtistDraft]=useState<string|null>(null);
     useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
 
     const lyrics = audioInfo?.lyrics?.trim();
-    const hasText = Boolean(caption || lyrics);
-    const textLabel = isVideo ? 'توضیحات ویدیو' : lyrics ? (caption && caption !== lyrics ? 'متن آهنگ و کپشن' : 'متن آهنگ') : 'توضیحات آهنگ';
+    const hasText = !isVideo || Boolean(caption);
+    const textLabel = isVideo ? 'توضیحات ویدیو' : lyrics ? (caption && caption !== lyrics ? 'متن آهنگ و کپشن' : 'متن آهنگ') : caption ? 'توضیحات آهنگ' : 'متن آهنگ و کپشن';
     useLayoutEffect(() => {
         const media = videoRef.current;
         if (!caption || !portrait || !media) return;
@@ -1731,7 +1732,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             {!isVideo && <button onClick={() => {setShowMoreMenu(false); void toggleFullscreen();}}>
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
             </button>}
-            {hasText && <button onClick={() => { setShowMoreMenu(false); setShowCaption(true); }}><FileText/>{textLabel}</button>}
+            {hasText && <button onClick={() => { setShowMoreMenu(false); setLyricsFirst(!isVideo); setShowCaption(true); }}><FileText/>{isVideo?textLabel:'متن آهنگ'}</button>}
             {isVideo && <>
                 <button aria-pressed={videoHidden} onClick={toggleAudioOnly}><Headphones />{videoHidden ? 'نمایش تصویر' : 'فقط صدا'}</button>
                 {!readOnlyWorkspace && file.id>0 && <button className={portrait?'':'komod-mobile-action'} onClick={openPlaylistDrawer}><ListPlus />افزودن به پلی‌لیست</button>}
@@ -2054,7 +2055,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                             <div className="audio-header-right">{!inline && closeButton}
                                 {hasText && <button type="button" className="icon-btn" data-player-panel-trigger="caption"
                                     aria-haspopup="dialog" aria-label={`نمایش ${textLabel}`} title={textLabel}
-                                    onClick={()=>setShowCaption(true)}><FileText/></button>}<span className="audio-desktop-timer">{sleepButton}</span></div>
+                                    onClick={()=>{setLyricsFirst(false);setShowCaption(true)}}><FileText/></button>}<span className="audio-desktop-timer">{sleepButton}</span></div>
                             <div className="audio-header-center">{counter}</div>
                             <div className="audio-header-left"><span className="audio-counter-by-minimize">{counter}</span>{!inline && minimizeButton}</div>
                         </header>
@@ -2120,7 +2121,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>
             </ModalShell>}
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
-                label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
+                audio={!isVideo} lyricsFirst={lyricsFirst} loading={fetchingArtist} failed={textError} label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
                 time={safeCurrentTime} onSeek={commitSeek} lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>

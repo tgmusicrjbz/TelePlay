@@ -25,7 +25,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from . import telegram
+from . import telegram, gemini_catalog
 from .config import get_settings
 from .database import async_session
 from .models import File, Folder, TTSUsage, User
@@ -74,7 +74,6 @@ TTS_MODEL_OPTIONS = [
     {"value": "gemini-2.5-flash-preview-tts", "label": "Gemini 2.5 Flash TTS", "description": "ساخت گفتار سریع و کم‌هزینه", "profile": "economy", "cost": 1},
     {"value": "gemini-2.5-pro-preview-tts", "label": "Gemini 2.5 Pro TTS", "description": "گفتار باکیفیت برای متن‌های بلند", "profile": "quality", "cost": 3},
 ]
-SUPPORTED_TTS_MODELS = {item["value"] for item in TTS_MODEL_OPTIONS}
 STT_MODEL_OPTIONS = [
     {"value": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "description": "مدل پیش‌فرض چندرسانه‌ای برای رونویسی و پردازش فایل صوتی", "profile": "quality", "cost": 3},
     {"value": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "description": "برای فایل‌های کوتاه و واضح با هزینه کمتر", "profile": "economy", "cost": 1},
@@ -88,7 +87,6 @@ TEXT_MODEL_OPTIONS = [
     {"value": "gemini-3.5-flash-lite", "label": "مدل اقتصادی", "description": "برای مرتب‌سازی، پاک‌سازی و ویرایش‌های کوتاه", "profile": "economy", "cost": 1},
     {"value": "gemini-3.8-flash", "label": "مدل کامل", "description": "برای خلاصه‌سازی سنگین و ویرایش چندمرحله‌ای متن", "profile": "quality", "cost": 2},
 ]
-SUPPORTED_STT_MODELS = {item["value"] for item in STT_MODEL_OPTIONS}
 SUPPORTED_TEXT_MODELS = {item["value"] for item in TEXT_MODEL_OPTIONS}
 MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$")
 
@@ -100,6 +98,8 @@ def _custom_models(value) -> list[str]:
 
 
 def model_options(base: list[dict], custom: list[str], costs: dict[str, int] | None = None) -> list[dict]:
+    if base is TTS_MODEL_OPTIONS or base is STT_MODEL_OPTIONS:
+        base = gemini_catalog.options("tts" if base is TTS_MODEL_OPTIONS else "stt", base)
     known = {item["value"] for item in base}
     configured = costs or {}
     options = [{**item, "cost": max(1, min(100, int(configured.get(item["value"], item.get("cost", 1)))))} for item in base]
@@ -118,18 +118,15 @@ def route_ai_model(preferences: dict, task: str, workload: int = 0, has_instruct
     """Resolve a per-account routing policy to one concrete model id."""
     mode = preferences.get("ai_routing_mode", "auto")
     selected = preferences.get({"tts": "model", "stt": "stt_model", "text": "text_model"}[task])
-    economy = {"tts": "gemini-3.8-flash-lite-tts", "stt": "gemini-3.5-flash-lite", "text": "gemini-3.5-flash-lite"}[task]
-    quality = {"tts": "gemini-3.8-flash-tts", "stt": "gemini-4-hydrogen", "text": "gemini-3.8-flash"}[task]
     if mode == "manual":
         return selected
-    if mode == "economy":
-        return economy
-    if mode == "quality":
-        return quality
+    base = {"tts": TTS_MODEL_OPTIONS, "stt": STT_MODEL_OPTIONS, "text": TEXT_MODEL_OPTIONS}[task]
+    choices = gemini_catalog.options(task, base)
     simple = (task == "tts" and workload <= 800 and not has_instruction) or (task == "stt" and workload <= 600 and not has_instruction) or (task == "text" and workload <= 6000 and not has_instruction)
-    # A custom model remains available in manual mode; automatic routing uses
-    # predictable economy/quality slots so cost behaviour is understandable.
-    return economy if simple else quality
+    profile = ("economy" if simple else "quality") if mode == "auto" else mode
+    return next((item["value"] for item in choices if item["profile"] == profile), choices[0]["value"])
+
+
 VOICE_OPTIONS = [
     {"value": "Kore", "label": "🌷 Kore · گرم و متعادل", "description": "صدایی گرم برای روایت، آموزش و متن‌های روزمره", "gender": "female", "pitch": "medium"},
     {"value": "Aoede", "label": "✨ Aoede · روشن و لطیف", "description": "مناسب متن‌های دوستانه، معرفی و محتوای سبک", "gender": "female", "pitch": "high"},
@@ -160,13 +157,15 @@ def normalize_tts_settings(value: dict | None) -> dict:
         raw[f"custom_{task}_models"] = _custom_models(raw.get(f"custom_{task}_models"))
     raw["ai_routing_mode"] = raw.get("ai_routing_mode") if raw.get("ai_routing_mode") in {"auto", "economy", "quality", "manual"} else "auto"
     requested_model = str(raw.get("model") or settings.gemini_tts_model).strip()[:120]
-    default_model = settings.gemini_tts_model if settings.gemini_tts_model in SUPPORTED_TTS_MODELS else "gemini-3.8-flash-tts"
-    raw["model"] = requested_model if requested_model in SUPPORTED_TTS_MODELS or requested_model in raw["custom_tts_models"] else default_model
     requested_stt_model = str(raw.get("stt_model") or settings.gemini_stt_model).strip()[:120]
-    if requested_stt_model == "gemini-3.8-flash-lite":
-        requested_stt_model = "gemini-3.5-flash-lite"
-    default_stt_model = settings.gemini_stt_model if settings.gemini_stt_model in SUPPORTED_STT_MODELS else "gemini-4-hydrogen"
-    raw["stt_model"] = requested_stt_model if requested_stt_model in SUPPORTED_STT_MODELS or requested_stt_model in raw["custom_stt_models"] else default_stt_model
+    for task, field, requested, base, configured in (
+        ("tts", "model", requested_model, TTS_MODEL_OPTIONS, settings.gemini_tts_model),
+        ("stt", "stt_model", requested_stt_model, STT_MODEL_OPTIONS, settings.gemini_stt_model),
+    ):
+        choices = gemini_catalog.options(task, base)
+        allowed = {item["value"] for item in choices}
+        default = configured if configured in allowed else choices[0]["value"]
+        raw[field] = requested if requested in allowed or requested in raw[f"custom_{task}_models"] else default
     raw["stt_mode"] = raw.get("stt_mode") if raw.get("stt_mode") in {"verbatim", "smart"} else "verbatim"
     requested_text_model = str(raw.get("text_model") or "gemini-3.8-flash").strip()[:120]
     if requested_text_model == "gemini-3.8-flash-lite":
@@ -466,7 +465,7 @@ class GeminiTTSProvider:
             except GeminiRequestError as error:
                 last_error = error
                 status = error.status
-                if status == 404 and str(preferences.get("model", "")).startswith("gemini-3.8-"):
+                if status == 404 and gemini_catalog.uses_audio_interactions(preferences.get("model", "")):
                     # Model rollout differs between API projects. Try the
                     # established Flash TTS endpoint, then the quality 3.8
                     # sibling so economy mode still produces an answer.
@@ -504,7 +503,7 @@ class GeminiTTSProvider:
         if preferences.get("auto_expression"):
             style = f"{style}؛ احساس، مکث و لحن را متناسب با معنای متن و بدون اغراق انتخاب کن".strip("؛ ")
         model = preferences["model"]
-        if model.startswith("gemini-3.8-"):
+        if gemini_catalog.uses_audio_interactions(model):
             endpoint = f"https://generativelanguage.googleapis.com/v1beta/interactions?{urlencode({'key': key})}"
             payload = {
                 "model": model,

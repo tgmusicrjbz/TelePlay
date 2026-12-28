@@ -201,15 +201,16 @@ export function VideoCaption({ text, onOpen }: { text: string; onOpen: () => voi
     </div>;
 }
 
-export function VideoCaptionSheet({ title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+export function VideoCaptionSheet({ audio=false, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+    audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
     time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
-    const [showLyrics, setShowLyrics] = useState(Boolean(lyrics));
+    const [showLyrics, setShowLyrics] = useState(Boolean(lyricsFirst||lyrics||!text));
     const panel = useRef<HTMLElement>(null);
     const tabSlide = useFilterSlide();
     useSheetDrag(panel, true, onClose, undefined, true);
-    const both = Boolean(lyrics && text && lyrics !== text);
-    const displayingLyrics = Boolean(lyrics && (!both || showLyrics));
+    const displayingLyrics = audio && showLyrics;
+    const empty=loading?'در حال جست‌وجوی متن آهنگ…':failed?'دریافت متن انجام نشد.':'متن آهنگ پیدا نشد.';
     return <div className="portrait-details" dir="rtl">
         <button type="button" className="portrait-dismiss" aria-label="بستن توضیحات" onClick={onClose} />
         <section ref={panel} className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label={label}>
@@ -217,12 +218,12 @@ export function VideoCaptionSheet({ title, text, lyrics, lyricsSource, time=0, o
                 <h2 dir="auto">{title}</h2>
                 <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>
             </header>
-            {both && <div {...tabSlide} className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
+            {audio && <div {...tabSlide} className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
                 <button type="button" aria-pressed={showLyrics} onClick={() => setShowLyrics(true)}>متن آهنگ</button>
                 <button type="button" aria-pressed={!showLyrics} onClick={() => setShowLyrics(false)}>کپشن</button>
             </div>}
             {displayingLyrics&&lyrics&&onSeek?<SyncedText text={lyrics} time={time} seek={onSeek}/>:
-                <p key={String(showLyrics)} dir="auto">{displayingLyrics ? lyrics : text}</p>}
+                <p key={String(showLyrics)} dir="auto">{displayingLyrics ? lyrics||empty : text||'این آهنگ کپشن ندارد.'}</p>}
             {displayingLyrics && lyricsSource && <LyricsSource url={lyricsSource} className="px-4 pb-4"/>}
         </section>
     </div>;

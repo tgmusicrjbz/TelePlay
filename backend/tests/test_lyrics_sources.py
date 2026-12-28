@@ -125,3 +125,38 @@ def test_kashoob_upload_checks_the_actor_in_shared_workspace(monkeypatch):
     assert error.value.status_code == 403
     upload.read.assert_not_awaited()
     load.assert_not_awaited()
+
+
+def test_foreground_lookup_prefers_saved_or_embedded_lyrics_and_skips_hidden(monkeypatch):
+    from app import lyrics_worker
+    from app.routers import streaming
+
+    request = Request({"type": "http", "headers": []})
+    user = SimpleNamespace(id=7, telegram_id=100)
+    file = SimpleNamespace(id=1, user_id=7, file_unique_id="test", file_type="audio", duration=120,
+                           artist="نمونه", custom_lyrics="دستی", is_hidden=False)
+    monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=SimpleNamespace(audio=None)))
+    monkeypatch.setattr(streaming, "require_vault_access", Mock())
+    metadata = SimpleNamespace(artist=None, lyrics="داخلی")
+    monkeypatch.setattr(streaming, "_audio_metadata", AsyncMock(return_value=metadata))
+    match = AsyncMock()
+    monkeypatch.setattr(lyrics_worker, "backfill_one", match)
+    db = AsyncMock()
+    db.in_transaction = Mock(return_value=False)
+    db.execute.return_value = SimpleNamespace(first=lambda:SimpleNamespace(custom_lyrics="یافت شد", lyrics_source_url=None))
+
+    async def read(lookup=True):
+        return (await streaming.get_audio_info(file.id, request, Response(), db, user, lookup))["lyrics"]
+
+    assert asyncio.run(read()) == "دستی"
+    file.custom_lyrics = None
+    assert asyncio.run(read()) == "داخلی"
+    metadata.lyrics = None
+    file.is_hidden = True
+    assert asyncio.run(read()) is None
+    file.is_hidden = False
+    assert asyncio.run(read(False)) is None
+    match.assert_not_called()
+    assert asyncio.run(read()) == "یافت شد"
+    match.assert_awaited_once_with(file, performer="نمونه", title=None)

@@ -639,12 +639,22 @@ export interface AudioInfo {
     lyrics: string | null;
 }
 
-export function useAudioInfo(file?: TelegramFile | null) {
+export function useAudioInfo(file?: TelegramFile | null, findLyrics=false) {
     const id = file?.file_type === 'audio' ? file.id : 0;
+    const client=useQueryClient();
+    const key=['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id];
+    const cached=client.getQueryData<AudioInfo>(key);
+    const lookup=findLyrics&&!file?.is_hidden;
     return useQuery({
-        queryKey: ['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id],
+        queryKey: lookup?[...key,'lookup']:key,
+        initialData:lookup&&cached?.lyrics?cached:undefined,
+        placeholderData:lookup?cached:undefined,
         enabled: id > 0 && Boolean(localStorage.getItem('access_token')),
-        queryFn: async ({signal}) => (await api.get<AudioInfo>(`/stream/${id}/audio-info`, {signal, timeout: 30000})).data,
+        queryFn: async ({signal}) => {
+            const {data}=await api.get<AudioInfo>(`/stream/${id}/audio-info`, {signal, timeout: 30000, params:lookup?{lookup:true}:undefined});
+            if(lookup&&data.lyrics&&!signal.aborted)client.setQueryData(key,data);
+            return data;
+        },
         staleTime: query => file?.is_hidden ? 0 : query.state.data?.lyrics ? 30 * 60_000 : 5 * 60_000,
         gcTime: file?.is_hidden ? 0 : 60 * 60_000,
         retry: false,

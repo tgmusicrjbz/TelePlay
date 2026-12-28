@@ -28,6 +28,7 @@ from . import telegram
 from .config import get_settings
 from .database import async_session
 from .models import File, Folder, TTSUsage, User
+from .gemini_catalog import is_transcriber
 from .gemini_keys import decrypt_user_keys
 from .processing_jobs import create_job, load_jobs, update_job
 from .services import sanitize_filename
@@ -429,7 +430,9 @@ class GeminiSTTProvider:
 
         # Short voice notes are faster as one inline request: this removes the
         # separate Files API upload and ACTIVE-state polling round trip.
-        if size <= 12 * 1024 * 1024 and selected_model not in {"gemini-3.5-transcribe", "gemini-4-hydrogen"}:
+        dedicated = is_transcriber(selected_model)
+        interaction = dedicated or selected_model == "gemini-4-hydrogen"
+        if size <= 12 * 1024 * 1024 and not interaction:
             payload={"contents":[{"role":"user","parts":[
                 {"text":instruction},
                 {"inlineData":{"mimeType":mime_type,"data":base64.b64encode(path.read_bytes()).decode("ascii")}},
@@ -481,15 +484,15 @@ class GeminiSTTProvider:
                 state = str(remote.get("state", "ACTIVE")).upper()
             else:
                 raise RuntimeError("آماده‌شدن فایل برای تبدیل بیش از حد طول کشید.")
-            if selected_model in {"gemini-3.5-transcribe", "gemini-4-hydrogen"}:
+            if interaction:
                 payload = {
                     "model": selected_model if selected_model == "gemini-4-hydrogen" else f"models/{selected_model}",
-                    "input": [{"type": "file", "file_uri": file_uri}] if selected_model == "gemini-3.5-transcribe" else [
+                    "input": [{"type": "file", "file_uri": file_uri}] if dedicated else [
                         {"type": "text", "text": instruction},
                         {"type": "audio", "uri": file_uri, "mime_type": mime_type},
                     ],
                 }
-                if selected_model == "gemini-3.5-transcribe" and self.stt_mode == "smart":
+                if dedicated and self.stt_mode == "smart":
                     payload["generation_config"] = {"transcription_config": {"mode": "smart"}}
                 endpoint = f"https://generativelanguage.googleapis.com/v1beta/interactions?{urlencode({'key': key})}"
                 headers = {"Content-Type": "application/json"}
@@ -524,7 +527,7 @@ class GeminiSTTProvider:
                     text = extract_interaction_text(result)
                     if not text:
                         raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.")
-                    if custom_prompt.strip() and selected_model == "gemini-3.5-transcribe":
+                    if custom_prompt.strip() and dedicated:
                         text = self._text_request(key, text, custom_prompt.strip())
                     return text
 
@@ -535,8 +538,7 @@ class GeminiSTTProvider:
                 ]}],
                 "generationConfig": {"temperature": 0.1},
             }
-            fallback_model = "gemini-3.8-flash" if selected_model == "gemini-3.5-transcribe" else selected_model
-            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{fallback_model}:generateContent?{urlencode({'key': key})}"
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?{urlencode({'key': key})}"
             result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"), 600)
             return extract_candidate_text(result)
         finally:

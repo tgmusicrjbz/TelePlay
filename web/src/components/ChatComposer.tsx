@@ -155,7 +155,7 @@ export default function ChatComposer({pack,drawer,edit,onCancel,onSaved,selectin
                     {([['عکس، فیلم یا صدا','image/*,video/*,audio/*',Image],['استیکر یا گیف','image/webp,image/gif,image/png',Sticker],['فایل','',FilePlus]] as const).map(([name,accept,Icon])=>
                         <button key={name} type="button" className="context-menu-item w-full" onClick={()=>{setAnchor(null);if(picker.current){picker.current.accept=accept;picker.current.click()}}}><Icon size={19}/>{name}</button>)}
                 </CabinetPopover>}
-                <textarea ref={input} dir="auto" rows={Math.min(6,Math.max(edit?3:1,value.split('\n').length))} maxLength={edit?.field==='body'?1000000:20000} disabled={busy}
+                <textarea ref={input} dir={value ? "auto" : "rtl"} rows={Math.min(6,Math.max(edit?3:1,value.split('\n').length))} maxLength={edit?.field==='body'?1000000:20000} disabled={busy}
                     aria-label="متن پیام" placeholder={edit?label:attachment?'کپشن پیوست':'پیام بنویس…'} value={value}
                     className="chat-input min-h-11 min-w-0 flex-1 resize-none px-3 py-2.5 text-right text-sm leading-6"
                     onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))void save();}}

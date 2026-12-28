@@ -7,7 +7,6 @@ import { useCardDisplayPreferences } from '../lib/cardDisplay';
 import FileTypePill from './FileTypePill';
 import { useFilterSlide } from './useFilterSlide';
 import DeliveryTargetPicker from './DeliveryTargetPicker';
-import BotInbox from './BotInbox';
 import ModalShell from './ModalShell';
 import KashoobUpload from './KashoobUpload';
 import { useCurrentUser } from '../lib/api';
@@ -1881,9 +1880,8 @@ export default function FileBrowser() {
 
                         {activeSection === 'files' && !readOnlyWorkspace && (
                             <>
-                                {!activeWorkspaceId && <BotInbox/>}
                                 <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={handleWebUpload} />
-                                <button type="button" onClick={event => { event.currentTarget.focus(); setShowAddMenu(true); }} aria-haspopup="dialog" aria-label="افزودن به کمد" className="btn-primary flex h-10 items-center gap-2 px-3 py-0 text-sm shadow-lg shadow-primary-500/20"><Plus aria-hidden="true" className="h-4 w-4"/><span>افزودن<span className="hidden sm:inline"> به کمد</span></span></button>
+                                <button type="button" onClick={event => { event.currentTarget.focus(); setShowAddMenu(true); }} aria-haspopup="dialog" aria-label="افزودن به کمد" className="btn-primary flex !h-11 !min-h-11 shrink-0 items-center justify-center gap-2 !rounded-xl !px-3 !py-0 text-sm shadow-lg shadow-primary-500/20"><Plus aria-hidden="true" className="h-5 w-5"/><span>افزودن<span className="hidden sm:inline"> به کمد</span></span></button>
                             </>
                         )}
                     </div>
@@ -1911,26 +1909,6 @@ export default function FileBrowser() {
                 >
                     {isFileDragOver&&<div className="pointer-events-none fixed inset-4 z-[220] flex items-center justify-center rounded-3xl border-2 border-dashed border-primary-400/60 bg-dark-950/80 backdrop-blur-sm"><div className="text-center"><Upload className="mx-auto h-10 w-10 text-primary-300"/><p className="mt-3 font-bold">فایل‌ها را اینجا رها کن</p><p className="mt-1 text-xs text-dark-400">چند فایل با هم هم پشتیبانی می‌شود</p></div></div>}
                     {pullEnabled && pullDistance > 0 && <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-dark-900/95 px-3 py-1.5 text-xs text-primary-200 shadow-xl backdrop-blur" style={{ transform: `translate(-50%, ${pullDistance / 3}px)` }}>{pullDistance >= 52 ? 'رها کن تا تازه بشه ✨' : 'برای تازه‌سازی پایین بکش'}</div>}
-                    {!readOnlyWorkspace && (selectionMode || selectedItemCount > 0) && activeSection === 'files' && (
-                        <div {...selectionHintEvents} className="sticky top-0 z-[105] mx-auto mb-3 flex min-h-14 max-w-md items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:hidden">
-                            <span aria-live="polite" className="min-w-0 flex-1 px-2 text-xs font-semibold text-primary-200">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
-                            <button type="button" disabled={!selectedItems.length} className="btn-icon !h-11 !w-11 shrink-0 text-dark-200 disabled:opacity-30" aria-label="جابه‌جایی" title="جابه‌جایی" onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput className="h-5 w-5" /></button>
-                            <button type="button" disabled={!hasSelectionActions} className="btn-icon !h-11 !w-11 shrink-0 text-red-300 hover:bg-red-500/10 disabled:opacity-30" aria-label="حذف" title="حذف" onClick={requestSelectionDelete}><Trash2 className="h-5 w-5" /></button>
-                            {hasSelectionActions && <button type="button" className={`btn-icon !h-11 !w-11 shrink-0 ${mobileMore?'app-control-selected':'text-dark-300'}`} aria-label="کارهای بیشتر" title="کارهای بیشتر" aria-haspopup="dialog" aria-expanded={Boolean(mobileMore)} onClick={event=>setMobileMore(mobileMore?null:event.currentTarget)}><MoreVertical className="h-5 w-5"/></button>}
-                            <button type="button" className="btn-icon !h-11 !w-11 shrink-0 text-dark-300" aria-label="پایان انتخاب گروهی" title="پایان انتخاب" onClick={cancelSelection}><X className="h-5 w-5" /></button>
-                            {mobileMore && hasSelectionActions && <CabinetPopover anchor={mobileMore} toolbar label="کارهای بیشتر انتخاب گروهی" onClose={()=>setMobileMore(null)}>
-                                <div data-selection-action-menu className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain" onClick={event=>{if((event.target as HTMLElement).closest('button'))setMobileMore(null)}}>
-                                    {(selectedFilesForActions.length>0||selectedPacksForActions.length>0) && <button type="button" className="context-menu-item rounded-xl" onClick={()=>void sendSelectedToTelegram()}><Send className="h-4 w-4"/><span className="sr-only">ارسال به تلگرام</span></button>}
-                                    {selectedFilesForActions.length>0 && <button type="button" className="context-menu-item rounded-xl" onClick={()=>{
-                                        selectedFilesForActions.forEach(file=>void saveFileOffline(file));
-                                        addToast(`${selectedFilesForActions.length.toLocaleString('fa-IR')} فایل به صف ذخیره آفلاین اضافه شد.`);
-                                    }}><DownloadCloud className="h-4 w-4"/><span className="sr-only">ذخیره آفلاین فایل‌ها</span></button>}
-                                    {selectionExtraActions(false)}
-                                </div>
-                            </CabinetPopover>}
-                            {selectionHint&&<ControlHint {...selectionHint}/>}
-                        </div>
-                    )}
                     {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
                     <div className="cabinet-heading mx-auto mb-4 flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className={`page-heading flex min-w-0 items-center gap-3 ${activeSection==='files'?'rounded-[1.4rem] border border-white/[.065] bg-gradient-to-l from-primary-500/[.08] via-dark-900/55 to-transparent px-3 py-3 sm:px-4':''}`}>
@@ -1967,6 +1945,26 @@ export default function FileBrowser() {
                             </CabinetPopover>}
                         </div>}
                     </div>
+                    {!readOnlyWorkspace && (selectionMode || selectedItemCount > 0) && activeSection === 'files' && (
+                        <div {...selectionHintEvents} className="sticky top-0 z-[105] mx-auto mb-3 flex min-h-14 max-w-md items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:hidden">
+                            <span aria-live="polite" className="min-w-0 flex-1 px-2 text-xs font-semibold text-primary-200">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
+                            <button type="button" disabled={!selectedItems.length} className="btn-icon !h-11 !w-11 shrink-0 text-dark-200 disabled:opacity-30" aria-label="جابه‌جایی" title="جابه‌جایی" onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput className="h-5 w-5" /></button>
+                            <button type="button" disabled={!hasSelectionActions} className="btn-icon !h-11 !w-11 shrink-0 text-red-300 hover:bg-red-500/10 disabled:opacity-30" aria-label="حذف" title="حذف" onClick={requestSelectionDelete}><Trash2 className="h-5 w-5" /></button>
+                            {hasSelectionActions && <button type="button" className={`btn-icon !h-11 !w-11 shrink-0 ${mobileMore?'app-control-selected':'text-dark-300'}`} aria-label="کارهای بیشتر" title="کارهای بیشتر" aria-haspopup="dialog" aria-expanded={Boolean(mobileMore)} onClick={event=>setMobileMore(mobileMore?null:event.currentTarget)}><MoreVertical className="h-5 w-5"/></button>}
+                            <button type="button" className="btn-icon !h-11 !w-11 shrink-0 text-dark-300" aria-label="پایان انتخاب گروهی" title="پایان انتخاب" onClick={cancelSelection}><X className="h-5 w-5" /></button>
+                            {mobileMore && hasSelectionActions && <CabinetPopover anchor={mobileMore} toolbar label="کارهای بیشتر انتخاب گروهی" onClose={()=>setMobileMore(null)}>
+                                <div data-selection-action-menu className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain" onClick={event=>{if((event.target as HTMLElement).closest('button'))setMobileMore(null)}}>
+                                    {(selectedFilesForActions.length>0||selectedPacksForActions.length>0) && <button type="button" className="context-menu-item rounded-xl" onClick={()=>void sendSelectedToTelegram()}><Send className="h-4 w-4"/><span className="sr-only">ارسال به تلگرام</span></button>}
+                                    {selectedFilesForActions.length>0 && <button type="button" className="context-menu-item rounded-xl" onClick={()=>{
+                                        selectedFilesForActions.forEach(file=>void saveFileOffline(file));
+                                        addToast(`${selectedFilesForActions.length.toLocaleString('fa-IR')} فایل به صف ذخیره آفلاین اضافه شد.`);
+                                    }}><DownloadCloud className="h-4 w-4"/><span className="sr-only">ذخیره آفلاین فایل‌ها</span></button>}
+                                    {selectionExtraActions(false)}
+                                </div>
+                            </CabinetPopover>}
+                            {selectionHint&&<ControlHint {...selectionHint}/>}
+                        </div>
+                    )}
                     {activeSection === 'files' && activeSharedWorkspace && <div className="mx-auto mb-3 flex max-w-7xl items-center gap-3 rounded-2xl border border-primary-400/20 bg-primary-500/[.07] px-3 py-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-500/15 text-primary-300"><UsersRound aria-hidden="true" className="h-5 w-5"/></span><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm text-primary-100">فضای {activeSharedWorkspace.name}</strong><p className="text-xs text-primary-100/60">{activeSharedWorkspace.permission==='write'?'اجازهٔ مشاهده و ذخیره داری':'این فضا فقط قابل مشاهده است'}</p></div></div>}
                     {activeSection === 'files' && hiddenOnly && <div className="mx-auto mb-4 flex max-w-7xl items-center gap-3 rounded-2xl border border-amber-400/20 bg-amber-500/[.07] p-3 shadow-lg shadow-black/5"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-200"><EyeOff className="h-5 w-5"/></span><div className="min-w-0 flex-1"><strong className="block text-sm text-amber-100">فقط موارد مخفی</strong><p className="mt-0.5 truncate text-xs text-amber-100/60">{shownFolderCount+shownFileCount ? `${(shownFolderCount+shownFileCount).toLocaleString('fa-IR')} مورد پیدا شد` : 'مورد مخفی‌ای در این بخش نیست'}</p></div><button onClick={closeVaultItems} className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-white/[.07] px-3 text-xs text-white transition hover:bg-white/[.12]"><ChevronRight className="h-4 w-4"/> بازگشت به کمد</button></div>}
                     {activeSection === 'files' && (

@@ -12,8 +12,7 @@ async function openQueue() {
     };
     vi.spyOn(api,'get').mockImplementation(async url=>({data:url.endsWith('/count')?2:data}));
     const post=vi.spyOn(api,'post').mockResolvedValue({data:{count:2,deleted:2,failed:0}});
-    render(<QueryClientProvider client={new QueryClient()}><BotInbox/></QueryClientProvider>);
-    fireEvent.click(screen.getByLabelText('ورودی ربات'));
+    render(<QueryClientProvider client={new QueryClient()}><BotInbox close={vi.fn()}/></QueryClientProvider>);
     await screen.findByText('انتخاب همه');
     return post;
 }
@@ -23,7 +22,7 @@ it('edits only specified fields when reviewing all uploads',async()=>{
     fireEvent.click(screen.getByLabelText('انتخاب همه'));
     fireEvent.click(screen.getByText('ویرایش'));
     fireEvent.click(screen.getByText('پاک کردن توضیحات'));
-    fireEvent.change(screen.getByPlaceholderText('مثلاً آموزش، زبان'),{target:{value:'جدید، متن'}});
+    fireEvent.change(screen.getByLabelText('تگ‌ها'),{target:{value:'جدید، متن'}});
     fireEvent.click(screen.getByText('ذخیره و تأیید'));
     await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{
         ids:[1,2],action:'approve',description:null,tags:['جدید','متن'],tag_mode:'add',
@@ -56,4 +55,16 @@ it('filters enabled destinations and preserves selected destinations during sear
     fireEvent.change(screen.getByRole('searchbox'),{target:{value:'-4'}});
     fireEvent.click(screen.getByLabelText('group4'));
     expect(change).toHaveBeenCalledWith([2,4]);
+});
+
+it('clears every tag only on the selected files after saving',async()=>{
+    const post=await openQueue();
+    fireEvent.click(screen.getByLabelText('انتخاب همه'));
+    fireEvent.click(screen.getByText('ویرایش'));
+    fireEvent.click(screen.getByText('حذف همهٔ تگ‌ها'));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('فقط ذخیره'));
+    await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{
+        ids:[1,2],action:'edit',tags:[],tag_mode:'replace',
+    }));
 });
