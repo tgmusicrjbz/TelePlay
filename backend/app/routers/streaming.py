@@ -599,6 +599,9 @@ async def get_audio_info(
     artist = getattr(file, "artist", None)
     source_url = getattr(file, "lyrics_source_url", None)
     extras = {"custom": True} if lyrics else {}
+    signed_in = getattr(request.state, "signed_in_user", current_user)
+    if signed_in and settings.can_attach_kashoob_lyrics(signed_in.telegram_id):
+        extras["can_attach_kashoob"] = True
     if lyrics and source_url:
         extras["source_url"] = source_url
     response.headers["Cache-Control"] = "private, no-store"

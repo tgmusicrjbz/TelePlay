@@ -60,7 +60,7 @@ export default function FileDetailsSheet() {
                     </> : info.isPaused ? 'اطلاعات آهنگ آفلاین در دسترس نیست.' : 'نام خواننده و متن آهنگ در فایل ثبت نشده‌اند.'}
                 </div>}
                 {file.id>0&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&<LyricsEditor file={file} info={info.data}/>}
-                {file.id>0&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&
+                {file.id>0&&info.data?.can_attach_kashoob&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&
                     <KashoobLyrics file={file} hasLyrics={Boolean(info.data?.lyrics)}/>}
             </div>}
             <div className="divide-y divide-white/[.06] overflow-hidden rounded-2xl border border-white/[.07] bg-dark-800/45">{rows.map(([Icon, label, value]) => <div key={label} className="flex items-center gap-3 px-4 py-3.5"><Icon className="h-4 w-4 shrink-0 text-primary-300"/><span className="text-xs text-dark-400">{label}</span><strong dir="auto" className="mr-auto max-w-[58%] text-left text-sm font-medium text-dark-100">{value}</strong></div>)}</div>

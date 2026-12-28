@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     # Authorized Users (optional - comma separated IDs)
     auth_users_str: str = Field("", alias="AUTH_USERS")
     admin_users_str: str = Field("", alias="ADMIN_USERS")
+    kashoob_lyrics_users_str: str = Field("", alias="KASHOOB_LYRICS_USERS")
+
+    def can_attach_kashoob_lyrics(self, telegram_id: int) -> bool:
+        if not self.kashoob_lyrics_users_str.strip():
+            return telegram_id in self.admin_users
+        return str(telegram_id) in {value.strip() for value in self.kashoob_lyrics_users_str.split(",")}
     
     @property
     def auth_users(self) -> list[int]:

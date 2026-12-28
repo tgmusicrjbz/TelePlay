@@ -75,8 +75,10 @@ describe('NotionYar appearance', () => {
     it('ignores unsafe values and clamps saved scale', () => {
         localStorage.setItem(preferenceKey(), JSON.stringify({
             palette: '__proto__', mode: 'bright', scale: 25, colors: { global: 'red', files: '#012345', login: '#ffffff' },
+            chatPaper: '__proto__', chatStyle: 'unknown', chatColor: 'invalid',
         }));
         expect(readAppearance(preferenceKey())).toEqual({
+            chatPaper:'plain', chatStyle:'round', chatColor:undefined,
             dock:['speech','playlists','files','downloads','settings'], dockStyle:'morph', design: 'notionyar', palette: 'midnight', mode: 'dark', scale: 1.5, colors: { files: '#012345' },
         });
         localStorage.setItem(preferenceKey(), '{');

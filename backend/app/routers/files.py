@@ -2253,6 +2253,9 @@ async def attach_kashoob_lyrics(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    signed_in = getattr(request.state, "signed_in_user", current_user)
+    if not settings.can_attach_kashoob_lyrics(signed_in.telegram_id):
+        raise HTTPException(status_code=403, detail="دسترسی افزودن متن از کاشوب برای این حساب فعال نیست.")
     owned_audio = (
         File.id == file_id, File.user_id == current_user.id, File.file_type == "audio",
     )

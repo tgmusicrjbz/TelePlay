@@ -10,7 +10,7 @@ type QueueFile = TelegramFile & { _queueEntryId?: string };
 type QueueSource = 'playlist' | 'other';
 
 let queueEntrySequence = 0;
-function createQueueEntry(file: TelegramFile): QueueFile {
+export function createQueueEntry(file: TelegramFile): QueueFile {
     const queueEntryId = globalThis.crypto?.randomUUID?.()
         || `${Date.now().toString(36)}-${(++queueEntrySequence).toString(36)}`;
     return { ...file, _queueEntryId: queueEntryId };

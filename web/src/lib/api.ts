@@ -633,6 +633,7 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
 export interface AudioInfo {
     custom?: boolean;
     source_url?: string;
+    can_attach_kashoob?: boolean;
     artist: string | null;
     lyrics: string | null;
 }
@@ -643,7 +644,7 @@ export function useAudioInfo(file?: TelegramFile | null) {
         queryKey: ['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id],
         enabled: id > 0 && Boolean(localStorage.getItem('access_token')),
         queryFn: async ({signal}) => (await api.get<AudioInfo>(`/stream/${id}/audio-info`, {signal, timeout: 30000})).data,
-        staleTime: query => file?.is_hidden ? 0 : query.state.data?.lyrics ? 30 * 60_000 : 60_000,
+        staleTime: query => file?.is_hidden ? 0 : query.state.data?.lyrics ? 30 * 60_000 : 5 * 60_000,
         gcTime: file?.is_hidden ? 0 : 60 * 60_000,
         retry: false,
     });

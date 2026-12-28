@@ -2,7 +2,7 @@ import { useAppearance } from '../lib/appearance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
 import { canPreviewText, formatDuration, PackItem, TelegramFile } from '../lib/api';
-import { openChatMedia, useChatMedia } from '../lib/chatMedia';
+import { extendChatGallery, openChatMedia, useChatMedia } from '../lib/chatMedia';
 import ChatComposer, {type ChatEdit} from './ChatComposer';
 import ChatProfile, {type ChatRoom} from './ChatProfile';
 import { useVisibleTags } from './TagChips';
@@ -55,8 +55,8 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
     const visibleTags=useVisibleTags();
     const dock=useRef<HTMLDivElement>(null);
     useLayoutEffect(()=>{
-        useChatMedia.setState({dock:dock.current,files:[]});
-        return ()=>useChatMedia.setState({dock:null,files:[]});
+        useChatMedia.setState({dock:dock.current,files:[],queue:undefined});
+        return ()=>useChatMedia.setState({dock:null,files:[],queue:undefined});
     },[]);
     const [query,setQuery] = useState('');
     const [limit,setLimit]=useState(pageSize);
@@ -98,16 +98,19 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         [searchOpen,pack.items,visibleTags]);
     const gallery=useMemo(()=>results.filter(({file})=>['image','video','audio'].includes(file.file_type))
         .map(({file,caption})=>caption?{...file,_packCaption:caption}:file),[results]);
-    const openedGallery=useRef<TelegramFile[]>();
+    const openedGallery=useRef<{files:TelegramFile[];type?:string}>();
     useEffect(()=>{
-        const previous=openedGallery.current;
-        if(!drawer||!previous||previous!==useChatMedia.getState().files||gallery.length<=previous.length)return;
+        const opened=openedGallery.current;
+        if(!drawer||!opened||opened.files!==useChatMedia.getState().files)return;
+        const previous=opened.files;
+        const next=opened.type?pack.items.map(item=>item.file).filter(file=>file.file_type===opened.type):gallery;
+        if(next.length<=previous.length)return;
         // An open gallery can gain older siblings as drawer pages arrive.
-        if(previous.every((file,i)=>file.id===gallery[gallery.length-previous.length+i].id)){
-            openedGallery.current=gallery;
-            useChatMedia.setState({files:gallery});
+        if(previous.every((file,i)=>file.id===next[next.length-previous.length+i].id)){
+            opened.files=next;
+            extendChatGallery(next);
         }
-    },[drawer,gallery]);
+    },[drawer,gallery,pack.items]);
     useEffect(()=>{
         // An inline pack player can minimize directly into a newly mounted chat.
         const store=useAppStore.getState();
@@ -168,7 +171,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
 
     function open(file:TelegramFile) {
         if(['image','video','audio'].includes(file.file_type)){
-            openedGallery.current=gallery;
+            openedGallery.current={files:gallery};
             openChatMedia(gallery.find(f=>f.id===file.id)??file,gallery);
         }
         else useAppStore.getState().setContentPreviewFile({...file,prefer_text_view:false});
@@ -178,7 +181,10 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         catch { useAppStore.getState().addToast('کپی متن انجام نشد.','error'); }
     }
     const readOnly = localStorage.getItem('komod-active-workspace') && localStorage.getItem('komod-active-workspace-permission')==='read';
-    const background=wallpaper.startsWith('data:image/jpeg;base64,')?{backgroundImage:'url('+JSON.stringify(wallpaper)+')'}:{};
+    const background=useMemo<React.CSSProperties & {'--bubble'?:string}>(()=>({
+        backgroundImage:wallpaper.startsWith('data:image/jpeg;base64,')?'url('+JSON.stringify(wallpaper)+')':undefined,
+        '--bubble':chatColor,
+    }),[wallpaper,chatColor]);
     return <main dir="rtl" className="relative flex min-h-0 flex-1 flex-col bg-dark-950">
         {close&&<header className="shrink-0 bg-dark-900 pt-[env(safe-area-inset-top)]">
             <div className="mx-auto flex min-h-[76px] max-w-4xl items-center gap-1 px-2 py-3 sm:gap-3">
@@ -214,7 +220,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
             </div>}
         </div>}
         {failed&&<button className="py-1 text-xs text-amber-300" onClick={retry}>بعضی متن‌ها بارگیری نشدند. تلاش دوباره</button>}
-        <div ref={list} role="log" aria-label={drawer?'پیام‌های کشو':'پیام‌های جعبه'} data-paper={wallpaper.length<20?wallpaper:'custom'} data-style={chatStyle} style={{...background,'--bubble':chatColor} as React.CSSProperties}
+        <div ref={list} role="log" aria-label={drawer?'پیام‌های کشو':'پیام‌های جعبه'} data-paper={wallpaper.length<20?wallpaper:'custom'} data-style={chatStyle} style={background}
             className="chat-history min-h-0 flex-1 overflow-y-auto overscroll-contain bg-cover bg-center px-3 py-3"
             onScroll={e=>{
                 const el=e.currentTarget;
@@ -323,6 +329,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                 if(['image','video','audio'].includes(file.file_type)){
                     const group=pack.items.filter(entry=>entry.file.file_type===file.file_type)
                         .map(entry=>entry.caption?{...entry.file,_packCaption:entry.caption}:entry.file);
+                    openedGallery.current={files:group,type:file.file_type};
                     openChatMedia(group.find(f=>f.id===file.id)??file,group);
                 }else open(file);
             }}/>}

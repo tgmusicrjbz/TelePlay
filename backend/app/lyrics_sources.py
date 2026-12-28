@@ -85,11 +85,15 @@ class KashoobText(HTMLParser):
 
 
 def fetch_kashoob_lyrics(url: str) -> SourceLyrics:
-    page, final_url = read_source(kashoob_url(url), "text/html", 1_000_000)
+    url = kashoob_url(url)
+    page, final_url = read_source(url, "text/html", 1_000_000)
+    final_url = kashoob_url(final_url)
+    if urlsplit(final_url).path.split("/")[2] != urlsplit(url).path.split("/")[2]:
+        raise ValueError("Kashoob returned a different track")
     parser = KashoobText()
     parser.feed(page.decode("utf-8", errors="replace"))
     parser.close()
-    return SourceLyrics(parser.lyrics(), kashoob_url(final_url))
+    return SourceLyrics(parser.lyrics(), final_url)
 
 
 def normalized(value: str) -> str:
