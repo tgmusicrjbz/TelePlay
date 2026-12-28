@@ -238,7 +238,7 @@ export default function FileBrowser() {
     const [selectedPackIds,setSelectedPackIds]=useState<Set<number>>(new Set());
     const [showSelectionDelete,setShowSelectionDelete]=useState(false);
     const [pullDistance, setPullDistance] = useState(0);
-    const pullStartY = useRef<number | null>(null);
+    const pullStart = useRef<{x:number; y:number}>();
     const [favoriteOnly, setFavoriteOnly] = useState(false);
     const [showTextComposer, setShowTextComposer] = useState(()=>sessionStorage.getItem('komod-note-composer-open')==='1');
     useEffect(()=>{if(showTextComposer)sessionStorage.setItem('komod-note-composer-open','1');else sessionStorage.removeItem('komod-note-composer-open')},[showTextComposer]);
@@ -708,6 +708,7 @@ export default function FileBrowser() {
     const uploadFileMutation = useUploadFile();
     const importLinkMutation = useImportLink();
 
+    const mainRef = useRef<HTMLElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const [isSelecting, setIsSelecting] = useState(false);
@@ -849,17 +850,26 @@ export default function FileBrowser() {
 
     const pullEnabled = !(window as Window & { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData;
     const handlePullStart = (event: React.TouchEvent<HTMLDivElement>) => {
-        if (!pullEnabled || event.currentTarget.scrollTop > 0) return;
-        pullStartY.current = event.touches[0]?.clientY ?? null;
+        pullStart.current = undefined;
+        if (!pullEnabled || event.currentTarget.scrollTop > 0 || event.touches.length !== 1) return;
+        const point = event.touches[0];
+        pullStart.current = {x:point.clientX, y:point.clientY};
     };
     const handlePullMove = (event: React.TouchEvent<HTMLDivElement>) => {
-        if (pullStartY.current === null || event.currentTarget.scrollTop > 0) return;
-        const distance = Math.max(0, (event.touches[0]?.clientY ?? pullStartY.current) - pullStartY.current);
+        const start = pullStart.current;
+        if (!start || event.currentTarget.scrollTop > 0) return;
+        const point = event.touches[0];
+        const distance = Math.max(0, point.clientY - start.y);
+        if (event.touches.length !== 1 || Math.abs(point.clientX-start.x) > Math.max(10, distance)) {
+            pullStart.current = undefined;
+            setPullDistance(0);
+            return;
+        }
         setPullDistance(Math.min(78, distance * 0.55));
     };
-    const handlePullEnd = () => {
-        if (pullDistance >= 52) { handleRefresh(); addToast('کمد تازه شد ✨'); }
-        pullStartY.current = null;
+    const handlePullEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+        if (pullStart.current && event.type === 'touchend' && !event.defaultPrevented && pullDistance >= 52) { handleRefresh(); addToast('کمد تازه شد ✨'); }
+        pullStart.current = undefined;
         setPullDistance(0);
     };
 
@@ -1783,7 +1793,7 @@ export default function FileBrowser() {
         <div dir="rtl" className="app-shell flex h-screen bg-dark-950 text-white selection:bg-primary-500/30 overflow-hidden" style={settingsViewport?{height:settingsViewport.height}:undefined}>
             <a href="#main-content" className="skip-link">رفتن به محتوای اصلی</a>
             {hiddenOnly && createPortal(<div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+.75rem)] z-[270] mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-amber-300/25 bg-dark-950/95 p-2.5 text-amber-100 shadow-2xl backdrop-blur-xl"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/10"><EyeOff className="h-4 w-4"/></span><div className="min-w-0 flex-1"><strong className="block text-xs">فقط موارد مخفی</strong><span className="block truncate text-[10px] text-amber-100/60">{filesLoading||foldersLoading||folderTreeLoading?'در حال دریافت…':filesError||foldersError||folderTreeError?'نمایش موارد مخفی با خطا روبه‌رو شد':`${(shownFolderCount+shownFileCount).toLocaleString('fa-IR')} مورد`}</span></div><button type="button" onClick={closeVaultItems} className="flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-white/[.08] px-3 text-xs font-semibold hover:bg-white/[.13]" aria-label="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/>بازگشت</button></div>, document.body)}
-            <Sidebar />
+            <Sidebar mainRef={mainRef} swipeDisabled={Boolean(drawerChat || openPackId || selectionMode || selectedItemCount || hiddenOnly)} />
 
             {workspaceMenuOpen&&<ModalShell title="تغییر کمد فعال" onClose={()=>setWorkspaceMenuOpen(false)} fitVisualViewport>
                 <div className="grid gap-2">{workspaces.map(space=>{
@@ -1795,7 +1805,7 @@ export default function FileBrowser() {
                     </button>;
                 })}</div>
             </ModalShell>}
-            <main id="main-content" tabIndex={-1} className="app-main relative flex min-w-0 flex-1 flex-col md:mr-24">
+            <main ref={mainRef} id="main-content" tabIndex={-1} className="app-main relative flex min-w-0 flex-1 flex-col md:mr-24">
                 {/* Header */}
                 <header className={`app-header sticky top-0 z-30 flex h-16 items-center justify-between px-4 sm:px-6 ${mobileSearch && (activeSection==='files'||activeSection==='activity')?'max-md:[&>div:last-child]:hidden max-md:[&>div:first-child>button]:hidden max-md:[&_nav]:hidden':''}`}>
                     <div className="flex items-center gap-3 md:gap-6 flex-1 min-w-0">

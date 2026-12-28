@@ -1,4 +1,6 @@
 import './dock.css';
+import { useCallback, useMemo, type RefObject } from 'react';
+import { useDockSwipe } from './useDockSwipe';
 import { appearanceTab, useAppearance, type Tab } from '../lib/appearance';
 import { ArrowLeftRight, AudioLines, Download, ListMusic, Settings, Warehouse, Archive, UsersRound, Activity, Sparkles } from 'lucide-react';
 import CustomSelect from './CustomSelect';
@@ -22,8 +24,9 @@ const destinations:NavItem[]=[...items,
     {section:'activity',label:'فعالیت',shortLabel:'فعالیت',icon:Activity},
 ];
 
-export default function Sidebar() {
-    const { activeSection, setActiveSection } = useAppStore();
+export default function Sidebar({mainRef, swipeDisabled=false}: {mainRef?: RefObject<HTMLElement>; swipeDisabled?: boolean}) {
+    const activeSection = useAppStore(state=>state.activeSection);
+    const setActiveSection = useAppStore(state=>state.setActiveSection);
     const { prefs, settingsView } = useAppearance();
     const tabColor = (section: NavSection) => prefs.design === 'notionyar' ? prefs.colors[section] : undefined;
 
@@ -35,11 +38,13 @@ export default function Sidebar() {
     // هم‌پخش موقتاً از ناوبری ثابت برداشته شده و از ابزارها/منوهای مربوط
     // به پلی‌لیست قابل دسترسی می‌ماند. این کار در موبایل افقی هم جا را آزاد می‌کند.
     const visibleItems = isSharedWorkspace ? items.filter(item => item.section !== 'playlists') : items;
-    const dockItems=prefs.dock.filter(id=>!isSharedWorkspace||id!=='playlists').map(id=>destinations.find(item=>item.section===id)!);
+    const dockOrder=useMemo(()=>prefs.dock.filter(id=>!isSharedWorkspace||id!=='playlists'),[prefs.dock,isSharedWorkspace]);
+    const dockItems=dockOrder.map(id=>destinations.find(item=>item.section===id)!);
     const selectedFor=(list:NavItem[])=>list.some(item=>item.section===current)?current:activeSection;
     const isSelected=(section:NavSection)=>section===selectedFor(visibleItems);
 
-    const selectSection = (section: NavSection) => {
+    const selectSection = useCallback((section: NavSection) => {
+        sessionStorage.removeItem('komod-settings-return-section');
         if (section === 'speech' || section==='studio') {
             localStorage.removeItem('komod-settings-target');
             const url=new URL(window.location.href);
@@ -58,7 +63,8 @@ export default function Sidebar() {
         if (window.location.pathname !== path) window.history.pushState({}, '', path);
         window.dispatchEvent(new PopStateEvent('popstate'));
         if (section === 'settings') window.dispatchEvent(new Event('komod-open-settings-home'));
-    };
+    }, [setActiveSection]);
+    const dockRef = useDockSwipe(mainRef, dockOrder, selectedFor(dockItems), selectSection, swipeDisabled);
 
     return <>
         <aside className="komod-side-rail fixed inset-y-0 right-0 z-40 hidden w-24 flex-col items-center py-4 md:flex">
@@ -87,7 +93,7 @@ export default function Sidebar() {
             </nav>
         </aside>
 
-        <nav dir="rtl" className="komod-bottom-dock md:hidden" data-style={prefs.dockStyle}
+        <nav ref={dockRef} dir="rtl" className="komod-bottom-dock md:hidden" data-style={prefs.dockStyle}
             style={{gridTemplateColumns:'repeat('+dockItems.length+',minmax(0,1fr))'}} aria-label="نوار اصلی">
             {dockItems.map(({ section, shortLabel, label, icon: Icon }) => {
                 const selected = section===selectedFor(dockItems);

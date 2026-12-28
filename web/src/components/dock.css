@@ -1,3 +1,8 @@
+.komod-bottom-dock .komod-dock-item[data-section][data-swipe-target] {
+  color: rgb(var(--accent-ink,var(--primary-200)));
+  background: rgb(var(--primary-500) / .13);
+  box-shadow: inset 0 0 0 1px rgb(var(--primary-400) / .45);
+}
 @media (max-width:767px) {
   .komod-bottom-dock[data-style=morph] {
     display:flex;

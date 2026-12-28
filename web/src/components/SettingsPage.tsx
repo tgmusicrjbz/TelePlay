@@ -418,6 +418,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     useEffect(() => {
         if (view !== 'tts' || sessionStorage.getItem('komod-settings-return-section') !== 'files') return;
         const returnToFiles = () => {
+            if (sessionStorage.getItem('komod-settings-return-section') !== 'files') return;
             sessionStorage.removeItem('komod-settings-return-section');
             setActiveSection('files');
         };
