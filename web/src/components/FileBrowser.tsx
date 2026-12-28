@@ -10,13 +10,11 @@ import { useCardDisplayPreferences } from '../lib/cardDisplay';
 import FileTypePill from './FileTypePill';
 import { useFilterSlide } from './useFilterSlide';
 import DeliveryTargetPicker from './DeliveryTargetPicker';
-import ModalShell from './ModalShell';
 import KashoobUpload from './KashoobUpload';
 import { useCurrentUser } from '../lib/api';
 import { useVisualViewport } from '../lib/useVisualViewport';
-import { switchWorkspace } from '../lib/workspaces';
-import { ArrowLeftRight, MessagesSquare as ChatIcon, UsersRound } from 'lucide-react';
-import { appearanceTab, useAppearance } from '../lib/appearance';
+import { MessagesSquare as ChatIcon, UsersRound } from 'lucide-react';
+import { useAppearance } from '../lib/appearance';
 import PasswordInput from './PasswordInput';
 import CabinetPopover from './CabinetPopover';
 /**
@@ -119,7 +117,7 @@ export default function FileBrowser() {
         const timer = window.setTimeout(() => setBackgroundReady(true), constrainedNetwork() ? 6500 : 1200);
         return () => window.clearTimeout(timer);
     }, []);
-    const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+    const [replay, setReplay] = useState<string | null>(null);
     const {
         currentFolderId,
         setCurrentFolderId,
@@ -176,9 +174,9 @@ export default function FileBrowser() {
     const settingsViewport = useVisualViewport(activeSection==='settings');
     const settingsView = useAppearance(state=>state.settingsView);
     const inTransferCenter = activeSection==='settings' && settingsView==='transfers';
-    const inSettings = appearanceTab(activeSection,settingsView)==='settings';
-    const {data:workspaces=[]} = useWorkspaces(inSettings || Boolean(activeWorkspaceId));
-    useEffect(()=>{if(!inSettings)setWorkspaceMenuOpen(false)},[inSettings]);
+    const {data:workspaces=[]} = useWorkspaces(Boolean(activeWorkspaceId));
+    const replayHere = (replay === 'menus' ? 'files' : replay) === activeSection ? replay : null;
+    useEffect(() => { if (!replayHere) setReplay(null); }, [activeSection, replayHere]);
     const activeSharedWorkspace = activeWorkspaceId ? workspaces.find(space=>space.user_id===activeWorkspaceId) : undefined;
     useEffect(()=>{
         if(localStorage.getItem('komod-open-settings-after-login')!=='1') return;
@@ -1801,16 +1799,6 @@ export default function FileBrowser() {
             {hiddenOnly && createPortal(<div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+.75rem)] z-[270] mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-amber-300/25 bg-dark-950/95 p-2.5 text-amber-100 shadow-2xl backdrop-blur-xl"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/10"><EyeOff className="h-4 w-4"/></span><div className="min-w-0 flex-1"><strong className="block text-xs">فقط موارد مخفی</strong><span className="block truncate text-[10px] text-amber-100/60">{filesLoading||foldersLoading||folderTreeLoading?'در حال دریافت…':filesError||foldersError||folderTreeError?'نمایش موارد مخفی با خطا روبه‌رو شد':`${(shownFolderCount+shownFileCount).toLocaleString('fa-IR')} مورد`}</span></div><button type="button" onClick={closeVaultItems} className="flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-white/[.08] px-3 text-xs font-semibold hover:bg-white/[.13]" aria-label="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/>بازگشت</button></div>, document.body)}
             <Sidebar mainRef={mainRef} swipeDisabled={Boolean(drawerChat || openPackId || selectionMode || selectedItemCount || hiddenOnly)} />
 
-            {workspaceMenuOpen&&<ModalShell title="تغییر کمد فعال" onClose={()=>setWorkspaceMenuOpen(false)} fitVisualViewport>
-                <div className="grid gap-2">{workspaces.map(space=>{
-                    const selected=activeWorkspaceId ? space.user_id===activeWorkspaceId : space.permission==='owner';
-                    const name=space.permission==='owner'?'کمد من':space.name;
-                    return <button type="button" key={space.user_id} aria-current={selected?'true':undefined} className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 text-right text-sm ${selected?'app-control-selected border-primary-400/20':'border-white/[.07] bg-dark-800/45'}`} onClick={()=>{if(selected)setWorkspaceMenuOpen(false);else switchWorkspace(space)}}>
-                        <span dir="auto" className="min-w-0 flex-1 truncate text-right">{name}</span>
-                        {selected&&<Check aria-hidden="true" className="h-4 w-4 shrink-0"/>}
-                    </button>;
-                })}</div>
-            </ModalShell>}
             <main ref={mainRef} id="main-content" tabIndex={-1} className="app-main relative flex min-w-0 flex-1 flex-col md:mr-24">
                 {/* Header */}
                 <header className={`app-header sticky top-0 z-30 flex h-16 items-center justify-between px-4 sm:px-6 ${mobileSearch && (activeSection==='files'||activeSection==='activity')?'max-md:[&>div:last-child]:hidden max-md:[&>div:first-child>button]:hidden max-md:[&_nav]:hidden':''}`}>
@@ -1879,10 +1867,8 @@ export default function FileBrowser() {
 
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
-                        {inSettings&&(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
-                            <ArrowLeftRight aria-hidden="true" className="h-5 w-5"/>
-                        </button>}
-                        <SectionGuide key={activeSection} section={activeSection} />
+                        {activeSection !== 'settings' &&
+                            <SectionGuide blocked={Boolean(drawerChat || openPackId || previewFile)} key={activeSection} section={replayHere ?? activeSection} manual={Boolean(replayHere)} />}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (
@@ -1926,7 +1912,7 @@ export default function FileBrowser() {
                 >
                     {isFileDragOver&&<div className="pointer-events-none fixed inset-4 z-[220] flex items-center justify-center rounded-3xl border-2 border-dashed border-primary-400/60 bg-dark-950/80 backdrop-blur-sm"><div className="text-center"><Upload className="mx-auto h-10 w-10 text-primary-300"/><p className="mt-3 font-bold">فایل‌ها را اینجا رها کن</p><p className="mt-1 text-xs text-dark-400">چند فایل با هم هم پشتیبانی می‌شود</p></div></div>}
                     {pullEnabled && pullDistance > 0 && <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-dark-900/95 px-3 py-1.5 text-xs text-primary-200 shadow-xl backdrop-blur" style={{ transform: `translate(-50%, ${pullDistance / 3}px)` }}>{pullDistance >= 52 ? 'رها کن تا تازه بشه ✨' : 'برای تازه‌سازی پایین بکش'}</div>}
-                    {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
+                    {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage onReplay={setReplay} headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
                     <div className="cabinet-heading mx-auto mb-4 flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className={`page-heading flex min-w-0 items-center gap-3 ${activeSection==='files'?'rounded-[1.4rem] border border-white/[.065] bg-gradient-to-l from-primary-500/[.08] via-dark-900/55 to-transparent px-3 py-3 sm:px-4':''}`}>
                             {activeSection==='files'&&<span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-primary-300/15 bg-primary-500/15 text-primary-200 shadow-lg shadow-primary-950/10">{breadcrumbs.length>1?<FolderIcon className="h-5 w-5"/>:<Home className="h-5 w-5"/>}</span>}

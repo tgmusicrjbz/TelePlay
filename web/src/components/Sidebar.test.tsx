@@ -104,7 +104,7 @@ it('leaves edges, vertical scrolling, nested gestures and interrupted drags alon
     expect(location.pathname).toBe('/');
 });
 
-it('only offers workspace switching within settings',()=>{
+it('leaves workspace switching to the unified settings control',()=>{
     const client=new QueryClient();
     client.setQueryData(['workspaces'],[
         {user_id:1,permission:'owner',name:'کمد من'},
@@ -114,7 +114,7 @@ it('only offers workspace switching within settings',()=>{
     const picker=()=>view.queryByLabelText('تغییر کمد فعال');
     expect(picker()).toBeNull();
     act(()=>useAppStore.setState({activeSection:'settings'}));
-    expect(picker()).toBeInTheDocument();
+    expect(picker()).toBeNull();
     act(()=>useAppearance.setState({settingsView:'studio'}));
     expect(picker()).toBeNull();
     act(()=>useAppearance.setState({settingsView:'home'}));

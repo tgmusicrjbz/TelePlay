@@ -1,3 +1,4 @@
+import SectionGuide from './SectionGuide';
 import ActionTile from './ActionTile';
 import SheetPresence from './SheetPresence';
 import { Check } from './Checks';
@@ -91,6 +92,7 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
         <ActionTile icon={<Trash2/>} label="حذف جعبه" danger onClick={()=>{setMenuOpen(false);setConfirmDelete(true)}}/>
     </div>;
     const menuActions=<div data-pack-menu-actions className="grid grid-cols-2 gap-1.5">
+        <SectionGuide section="menu-pack"/>
         <ActionTile icon={<ExternalLink/>} label="باز کردن" onClick={()=>{setMenuOpen(false);onOpen()}}/>
         <ActionTile icon={<Pencil/>} label="ویرایش جعبه" onClick={openEdit}/>
         <ActionTile icon={<Send/>} label="ارسال به تلگرام" disabled={sending} onClick={sendToTelegram}/>

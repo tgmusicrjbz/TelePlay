@@ -1,3 +1,6 @@
+import SectionGuide from './SectionGuide';
+import ModalShell from './ModalShell';
+import { HelpCircle } from 'lucide-react';
 import './settings.css';
 import ProfileAvatar from './ProfileAvatar';
 import ChatAppearance from './ChatAppearance';
@@ -90,7 +93,7 @@ const settingsSearchIndex: Array<{view:SettingsView;title:string;text:string;adm
 
 
 
-export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElement | null }) {
+export default function SettingsPage({ headerTarget, onReplay }: { onReplay?: (id: string) => void; headerTarget?: HTMLElement | null }) {
     const desktopShortcuts = useDesktopShortcuts();
     const setActiveSection = useAppStore(state => state.setActiveSection);
     const addToast = useAppStore(state => state.addToast);
@@ -117,7 +120,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const clearSecurityEvents = useClearSecurityEvents();
 
     const deleteProfilePhoto = useDeleteProfilePhoto();
-    const { data: workspaces = [] } = useWorkspaces(view==='access');
+    const { data: workspaces = [] } = useWorkspaces(view==='access'||view==='accounts');
     const { data: folderTree = [] } = useFolderTree(false,view==='access'||view==='files'||view==='appearance');
     const { data: grants = [] } = useWorkspaceGrants(view==='access');
     const { data: adminUsers = [], isLoading: adminUsersLoading, isError: adminUsersError, refetch: refetchAdminUsers } = useAdminUsers(Boolean(user?.is_admin&&view==='admin-users'));
@@ -150,6 +153,8 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     const [searchOpen, setSearchOpen] = useState(false);
     const searchButton = useRef<HTMLButtonElement>(null);
     const [category, setCategory] = useState(0);
+    const [guideOpen, setGuideOpen] = useState(false);
+    const [requestedGuide, setRequestedGuide] = useState<{id:string; run:number} | null>(null);
     const [transferPanelDefault,setTransferPanelDefaultState]=useState<TransferPanelDefault>(getTransferPanelDefault);
     const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(getStoredAppearanceMode);
     useEffect(()=>{if(view==='appearance'){setAppearanceMode(getStoredAppearanceMode());setTheme(getStoredTheme())}},[view]);
@@ -437,8 +442,8 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     };
     const inboxTitle=inboxCount ? `ورودی‌های ربات، ${inboxCount.toLocaleString('fa-IR')} مورد در انتظار تأیید` : 'ورودی‌های ربات';
     const accountActions=<div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        <button type="button" title="تعویض حساب" aria-label="تعویض حساب" data-contextual-tooltip
-            className="btn-icon !h-11 !w-11 text-primary-200" onClick={()=>{setActiveSubsection(null);setView('accounts')}}>
+        <button type="button" title="تغییر حساب و کمد" aria-label="تغییر حساب و کمد" data-contextual-tooltip
+            className="btn-icon !h-11 !w-11 text-primary-200" onClick={()=>{setActiveSubsection('accounts-overview');setView('accounts')}}>
             <Users size={20}/>
         </button>
         {ownCabinet&&<button type="button" title={inboxTitle} aria-label="ورودی‌های ربات" aria-haspopup="dialog" aria-expanded={inboxOpen}
@@ -513,13 +518,78 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
     ];
     const selectedGroup = groups[category] ?? groups[0];
 
+    const [workspaceSearch, setWorkspaceSearch] = useState('');
+    const workspacePicker = <Card id={view==='accounts'?'accounts-overview-workspaces':'access-workspaces'}
+        icon={<ArrowRightLeft/>} title="کمدهای در دسترس" subtitle="کمد خودت و فضاهایی که دیگران با تو به اشتراک گذاشته‌اند.">
+        {workspaces.length>6 && <input type="search" className="input mt-4 w-full" aria-label="جست‌وجوی کمد"
+            placeholder="جست‌وجوی کمد" value={workspaceSearch} onChange={event=>setWorkspaceSearch(event.target.value)}/>}
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            {workspaces.map(space=>{
+                const selected = activeWorkspace ? activeWorkspace===space.user_id : space.permission==='owner';
+                const name = space.permission==='owner'?'کمد من':space.name;
+                if(workspaces.length>6 && !name.toLocaleLowerCase().includes(workspaceSearch.trim().toLocaleLowerCase())) return null;
+                return <button type="button" key={space.user_id} aria-current={selected || undefined}
+                    onClick={()=>{if(!selected) switchWorkspace(space)}}
+                    className={`flex items-center gap-3 rounded-xl border p-3 text-right ${selected?'border-primary-400/35 bg-primary-500/10':'border-white/[.07] bg-dark-800/50'}`}>
+                    <Warehouse className="h-5 w-5 shrink-0 text-primary-300"/>
+                    <span className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-right text-sm">{name}</strong>
+                        <small className="text-dark-400">{permissionLabel(space.permission)}</small></span>
+                    {selected && <Check aria-hidden="true" className="h-4 w-4 text-primary-300"/>}
+                </button>;
+            })}
+        </div>
+    </Card>;
+    const guideId = view === 'home' ? 'category-' + category : 'settings-' + (selectedSubsection ?? view);
+    useEffect(() => { setRequestedGuide(current => current?.id === guideId ? current : null); }, [guideId]);
+    const replaySettings = (id: string, target: SettingsView, tab: string | null = null, group = category) => {
+        setGuideOpen(false);
+        setSearchOpen(false);
+        setSettingsQuery('');
+        setCategory(group);
+        setActiveSubsection(tab);
+        setView(target);
+        setRequestedGuide(current => ({id, run:(current?.run ?? 0) + 1}));
+    };
+    const guideButton = view !== 'tts' && view !== 'studio' && <button type="button" title="راهنمای تعاملی" aria-label="راهنمای تعاملی" aria-haspopup="dialog"
+        className="btn-icon h-11 w-11 shrink-0" onClick={() => {setRequestedGuide(null);setGuideOpen(true)}}><HelpCircle size={20}/></button>;
+    const guideItem = 'min-h-11 rounded-xl px-3 text-right text-sm hover:bg-white/[.06] focus-visible:bg-primary-500/10';
     return <SettingsSectionContext.Provider value={selectedSubsection}>
+        {!guideOpen && <SectionGuide blocked={Boolean(settingsQuery.trim())} key={guideId + ':' + (requestedGuide?.run ?? 0)}
+            section={requestedGuide?.id === 'intro' ? 'intro' : guideId} manual={Boolean(requestedGuide && [guideId,'intro'].includes(requestedGuide.id))} />}
+        {guideOpen && <ModalShell title="راهنمای تعاملی" icon={<HelpCircle/>} onClose={()=>setGuideOpen(false)} fitVisualViewport>
+            <div className="grid gap-1">
+                <button className={guideItem+' bg-primary-500/10 text-primary-200'} onClick={()=>replaySettings(guideId,view,selectedSubsection)}>راهنمای همین صفحه</button>
+                <button className={guideItem} onClick={()=>{setSearchOpen(false);setSettingsQuery('');setGuideOpen(false);setRequestedGuide({id:'intro', run:Date.now()})}}>آشنایی با کمد</button>
+                {onReplay && ([['files','کمد من'],['menus','منوی سه‌نقطهٔ کمد من'],['playlists','پلی‌لیست‌ها'],['downloads','دانلودها'],['activity','فعالیت'],['rooms','هم‌پخش']] as const)
+                    .filter(([id])=>ownCabinet || id!=='playlists').map(([id,label])=><button key={id} className={guideItem} onClick={()=>{
+                        const target = id==='menus' ? 'files' : id;
+                        onReplay(id);
+                        window.history.pushState({},'',target==='files'?'/':'/'+target);
+                        setActiveSection(target);
+                    }}>{label}</button>)}
+                <h3 className="mt-2 border-t border-white/10 px-3 pt-3 text-xs font-semibold text-dark-300">دسته‌های تنظیمات</h3>
+                {groups.map(({title},i)=><button key={title} className={guideItem} onClick={()=>replaySettings('category-'+i,'home',null,i)}>{title}</button>)}
+                <h3 className="mt-2 border-t border-white/10 px-3 pt-3 text-xs font-semibold text-dark-300">ابزارها و تب‌ها</h3>
+                {settingsSearchIndex.filter(item=>(!item.admin||user?.is_admin)&&(item.view!=='shortcuts'||desktopShortcuts)).map(item=>{
+                    const tabs = settingsSectionLinks(item.view,Boolean(user?.is_admin||user?.can_use_monitors),Boolean(user?.is_admin),desktopLayout);
+                    return tabs.length ? <details className="group" key={item.view}>
+                        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3 text-sm [&::-webkit-details-marker]:hidden">
+                            {item.title}<ChevronDown size={16} className="text-dark-400 group-open:rotate-180"/>
+                        </summary>
+                        <div className="mr-4 grid border-r border-white/10 pr-2">{tabs.map(tab=><button key={tab.id} className={guideItem}
+                            onClick={()=>replaySettings('settings-'+tab.id,item.view,tab.id)}>{tab.label}</button>)}</div>
+                    </details> : <button key={item.view} className={guideItem} onClick={()=>replaySettings('settings-'+item.view,item.view)}>{item.title}</button>;
+                })}
+            </div>
+        </ModalShell>}
         {ownCabinet&&inboxOpen&&<BotInbox close={()=>setInboxOpen(false)}/>}
         {profileOpen&&<ProfileEditor name={displayName} close={()=>setProfileOpen(false)}/>}
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
+        {headerTarget && createPortal(guideButton, headerTarget)}
         {view==='home'&&headerTarget&&createPortal(accountActions,headerTarget)}
-        <div data-settings-view={view} className={`app-section settings-page mx-auto min-w-0 w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
+        <div data-settings-view={view} data-guide-title={viewTitle(view)} data-guide-hint={settingsSearchIndex.find(item=>item.view===view)?.text} className={`app-section settings-page mx-auto min-w-0 w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
         <header className="settings-header mb-4 flex min-w-0 items-start gap-3">
+            {!headerTarget && guideButton}
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className={`min-w-0 flex-1 ${view === 'tts' ? 'lg:hidden' : ''}`}><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
             {view === 'home' && <div className="flex min-h-14 w-full min-w-0 flex-nowrap items-center gap-1 rounded-2xl border border-white/[.08] bg-dark-900/70 p-1.5">
@@ -583,7 +653,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
                         <strong className="mb-1 block text-base text-dark-100 md:hidden">{selectedGroup.title}</strong>
                         {selectedGroup.text}
                     </h2>}
-                    <div className={category===0?'space-y-3':homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
+                    <div data-guide-category={category} className={category===0?'space-y-3':homeLayout==='list'?'grid gap-2':homeLayout==='compact'?'grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4':'grid auto-rows-fr gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                         {selectedGroup.content}
                     </div>
                 </section>
@@ -594,6 +664,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         {view === 'accounts' && <div className="space-y-4">
             <Card id="accounts-overview-current" icon={<Smartphone/>} title="حساب فعال"><div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" onClick={()=>setProfileOpen(true)} className="group relative shrink-0 rounded-2xl disabled:opacity-60" aria-label="انتخاب عکس پروفایل"><ProfileAvatar user={user} className="h-16 w-16"/><span className="absolute -bottom-1 -left-1 flex h-7 w-7 items-center justify-center rounded-xl border border-white/10 bg-primary-500 text-white shadow-lg transition group-hover:scale-105"><Camera className="h-3.5 w-3.5"/></span></button><div className="min-w-0 flex-1"><p dir="auto" className="truncate text-lg font-bold text-right">{displayName}</p><p className="mt-1 truncate text-right text-sm text-dark-400">{user?.username ? <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">@{user.username}</bdi> : 'بدون نام کاربری'}</p><p className="mt-1 text-xs text-dark-500">آیدی تلگرام: <bdi dir="ltr" className="inline-block">{user?.telegram_id || '…'}</bdi></p></div><div className="flex w-full gap-2 sm:w-auto sm:flex-col">{user?.has_profile_photo&&<button type="button" disabled={deleteProfilePhoto.isPending} onClick={()=>void removeProfilePhoto()} className="min-h-10 flex-1 rounded-xl border border-red-400/15 px-3 text-xs text-red-300 transition hover:bg-red-500/10 disabled:opacity-50 sm:flex-none">{deleteProfilePhoto.isPending?'در حال حذف…':'حذف عکس'}</button>}</div></div></Card>
             <Card id="accounts-overview-device" icon={<Users/>} title="حساب‌های این دستگاه"><div className="mt-4 grid gap-2 sm:grid-cols-2">{accounts.map(account => {const telegramName=account.user.display_name||[account.user.first_name,account.user.last_name].filter(Boolean).join(' ')||account.user.username||String(account.telegramId);return <div key={account.telegramId} className={`flex items-center gap-3 rounded-xl border p-3 ${account.telegramId === user?.telegram_id ? 'border-primary-400/30 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[.06] font-bold">{avatarInitial(telegramName)}</div><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-right text-sm">{telegramName}</strong><small className="block truncate text-right text-dark-500">{account.telegramId === user?.telegram_id ? 'حساب فعال' : <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{account.user.username ? `@${account.user.username}` : account.telegramId}</bdi>}</small></div>{account.telegramId !== user?.telegram_id && <><button className="rounded-xl bg-primary-500/15 px-3 py-2 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/25" onClick={() => activateAccount(account)}>ورود</button><button className="btn-icon text-red-300" title="حذف از این دستگاه" onClick={() => { forgetAccount(account.telegramId); window.location.reload(); }}><Trash2 className="h-4 w-4"/></button></>}</div>})}</div><a href="/login?add=1" className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] text-sm font-semibold text-primary-100 transition hover:bg-primary-500/15"><Plus className="h-4 w-4"/> افزودن حساب دیگر</a></Card>
+            {workspacePicker}
 
             <Card id="accounts-backup" icon={<Database/>} title="پشتیبان حساب" subtitle="تنظیمات، کشوها، پلی‌لیست‌ها، تگ‌ها و اطلاعات فایل‌ها">
                 <div className="mt-4 grid grid-cols-1 gap-5 border-y border-white/[.08] py-4 sm:grid-cols-2">
@@ -671,7 +742,7 @@ export default function SettingsPage({ headerTarget }: { headerTarget?: HTMLElem
         {view === 'storage' && <Card id="storage-delete" group={desktopLayout?'storage-overview':undefined} className="mt-4" icon={<Trash2/>} title="حذف فایل‌ها" subtitle="مشخص کن حذف از کمد با نسخه اصلی فایل چه رفتاری داشته باشد."><div className="mt-4 grid grid-cols-2 overflow-hidden rounded-xl border border-white/[.08] bg-dark-950/50 p-1"><button disabled={updateAccountPreferences.isPending} onClick={()=>void updateAccountPreferences.mutateAsync({delete_storage_files:false})} className={`min-h-11 rounded-lg px-2 text-xs transition sm:text-sm ${accountPreferences?.delete_storage_files===false?'app-control-selected':'text-dark-400'}`}>فقط پنهان از کمد</button><button disabled={updateAccountPreferences.isPending} onClick={()=>void updateAccountPreferences.mutateAsync({delete_storage_files:true})} className={`min-h-11 rounded-lg px-2 text-xs transition sm:text-sm ${accountPreferences?.delete_storage_files!==false?'bg-red-500/15 text-red-200':'text-dark-400'}`}>حذف کامل فایل</button></div><p role="status" className={`mt-3 text-xs leading-6 ${accountPreferences?.delete_storage_files===false?'text-dark-300':'text-red-300'}`}>{accountPreferences?.delete_storage_files===false?'فایل از فهرست کمد برداشته می‌شود و نسخهٔ اصلی در فضای ذخیره‌سازی می‌ماند.':'هشدار: حذف فایل از کمد، نسخهٔ اصلی در فضای ذخیره‌سازی را هم برای همیشه حذف می‌کند.'}</p></Card>}
 
         {view === 'access' && <div className="space-y-4">
-            <Card id="access-workspaces" icon={<ArrowRightLeft/>} title="کمدهای در دسترس" subtitle="کمد خودت و فضاهایی که دیگران با تو به اشتراک گذاشته‌اند."><div className="mt-4 grid gap-2 sm:grid-cols-2">{workspaces.map(space => <button key={space.user_id} onClick={() => switchWorkspace(space)} className={`flex items-center gap-3 rounded-xl border p-3 text-right ${activeWorkspace === space.user_id ? 'border-primary-400/35 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><Warehouse className="h-5 w-5 text-primary-300"/><span className="min-w-0 flex-1"><strong className="block truncate text-sm">{space.name}</strong><small className="text-dark-500">{permissionLabel(space.permission)}</small></span>{activeWorkspace === space.user_id && <Check aria-hidden="true" className="h-4 w-4 text-primary-300"/>}</button>)}</div></Card>
+            {workspacePicker}
             <Card id="access-sharing" icon={<Shield/>} title={editingGrantId?'ویرایش دسترسی':'اشتراک‌گذاری کمد'} subtitle="فرد، نوع دسترسی و بخش‌های قابل مشاهده را مشخص کن.">
                 <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_13rem]"><input dir="rtl" value={shareTelegramId} readOnly={editingGrantId!==null} onChange={event => setShareTelegramId(event.target.value)} placeholder="یوزرنیم یا آیدی عددی" aria-label="نام کاربری یا آیدی عددی تلگرام" className="input min-h-11 w-full self-end text-right read-only:opacity-60"/><PermissionSelect value={sharePermission} onChange={setSharePermission}/></div>
                 <div className="mt-3 rounded-2xl border border-white/[.07] bg-dark-950/45 p-2.5"><div className="grid grid-cols-2 gap-1 rounded-xl bg-white/[.035] p-1"><button type="button" onClick={()=>setLimitedShare(false)} className={`min-h-10 rounded-lg px-2 text-xs font-semibold transition ${!limitedShare?'bg-white/10 text-dark-100':'text-dark-400 hover:text-white'}`}>همهٔ کمد</button><button type="button" onClick={()=>{setLimitedShare(true);setSharePickerOpen(true)}} className={`min-h-10 rounded-lg px-2 text-xs font-semibold transition ${limitedShare?'bg-white/10 text-dark-100':'text-dark-400 hover:text-white'}`}>انتخابی</button></div>{limitedShare&&<button type="button" onClick={()=>setSharePickerOpen(true)} className="mt-2 flex min-h-11 w-full items-center gap-3 rounded-xl border border-primary-400/15 bg-primary-500/[.07] px-3 text-right transition hover:bg-primary-500/[.12]"><FileStack className="h-4 w-4 shrink-0 text-primary-300"/><span className="min-w-0 flex-1 text-xs text-dark-200">انتخاب فایل‌ها و کشوها</span><span className="rounded-lg bg-primary-500/15 px-2 py-1 text-[10px] font-bold text-primary-200">{(shareFolderIds.length+shareFileIds.length).toLocaleString('fa-IR')}</span></button>}</div>
@@ -845,7 +916,7 @@ function SettingsLayoutPicker({value,onChange}:{value:SettingsHomeLayout;onChang
 }
 function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.ReactElement;title:string;text?:string;onClick:()=>void;layout?:SettingsHomeLayout}) {
     const compact=layout==='compact';
-    return <button onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`settings-entry group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
+    return <button data-setting={title} data-hint={text} onClick={onClick} title={compact&&text?`${title}؛ ${text}`:undefined} className={`settings-entry group flex h-full w-full min-w-0 overflow-hidden rounded-2xl border border-white/[.07] bg-dark-900/70 text-right transition hover:border-primary-400/25 hover:bg-primary-500/[.06] hover:shadow-lg hover:shadow-black/10 ${compact?'min-h-28 flex-col items-center justify-center gap-2 p-3 text-center':layout==='list'?'min-h-16 items-center gap-3 p-3':'min-h-24 items-center gap-3 p-4'}`}><span className={`flex shrink-0 items-center justify-center bg-primary-500/10 text-primary-300 transition group-hover:bg-primary-500/15 group-hover:text-primary-200 [&>svg]:h-5 [&>svg]:w-5 ${compact?'h-12 w-12 rounded-2xl':'h-11 w-11 rounded-2xl'}`}>{icon}</span><span className={`${compact?'w-full text-center':'min-w-0 flex-1'}`}><strong className={`block text-sm ${compact?'mx-auto line-clamp-2 text-center':''}`}>{title}</strong>{text&&<small className={`mt-1 min-w-0 text-dark-400 ${compact?'hidden':'block'} ${layout==='list'?'truncate':'line-clamp-2 leading-5'}`}>{text}</small>}</span>{!compact&&<ArrowRight className="h-4 w-4 shrink-0 rotate-180 text-dark-600 transition group-hover:translate-x-[-2px] group-hover:text-primary-300"/>}</button>;
 }
 function ProfileSummaryCard({user,title,edit}:{user?:User;title:string;edit:()=>void}) {
     return <button type="button" className="group flex min-h-24 min-w-0 items-center gap-4 p-4 text-right transition-colors hover:bg-white/[.05]" onClick={edit} aria-label="ویرایش نام و عکس پروفایل">
@@ -986,7 +1057,7 @@ function SectionJumpNav({items,active,onChange,neutral=false}:{items:Array<{id:s
         return () => observer.disconnect();
     },[active]);
     return <nav ref={nav} className="settings-tabs sticky top-0 z-10 mb-5 flex gap-1 overflow-x-auto border-b border-white/10 bg-dark-950" aria-label="بخش‌های همین صفحه">
-        {items.map(item=><button key={item.id} type="button" aria-current={active===item.id?'page':undefined}
+        {items.map(item=><button data-guide-tab={item.id} key={item.id} type="button" aria-current={active===item.id?'page':undefined}
             onClick={()=>onChange(item.id)}
             className={`min-h-12 shrink-0 border-b-2 px-4 text-sm font-semibold transition-colors ${active===item.id?(neutral?'border-dark-100 text-dark-100':'border-primary-400 text-primary-200'):'border-transparent text-dark-300 hover:bg-white/[.05]'}`}>
             {item.label}
