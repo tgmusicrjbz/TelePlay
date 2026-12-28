@@ -509,11 +509,20 @@ async def get_tag_settings(current_user: User = Depends(get_current_user), db: A
         if key not in configured and len(definitions) < 1000:
             definitions.append({"name": name, "color": automatic_tag_color(name), "category": "", "manual": False})
             configured.add(key)
+    show_tags = current_user.show_file_tags
+    limit = max(1, min(current_user.file_tag_limit or 2, 6))
+    # Keep explicit choices, including a deliberate return to the original defaults.
+    if not show_tags and limit == 2 and not current_user.tag_settings_json.strip(" []"):
+        row = await db.get(AppSetting, VISUAL_DEFAULTS)
+        if row and not await db.get(AppSetting, f"tag_display_selected:{current_user.id}"):
+            defaults = json.loads(row.value)
+            show_tags = defaults.get("showTags", show_tags)
+            limit = defaults.get("tagLimit", limit)
     return TagSettingsResponse(
         tags=[TagDefinitionResponse(**item, file_count=counts.get(item["name"].casefold(), 0)) for item in definitions],
         excluded_tags=excluded_tags,
-        show_file_tags=current_user.show_file_tags,
-        display_limit=max(1, min(current_user.file_tag_limit or 2, 6)),
+        show_file_tags=show_tags,
+        display_limit=limit,
     )
 
 
@@ -535,6 +544,7 @@ async def update_tag_settings(payload: TagSettingsUpdate, current_user: User = D
     current_user.tag_exclusions_json = json.dumps(clean_tag_exclusions(payload.excluded_tags), ensure_ascii=False)
     current_user.show_file_tags = payload.show_file_tags
     current_user.file_tag_limit = payload.display_limit
+    await db.merge(AppSetting(key=f"tag_display_selected:{current_user.id}", value="1"))
     await db.commit()
     return await get_tag_settings(current_user, db)
 

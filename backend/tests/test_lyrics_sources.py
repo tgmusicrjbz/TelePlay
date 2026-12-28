@@ -83,3 +83,23 @@ def test_existing_audio_access_controls_apply_to_lyrics_source(monkeypatch):
 
     asyncio.run(check())
     streaming.storage_message.assert_not_awaited()
+
+
+def test_kashoob_upload_checks_the_actor_in_shared_workspace(monkeypatch):
+    from app.routers import files
+
+    request = Request({"type": "http", "headers": []})
+    owner = SimpleNamespace(id=7, telegram_id=100)
+    request.state.signed_in_user = SimpleNamespace(id=8, telegram_id=200)
+    db = AsyncMock()
+    upload = SimpleNamespace(filename="example.mp3", content_type="audio/mpeg", read=AsyncMock())
+    load = AsyncMock()
+    monkeypatch.setattr(files, "load_kashoob_lyrics", load)
+    monkeypatch.setattr(files, "settings", SimpleNamespace(can_attach_kashoob_lyrics=lambda actor: actor == 100))
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(files.upload_file(
+            upload, None, None, db, owner, request, False, "https://kashoob.com/audio/Ab12",
+        ))
+    assert error.value.status_code == 403
+    upload.read.assert_not_awaited()
+    load.assert_not_awaited()

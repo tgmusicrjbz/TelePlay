@@ -54,6 +54,8 @@ class Cards(DisplayFields):
 class VisualDefaults(VisualModel):
     appearance: Appearance
     cards: Cards
+    showTags: bool | None = None
+    tagLimit: int | None = Field(default=None, ge=1, le=6)
     view: Literal["list", "grid", "compact", "dense"]
     mini: Literal["badge", "bar"]
     root: Literal["files", "folder"]

@@ -25,13 +25,13 @@ export default function ChatAppearance(){
             <PaperChoices value={chatPaper} choose={paper=>updateAppearance({chatPaper:paper})}/>
             <p className="text-xs leading-6 text-dark-300">از صفحهٔ مشخصات هر چت می‌توانی پس‌زمینهٔ جداگانه انتخاب کنی.</p>
         </fieldset>
-        <div className="flex flex-wrap items-center gap-2">
-            <span className="ml-auto">رنگ حباب‌ها</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="w-full sm:w-auto">رنگ حباب‌ها</span>
             {['#3b82f6','#10b981','#a855f7','#f472b6'].map(color=>
                 <button type="button" key={color} aria-label={'رنگ '+color} aria-pressed={color===chatColor} onClick={()=>updateAppearance({chatColor:color})}
                     className="h-8 w-8 rounded-full border-2 border-dark-900 aria-pressed:ring-2 aria-pressed:ring-primary-300" style={{backgroundColor:color}}/>)}
-            <input type="color" className="h-9 w-10 cursor-pointer rounded-md bg-transparent" value={chatColor||'#3b82f6'} aria-label="رنگ دلخواه حباب" onChange={e=>updateAppearance({chatColor:e.currentTarget.value})}/>
-            <button type="button" className="min-h-10 text-primary-200" onClick={()=>updateAppearance({chatColor:undefined})}>رنگ تم</button>
+            <input type="color" className="h-9 w-9 cursor-pointer rounded-md bg-transparent" value={chatColor||'#3b82f6'} aria-label="رنگ دلخواه حباب" onChange={e=>updateAppearance({chatColor:e.currentTarget.value})}/>
+            <button type="button" className="min-h-10 text-xs text-primary-200" onClick={()=>updateAppearance({chatColor:undefined})}>رنگ تم</button>
         </div>
         <div className="grid grid-cols-3 rounded-xl bg-dark-950/60 p-1">
             {([['round','گرد'],['compact','فشرده'],['square','گوشه‌دار']] as const).map(([value,label])=>

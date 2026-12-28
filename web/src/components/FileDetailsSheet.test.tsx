@@ -63,3 +63,18 @@ it('does not request audio tags for other file types', () => {
     expect(screen.getByText('notes.pdf')).toBeVisible();
     expect(get).not.toHaveBeenCalled();
 });
+
+it('saves multiline lyrics without changing the caption', async()=>{
+    const lyrics='یک\nدو';
+    vi.spyOn(api,'get').mockResolvedValueOnce({data:{artist:'آزمایش',lyrics:null}})
+        .mockImplementation(async url=>({data:url==='/stt/jobs'?[]:{artist:'آزمایش',lyrics,custom:true}}));
+    const patch=vi.spyOn(api,'patch').mockResolvedValue({data:file});
+    showDetails({...file,description:'کپشن'});
+    await screen.findByText('آزمایش');
+    fireEvent.click(screen.getByText('افزودن متن آهنگ'));
+    fireEvent.change(screen.getByLabelText('متن آهنگ'),{target:{value:lyrics}});
+    fireEvent.click(screen.getByText('ذخیره متن'));
+    await screen.findByText('ویرایش متن آهنگ');
+    expect(patch).toHaveBeenCalledWith('/files/1',{lyrics});
+    expect(useAppStore.getState().detailsFile?.description).toBe('کپشن');
+});

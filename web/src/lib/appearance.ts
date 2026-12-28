@@ -105,7 +105,10 @@ export function updateAppearance(patch: Partial<Preferences>) {
     const { key, prefs } = useAppearance.getState();
     const next = { ...prefs, ...patch };
     let unsaved = false;
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch { unsaved = true; }
+    try {
+        // An explicit reset to theme colors must survive an admin color fallback.
+        localStorage.setItem(key, JSON.stringify({...next, chatColor:next.chatColor??null, videoActionColor:next.videoActionColor??null}));
+    } catch { unsaved = true; }
     useAppearance.setState({ prefs: next, unsaved });
 }
 

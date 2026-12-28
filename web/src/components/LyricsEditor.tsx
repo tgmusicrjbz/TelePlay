@@ -1,11 +1,78 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FileText } from 'lucide-react';
-import { api, type AudioInfo, type TelegramFile } from '../lib/api';
+import { FileText, Mic2, Pause, Play, Timer } from 'lucide-react';
+import { api, formatDuration, useCreateSTTJob, useSTTJobs, type AudioInfo, type TelegramFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
+import { parseLines, stamp } from '../lib/timedText';
 
-export default function LyricsEditor({file,info,onSaved}:{file:TelegramFile;info?:AudioInfo;onSaved?:()=>void}){
-    const [draft,setDraft]=useState<string|null>(null);
+type Playback={
+    time:number; duration:number; playing:boolean;
+    now:()=>number; toggle:()=>void; seek:(value:number)=>void;
+};
+
+function Transcript({file,insert}:{file:TelegramFile;insert:(text:string)=>void}){
+    const create=useCreateSTTJob();
+    const jobs=useSTTJobs();
+    const job=jobs.data?.find(entry=>entry.source_file_id===file.id&&
+        (!create.data||entry.id===create.data.job_id));
+    const running=job&&!['done','cancelled','error'].includes(job.state);
+    const detail=(create.error as {response?:{data?:{detail?:unknown}}}|null)?.response?.data?.detail;
+    return <section className="space-y-2 border-b border-white/10 pb-3 text-xs leading-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="flex items-center gap-2 text-sm"><Mic2 size={17}/>رونوشت صدا</strong>
+            {running?<span role="status">{job.message} · {job.progress.toLocaleString('fa-IR')}٪</span>:
+                <button type="button" className="btn-secondary min-h-11" disabled={create.isPending||jobs.isLoading}
+                    onClick={()=>create.mutate({file_id:file.id,title:('رونوشت '+file.file_name).slice(0,180),output_mode:'temporary'})}>
+                    {create.isPending?'در حال ثبت…':'تبدیل گفتار به متن'}
+                </button>}
+        </div>
+        {jobs.isError&&<button type="button" className="text-primary-200" onClick={()=>void jobs.refetch()}>دریافت وضعیت انجام نشد. تلاش دوباره</button>}
+        {create.isError&&<p role="alert" className="text-red-300">{typeof detail==='string'?detail:'ثبت درخواست انجام نشد. دوباره تلاش کن.'}</p>}
+        {job?.state==='error'&&<p role="alert" className="text-red-300">{job.message}</p>}
+        {job?.state==='done'&&job.content&&<>
+            <p dir="auto" className="max-h-28 overflow-y-auto whitespace-pre-wrap rounded-xl bg-dark-800 p-2 [overflow-wrap:anywhere]">{job.content}</p>
+            <button type="button" className="min-h-11 text-primary-200" onClick={()=>insert(job.content!)}>جایگزینی پیش‌نویس با رونوشت</button>
+        </>}
+        <p className="text-dark-300">تبدیل با سهمیهٔ گفتار به متن انجام می‌شود. رونوشت بعد از تأیید و ذخیره به همین صدا اضافه می‌شود.</p>
+    </section>;
+}
+
+function TimingEditor({playback,text,change}:{playback:Playback;text:string;change:(text:string)=>void}){
+    const lines=useMemo(()=>parseLines(text),[text]);
+    const [next,setNext]=useState(0);
+    const list=useRef<HTMLDivElement>(null);
+    function mark(index:number){
+        const time=playback.now();
+        const rows=text.split(/\r?\n/);
+        rows[index]=stamp(time)+lines[index].text;
+        change(rows.join('\n'));
+        const following=lines.findIndex((line,i)=>i>index&&line.text.trim());
+        setNext(following);
+        list.current?.children[following]?.scrollIntoView?.({block:'nearest'});
+    }
+    return <div className="space-y-2">
+        <p className="text-xs leading-6 text-dark-300">وقتی هر سطر شروع شد روی آن بزن. برای اصلاح زمان، پخش را عقب ببر و دوباره همان سطر را بزن.</p>
+        <div className="flex items-center gap-3">
+            <button type="button" className="btn-icon" onClick={()=>playback.toggle()} aria-label={playback.playing?'مکث':'پخش'}>{playback.playing?<Pause/>:<Play/>}</button>
+            <input type="range" aria-label="موقعیت پخش" className="min-w-0 flex-1 accent-primary-500" dir="ltr" min="0" max={playback.duration} step=".01"
+                value={playback.time} onChange={event=>playback.seek(Number(event.target.value))}/>
+            <bdi dir="ltr" className="text-xs tabular-nums">{formatDuration(playback.time)}</bdi>
+        </div>
+        <div ref={list} className="max-h-[32dvh] overflow-y-auto overscroll-contain">
+            {lines.map((line,index)=><button key={index} type="button" disabled={!line.text.trim()}
+                aria-current={next===index?'step':undefined} onClick={()=>mark(index)}
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 py-2 text-right text-sm aria-[current=step]:bg-primary-500/15 disabled:hidden">
+                <bdi dir="ltr" className="shrink-0 text-xs tabular-nums text-primary-200">{line.time===null?'–':formatDuration(line.time)}</bdi>
+                <bdi className="min-w-0 [overflow-wrap:anywhere]">{line.text}</bdi>
+            </button>)}
+        </div>
+        <button type="button" className="min-h-11 text-xs text-dark-200" onClick={()=>{change(lines.map(line=>line.text).join('\n'));setNext(0)}}>پاک کردن زمان‌ها</button>
+    </div>;
+}
+
+export default function LyricsEditor({file,info,onSaved,playback}:{file:TelegramFile;info?:AudioInfo;onSaved?:()=>void;playback?:Playback}){
+    const [draft,setDraft]=useState<string|null>(playback?info?.lyrics||'':null);
+    const [timing,setTiming]=useState(false);
     const client=useQueryClient();
     const toast=useAppStore(state=>state.addToast);
     const save=useMutation({
@@ -13,27 +80,39 @@ export default function LyricsEditor({file,info,onSaved}:{file:TelegramFile;info
         onSuccess:async(_,lyrics)=>{
             const key=['audio-info',localStorage.getItem('komod-current-account'),file.user_id,file.id];
             await client.cancelQueries({queryKey:key});
-            client.setQueriesData<AudioInfo>({queryKey:key},old=>({artist:old?.artist||file.artist||null,lyrics,custom:Boolean(lyrics)}));
+            client.setQueriesData<AudioInfo>({queryKey:key},old=>({...old,source_url:undefined,artist:old?.artist||file.artist||null,lyrics,custom:Boolean(lyrics)}));
             void client.invalidateQueries({queryKey:key});
-            toast(lyrics?'متن آهنگ ذخیره شد.':'متن دستی حذف شد.');
+            toast(lyrics?'متن صدا ذخیره شد.':'متن دستی حذف شد.');
             setDraft(null);
             onSaved?.();
         },
     });
-    if(draft===null)return <button type="button" className="flex min-h-11 w-full items-center gap-2 text-sm text-primary-200"
-        onClick={()=>{save.reset();setDraft(info?.lyrics||'')}}>
-        <FileText size={17}/>{info?.lyrics?'ویرایش متن آهنگ':'افزودن متن آهنگ'}
-    </button>;
-    return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();save.mutate(draft.trim()||null)}}>
-        <label className="block text-sm">متن آهنگ
-            <textarea dir="auto" className="input mt-2 block !h-auto w-full resize-y text-sm leading-7" rows={7} maxLength={50000}
-                disabled={save.isPending} autoFocus value={draft} onChange={e=>setDraft(e.target.value)} placeholder="هر بند را در یک خط بنویس…"/>
-        </label>
+    if(draft===null)return <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm text-primary-200">
+        <button type="button" className="flex min-h-11 items-center gap-2" onClick={()=>{save.reset();setDraft(info?.lyrics||'')}}>
+            <FileText size={17}/>{info?.lyrics?'ویرایش متن آهنگ':'افزودن متن آهنگ'}
+        </button>
+        <button type="button" className="flex min-h-11 items-center gap-2" onClick={()=>{save.reset();setDraft(info?.lyrics||'')}}>
+            <Mic2 size={17}/>رونوشت صدا
+        </button>
+    </div>;
+    const tooLong=draft.trim().length>50000;
+    return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!tooLong)save.mutate(draft.trim()||null)}}>
+        {!timing&&<Transcript file={file} insert={setDraft}/>}
+        {playback&&<button type="button" className="flex min-h-11 items-center gap-2 text-sm text-primary-200 disabled:opacity-50"
+            disabled={!draft.trim()&&!timing} onClick={()=>setTiming(value=>!value)}>
+            <Timer size={17}/>{timing?'بازگشت به ویرایش متن':'همگام‌سازی سطرها با پخش'}
+        </button>}
+        {timing&&playback?<TimingEditor playback={playback} text={draft} change={setDraft}/>:
+            <label className="block text-sm">متن آهنگ
+                <textarea dir="auto" className="input mt-2 block !h-auto w-full resize-y text-sm leading-7" rows={6}
+                    disabled={save.isPending} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="هر بند را در یک خط بنویس…"/>
+            </label>}
+        {tooLong&&<p role="alert" className="text-xs text-red-300">متن با زمان‌ها باید حداکثر ۵۰٬۰۰۰ نویسه باشد.</p>}
         {info?.custom&&!draft.trim()&&<p className="text-xs leading-6">با حذف متن دستی، اگر فایل متن داخلی داشته باشد دوباره نمایش داده می‌شود.</p>}
         {save.isError&&<p role="alert" className="text-sm text-red-300">ذخیره نشد. اتصال و دسترسی را بررسی کن.</p>}
         <div className="flex gap-2">
-            <button type="submit" className="btn-primary flex-1" disabled={save.isPending||(!draft.trim()&&!info?.custom)}>{draft.trim()||!info?.custom?'ذخیره متن':'حذف متن دستی'}</button>
-            <button type="button" className="btn-secondary" disabled={save.isPending} onClick={()=>setDraft(null)}>انصراف</button>
+            <button type="submit" className="btn-primary flex-1" disabled={save.isPending||tooLong||(!draft.trim()&&!info?.custom)}>{draft.trim()||!info?.custom?'ذخیره متن':'حذف متن دستی'}</button>
+            <button type="button" className="btn-secondary" disabled={save.isPending} onClick={()=>{setDraft(null);onSaved?.()}}>انصراف</button>
         </div>
     </form>;
 }

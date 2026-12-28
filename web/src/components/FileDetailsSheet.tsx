@@ -59,7 +59,7 @@ export default function FileDetailsSheet() {
                         <button className="min-h-11 text-primary-200" onClick={()=>void info.refetch()}>تلاش دوباره</button>
                     </> : info.isPaused ? 'اطلاعات آهنگ آفلاین در دسترس نیست.' : 'نام خواننده و متن آهنگ در فایل ثبت نشده‌اند.'}
                 </div>}
-                {file.id>0&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&<LyricsEditor file={file} info={info.data}/>}
+                {file.id>0&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&<LyricsEditor key={file.id} file={file} info={info.data}/>}
                 {file.id>0&&info.data?.can_attach_kashoob&&localStorage.getItem('komod-active-workspace-permission')!=='read'&&
                     <KashoobLyrics file={file} hasLyrics={Boolean(info.data?.lyrics)}/>}
             </div>}

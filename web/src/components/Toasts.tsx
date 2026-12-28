@@ -11,7 +11,7 @@ export default function Toasts() {
     const playerVisible = isPlayerMinimized && previewFile && (previewFile.file_type === 'audio' || previewFile.file_type === 'video');
 
     return (
-        <div className={`pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+.75rem)] z-[320] mx-auto flex max-w-md flex-col gap-2 md:inset-x-auto md:left-5 md:top-auto md:w-[22rem] ${playerVisible ? 'md:bottom-24' : 'md:bottom-5'}`}>
+        <div className={`pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+.75rem)] z-[100010] mx-auto flex max-w-md flex-col gap-2 md:inset-x-auto md:left-5 md:top-auto md:w-[22rem] ${playerVisible ? 'md:bottom-24' : 'md:bottom-5'}`}>
             {toasts.map((toast) => (
                 <ToastItem key={toast.id} toast={toast} onDismiss={() => removeToast(toast.id)} />
             ))}
@@ -36,7 +36,7 @@ function ToastItem({ toast, onDismiss }: { toast: { id: string; message: string;
         dismissedRef.current = true;
         if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         setLeaving(true);
-        setTimeout(() => dismissRef.current(), 180);
+        timerRef.current = window.setTimeout(() => dismissRef.current(), 180);
     }, []);
     const scheduleDismiss = useCallback(() => {
         if (dismissedRef.current || pauseReasonsRef.current.size) return;

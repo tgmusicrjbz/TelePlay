@@ -17,11 +17,12 @@ type ModalShellProps = {
     zIndex?: number;
     fitVisualViewport?: boolean;
     back?: boolean;
+    headerActions?: ReactNode;
 };
 
 const widths = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-4xl', fullscreen: 'h-dvh max-h-dvh max-w-none' };
 
-export default function ModalShell({ title, children, onClose, icon, subtitle, footer, width = 'md', danger = false, bodyClassName = '', zIndex = 180, fitVisualViewport = false, back = false }: ModalShellProps) {
+export default function ModalShell({ title, children, onClose, icon, subtitle, footer, width = 'md', danger = false, bodyClassName = '', zIndex = 180, fitVisualViewport = false, back = false, headerActions }: ModalShellProps) {
     const viewport = useVisualViewport(fitVisualViewport);
     const dialogRef = useRef<HTMLElement>(null);
     const closeRef = useRef(onClose);
@@ -86,6 +87,7 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
                 <header className="flex shrink-0 items-center gap-3 border-b border-white/[.07] px-4 py-3 sm:px-5 sm:py-3.5" style={back?{paddingTop:'calc(.75rem + env(safe-area-inset-top))'}:undefined}>
                     {icon && <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${danger ? 'bg-red-500/10 text-red-300' : 'bg-primary-500/10 text-primary-300'} [&>svg]:h-5 [&>svg]:w-5`}>{icon}</span>}
                     <span className="min-w-0 flex-1"><strong id={titleId} className={`line-clamp-2 block break-words text-base leading-6 sm:truncate ${danger ? 'text-red-300' : 'text-white'}`}>{title}</strong>{subtitle && <small id={subtitleId} className="mt-0.5 line-clamp-2 block break-words text-xs leading-5 text-dark-400 sm:mt-1">{subtitle}</small>}</span>
+                    {headerActions}
                     <button type="button" className={back?'btn-icon order-first h-11 w-11 shrink-0':'btn-icon h-9 w-9 shrink-0'} onClick={dismiss} aria-label={closeLabel} title={fullscreen ? closeLabel : undefined}>{back?<ArrowRight size={22}/>:fullscreen ? <Minimize2 className="h-4 w-4"/> : <X className="h-4 w-4" />}</button>
                 </header>
                 <div className={`modal-scroll-body min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 ${bodyClassName}`}>{children}</div>

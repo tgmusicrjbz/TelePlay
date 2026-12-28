@@ -1,3 +1,4 @@
+import ModalShell from './ModalShell';
 import {miniDefault} from '../lib/visualDefaults';
 import LyricsEditor from './LyricsEditor';
 import {collapsePlayer,playerFrame} from '../lib/playerMotion';
@@ -680,8 +681,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
-    const { data: audioInfo } = useAudioInfo(file);
+    const { data: audioInfo, isFetching: fetchingArtist } = useAudioInfo(file);
+    const [editingLyrics,setEditingLyrics]=useState(false);
+    useEffect(()=>setEditingLyrics(false),[playbackEntryKey,isMinimized]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
+    const artistPlaceholder=!artist&&fetchingArtist?<span aria-label="دریافت نام خواننده" role="status"
+        className="block h-3 w-24 max-w-full rounded-full bg-current opacity-20 motion-safe:animate-pulse"/>:null;
     const changeArtist=useUpdateFile();
     const [artistDraft,setArtistDraft]=useState<string|null>(null);
     useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
@@ -782,12 +787,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             const bounds=restoreBounds.current;
             restoreBounds.current=undefined;
             if(motionEnabled())flight.current=player.animate?.([
-                playerFrame(player.getBoundingClientRect(),bounds,Boolean(chatDock)),{transform:'none',opacity:1,clipPath:'inset(0 round 0px)'}
+                playerFrame(player.getBoundingClientRect(),bounds),{transform:'none',opacity:1,clipPath:'inset(0 round 0px)'}
             ],{duration:260,easing:'cubic-bezier(.23,1,.32,1)'});
         }else if(isMinimized&&minimizeBounds.current){
             minimizeBounds.current=undefined;
             const target=chatDock?.firstElementChild??player;
-            if(motionEnabled())flight.current=target.animate?.([{opacity:.35,transform:chatDock?'translateY(-8px)':'scale(.97)'},{opacity:1,transform:'none'}],{duration:160,easing:'cubic-bezier(.23,1,.32,1)'});
+            // Keep the bar's CSS translateX(-50%) intact through the handoff.
+            if(motionEnabled())flight.current=target.animate?.([{opacity:.55},{opacity:1}],{duration:125,easing:'cubic-bezier(.23,1,.32,1)'});
         }
         return ()=>{flight.current?.cancel();flight.current=undefined};
     },[isMinimized,playbackEntryKey,chatDock]);
@@ -800,14 +806,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         if(typeof player.animate==='function'&&motionEnabled()){
             // Measure with the same responsive CSS as the destination, including safe areas.
             const probe=document.createElement('div');
-            probe.className=chatDock?'absolute h-16 w-full':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
+            probe.className=chatDock?'absolute inset-x-0 top-0 mx-auto h-16 max-w-3xl':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
             probe.style.visibility='hidden';
             if(!chatDock&&mode==='badge'&&badgePosition)Object.assign(probe.style,{left:badgePosition.left+'px',top:badgePosition.top+'px',bottom:'auto'});
             (chatDock??player.parentElement??document.body).appendChild(probe);
             const bounds=probe.getBoundingClientRect();
             probe.remove();
             minimizeBounds.current=bounds;
-            const animation=collapsePlayer(player,bounds,flight.current,Boolean(chatDock));
+            const animation=collapsePlayer(player,bounds,flight.current);
             flight.current=animation;
             try{await animation.finished}catch{minimizeBounds.current=undefined;return}
             if(flight.current!==animation)return;
@@ -1113,6 +1119,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     // Keyboard controls
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if(e.target instanceof Element&&e.target.closest('.modal-surface'))return;
             // Dismiss the top layer before the cabinet's Escape shortcut closes the player.
             if (e.key === 'Escape' && (openPanel || showVolumePopover || landscapeRequested || isFullscreen)) {
                 e.preventDefault();
@@ -1544,7 +1551,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const counter = !inline && <span className="counter-pill" data-track-counter>
         {isVideo ? 'ویدیو' : 'ترک'} <strong>{queuePosition.toLocaleString('fa-IR')}</strong> از <strong>{queueLength.toLocaleString('fa-IR')}</strong>
     </span>;
-    const closeButton = <button className="icon-btn" onClick={onClose} aria-label="بستن" title="بستن">{chatDock?<ArrowRight/>:<X />}</button>;
+    const closeButton = <button className="icon-btn" onClick={onClose} aria-label={chatDock?'بازگشت به چت':'بستن'} title={chatDock?'بازگشت به چت':'بستن'}>{chatDock?<ArrowRight/>:<X />}</button>;
     const minimizeButton = <button className="icon-btn" onClick={minimizePlayer} aria-label="کوچک‌نمایی" title="کوچک‌نمایی"><ChevronDown /></button>;
     const loadingAudio = !isVideo && isLoading && showLoadingStatus;
     const eq = <span className={`eq-bars ${isPlaying || loadingAudio ? '' : 'paused'}`}
@@ -1696,7 +1703,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             </>}
         </div>
         <div className="komod-menu-group" role="group" aria-label="فایل و نمایش">
-            {!isVideo&&!readOnlyWorkspace&&file.id>0&&<LyricsEditor key={file.id} file={file} info={audioInfo} onSaved={()=>setShowMoreMenu(false)}/>}
+            {!isVideo&&!readOnlyWorkspace&&file.id>0&&<button onClick={()=>{closePanels();setEditingLyrics(true)}}><FileText/>متن و همگام‌سازی</button>}
             {!isVideo&&!readOnlyWorkspace&&file.id>0&&(artistDraft===null?
                 <button onClick={()=>setArtistDraft(artist||'')}><Pencil/>ویرایش نام خواننده</button>:
                 <form className="p-2" onSubmit={e=>{
@@ -1932,7 +1939,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         <span className="min-w-0">
                             <strong dir="auto" className="block truncate">{cleanFileName}</strong>
                             <span className="mini-bar-meta">
-                                {artist && <bdi className="truncate">{artist}</bdi>}
+                                {artist ? <bdi className="truncate">{artist}</bdi> : artistPlaceholder}
                                 <bdi dir="ltr" className="font-player">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
                             </span>
                         </span>
@@ -2074,7 +2081,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                     <div className="audio-meta">{eq}<div className="audio-track-name">
                                         <h2 className="audio-title" dir="auto" title={cleanFileName}>{cleanFileName}</h2>
                                         {artist ? <span className="audio-artist" dir="auto" title={artist}>{artist}</span>
-                                            : playlistName && <span className="audio-source" dir="auto">{playlistName}</span>}
+                                            : artistPlaceholder || playlistName && <span className="audio-source" dir="auto">{playlistName}</span>}
                                     </div>
                                     </div>
                                 </div>
@@ -2098,9 +2105,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 </div>
             )}
 
+            {editingLyrics&&!isMinimized&&<ModalShell title="متن و همگام‌سازی" subtitle={cleanFileName} onClose={()=>setEditingLyrics(false)} zIndex={310} fitVisualViewport>
+                <LyricsEditor key={file.id} file={file} info={audioInfo} onSaved={()=>setEditingLyrics(false)}
+                    playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>
+            </ModalShell>}
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
                 label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
-                lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
+                time={safeCurrentTime} onSeek={commitSeek} lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
                     <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel playback-queue playlist-picker" onClick={event => event.stopPropagation()}>

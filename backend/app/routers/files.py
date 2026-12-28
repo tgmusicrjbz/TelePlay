@@ -1,7 +1,7 @@
 """
 File management API endpoints.
 """
-from typing import Optional
+from typing import Annotated, Optional
 from weakref import WeakValueDictionary
 from functools import lru_cache
 from collections import OrderedDict
@@ -1193,6 +1193,20 @@ async def playback_recommendations(
     return [FileResponse(**add_urls_to_file(item)) for item in selected]
 
 
+async def load_kashoob_lyrics(raw_url: str):
+    try:
+        url = kashoob_url(raw_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        source = await asyncio.wait_for(asyncio.to_thread(fetch_kashoob_lyrics, url), timeout=12)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="صفحهٔ کاشوب در دسترس نبود. دوباره تلاش کن.") from exc
+    if not source.text:
+        raise HTTPException(status_code=422, detail="متن مداحی در این صفحه پیدا نشد.")
+    return source
+
+
 @router.post("/upload", response_model=FileResponse, status_code=201)
 async def upload_file(
     upload: UploadFile = FormFile(...),
@@ -1202,10 +1216,17 @@ async def upload_file(
     current_user: User = Depends(get_current_user),
     request: Request = None,
     embedded: bool = Form(False),
+    kashoob_source_url: Annotated[str | None, Form(max_length=2000)] = None,
 ):
     """Upload a browser file into the Telegram storage channel."""
     actor = getattr(request.state, "signed_in_user", current_user) if request else current_user
     filename = sanitize_filename(upload.filename or "file")
+    file_type = detect_upload_type(filename, upload.content_type)
+    if kashoob_source_url is not None:
+        if not settings.can_attach_kashoob_lyrics(actor.telegram_id):
+            raise HTTPException(status_code=403, detail="دسترسی افزودن مداحی از کاشوب برای این حساب فعال نیست.")
+        if file_type != "audio":
+            raise HTTPException(status_code=422, detail="برای مداحی یک فایل صوتی انتخاب کن.")
     if folder_id is None:
         folder_id = (await ensure_default_folder(db, current_user.id)).id
         await db.commit()
@@ -1234,12 +1255,18 @@ async def upload_file(
         if file_size == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
-        file_type = detect_upload_type(filename, upload.content_type)
+        lyrics_fields = {}
+        if kashoob_source_url is not None:
+            source = await load_kashoob_lyrics(kashoob_source_url)
+            lyrics_fields = {"custom_lyrics": source.text, "lyrics_source_url": source.url}
         content_hash = digest.hexdigest()
         search_text = decode_searchable_text(Path(temporary_path).read_bytes()) if file_type == "text" and file_size <= 1024 * 1024 else None
-        duplicate = (await db.execute(select(File).where(
+        duplicate_query = select(File).where(
             File.user_id == current_user.id, File.content_hash == content_hash,
-        ).order_by(File.id.asc()).limit(1))).scalars().first()
+        )
+        if kashoob_source_url is not None:
+            duplicate_query = duplicate_query.where(File.file_type == "audio")
+        duplicate = (await db.execute(duplicate_query.order_by(File.id.asc()).limit(1))).scalars().first()
         if duplicate is not None:
             shortcut = File(
                 activity_source="upload", activity_actor_id=actor.id,
@@ -1264,6 +1291,7 @@ async def upload_file(
                 compatible_video_message_id=duplicate.compatible_video_message_id,
                 compatible_video_storage_channel_id=duplicate.compatible_video_storage_channel_id,
                 compatible_video_size=duplicate.compatible_video_size,
+                **lyrics_fields,
             )
             db.add(shortcut)
             await db.commit()
@@ -1328,6 +1356,7 @@ async def upload_file(
             width=getattr(media, "width", None),
             height=getattr(media, "height", None),
             thumbnail_file_id=(select_best_thumbnail(getattr(media, "thumbs", None)).file_id if select_best_thumbnail(getattr(media, "thumbs", None)) else None),
+            **lyrics_fields,
         )
         db.add(stored)
         await db.commit()
@@ -2264,17 +2293,8 @@ async def attach_kashoob_lyrics(
         raise HTTPException(status_code=404, detail="فایل صوتی پیدا نشد.")
     if file.is_hidden:
         require_vault_access(request, current_user)
-    try:
-        url = kashoob_url(payload.url)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
-    try:
-        source = await asyncio.wait_for(asyncio.to_thread(fetch_kashoob_lyrics, url), timeout=12)
-    except (OSError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail="صفحهٔ کاشوب در دسترس نبود. دوباره تلاش کن.") from exc
-    if not source.text:
-        raise HTTPException(status_code=422, detail="متن مداحی در این صفحه پیدا نشد.")
+    source = await load_kashoob_lyrics(payload.url)
     result = await db.execute(
         update(File).where(
             *owned_audio, File.updated_at == file.updated_at, File.is_hidden == file.is_hidden,

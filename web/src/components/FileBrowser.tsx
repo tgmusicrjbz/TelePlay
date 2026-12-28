@@ -6,9 +6,11 @@ import { Check, CheckSquare } from './Checks';
 import { useCardDisplayPreferences } from '../lib/cardDisplay';
 import FileTypePill from './FileTypePill';
 import ModalShell from './ModalShell';
+import KashoobUpload from './KashoobUpload';
+import { useCurrentUser } from '../lib/api';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { switchWorkspace } from '../lib/workspaces';
-import { ArrowRightLeft, MessageSquareText as ChatIcon, UsersRound } from 'lucide-react';
+import { Contact2, MessagesSquare as ChatIcon, UsersRound } from 'lucide-react';
 import { appearanceTab, useAppearance } from '../lib/appearance';
 import PasswordInput from './PasswordInput';
 import CabinetPopover from './CabinetPopover';
@@ -250,6 +252,9 @@ export default function FileBrowser() {
     useEffect(()=>{if(showTextComposer)sessionStorage.setItem('komod-note-composer-open','1');else sessionStorage.removeItem('komod-note-composer-open')},[showTextComposer]);
     const [showAddMenu, setShowAddMenu] = useState(false);
     const [showImportLink, setShowImportLink] = useState(false);
+    const [showKashoobUpload, setShowKashoobUpload] = useState(false);
+    const { data: signedInUser } = useCurrentUser((showAddMenu || showKashoobUpload) && !readOnlyWorkspace);
+    const canUploadKashoob = Boolean(signedInUser?.can_attach_kashoob) && !readOnlyWorkspace;
     const [showImportDrive, setShowImportDrive] = useState(false);
     const [showDriveUpload,setShowDriveUpload]=useState(false);
     const [driveUploadFiles,setDriveUploadFiles]=useState<TelegramFile[]>([]);
@@ -467,7 +472,7 @@ export default function FileBrowser() {
         const id=raw?Number(raw):NaN;
         return Number.isSafeInteger(id)&&id>0?id:null;
     });
-    const needTree = Boolean(routeFolderId || currentFolderId || hiddenOnly || showAddMenu || showImportDrive || showImportLink || showTextComposer || moveItems);
+    const needTree = Boolean(routeFolderId || currentFolderId || hiddenOnly || showAddMenu || showKashoobUpload || showImportDrive || showImportLink || showTextComposer || moveItems);
     const { data: folderTree, isLoading: folderTreeLoading, error: folderTreeError } = useFolderTree(showHidden, needTree);
     useEffect(()=>{
         const sync=()=>{
@@ -949,7 +954,7 @@ export default function FileBrowser() {
         const backButton = (window as Window & { Telegram?: { WebApp?: { BackButton?: { show: () => void; hide: () => void; onClick: (handler: () => void) => void; offClick: (handler: () => void) => void } } } }).Telegram?.WebApp?.BackButton;
         if (!backButton) return;
         const canGoBack = activeSection === 'files' && breadcrumbs.length > 1;
-        const goBack = drawerChat?()=>setDrawerChat(false):navigateToParentFolder;
+        const goBack = openPackId!==null?()=>{setOpenPackId(null);setEditOnOpen(false);setRestorePackFileId(null)}:drawerChat?()=>setDrawerChat(false):navigateToParentFolder;
         if (canGoBack) {
             backButton.show();
             backButton.onClick(goBack);
@@ -959,7 +964,7 @@ export default function FileBrowser() {
         return () => {
             if (canGoBack) backButton.offClick(goBack);
         };
-    }, [activeSection, breadcrumbs.length, navigateToParentFolder,drawerChat]);
+    }, [activeSection, breadcrumbs.length, navigateToParentFolder,drawerChat,openPackId]);
 
     // Handle delete confirmation
     const handleDeleteConfirm = async (deleteContents: boolean) => {
@@ -1297,7 +1302,7 @@ export default function FileBrowser() {
 
     useEffect(()=>{
         const handleConfiguredShortcut=(event:KeyboardEvent)=>{
-            if(activeSection!=='files'||drawerChat||openPackId!==null||showTextComposer||showAddMenu||showImportLink||showImportDrive||showNewFolder||previewFile)return;
+            if(activeSection!=='files'||drawerChat||openPackId!==null||showTextComposer||showAddMenu||showKashoobUpload||showImportLink||showImportDrive||showNewFolder||previewFile)return;
             const action=shortcutAction(event,'cabinet');if(!action)return;
             event.preventDefault();
             switch(action){
@@ -1863,7 +1868,7 @@ export default function FileBrowser() {
                     {/* Right: Actions */}
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
                         {inSettings&&(workspaces.some(space=>space.permission!=='owner')||activeSharedWorkspace)&&<button type="button" className="mobile-workspace-trigger btn-icon !h-11 !w-11 shrink-0 text-primary-200 md:hidden" title="تغییر کمد فعال" aria-label="تغییر کمد فعال" aria-haspopup="dialog" aria-expanded={workspaceMenuOpen} onClick={event=>{event.currentTarget.focus();setWorkspaceMenuOpen(true)}}>
-                            <ArrowRightLeft aria-hidden="true" className="h-5 w-5"/>
+                            <Contact2 aria-hidden="true" className="h-5 w-5"/>
                         </button>}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
@@ -2228,11 +2233,13 @@ export default function FileBrowser() {
             <SheetPresence>{showCombineTexts&&<div className="fixed inset-0 z-[260] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowCombineTexts(false)}><section data-mobile-sheet dir="rtl" className="w-full max-w-md rounded-t-3xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl sm:rounded-3xl" onClick={event=>event.stopPropagation()}><header className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><Combine className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ترکیب متن‌ها</h2><p className="mt-1 text-xs text-dark-400">{selectedTextFilesForActions.length.toLocaleString('fa-IR')} متن، به ترتیب نمایش فعلی</p></div><button className="btn-icon" onClick={()=>setShowCombineTexts(false)}><X className="h-5 w-5"/></button></header><label className="mt-4 block text-xs text-dark-400">نام فایل تازه<input value={combineTitle} onChange={event=>setCombineTitle(event.target.value)} className="input mt-1.5 w-full text-right" maxLength={180}/></label><div className="mt-4"><p className="mb-2 text-xs text-dark-400">جداکننده متن‌ها</p><div className="grid grid-cols-3 gap-1 rounded-2xl border border-white/[.07] bg-dark-950/40 p-1">{([{value:'line',label:'خط جداکننده'},{value:'blank',label:'فاصله خالی'},{value:'none',label:'بدون فاصله'}] as const).map(option=><button key={option.value} onClick={()=>setCombineSeparator(option.value)} className={`min-h-10 rounded-xl px-2 text-[11px] ${combineSeparator===option.value?'bg-primary-500 text-white':'text-dark-400'}`}>{option.label}</button>)}</div></div><label className="mt-4 flex min-h-12 items-center gap-3 rounded-2xl bg-white/[.035] px-3"><input type="checkbox" checked={combineIncludeNames} onChange={event=>setCombineIncludeNames(event.target.checked)} className="h-5 w-5 accent-primary-500"/><span className="text-sm">نام هر فایل بالای متنش نوشته شود</span></label><div className="mt-5 grid grid-cols-2 gap-2"><button onClick={combineSelectedTexts} className="btn-primary min-h-11">ساخت فایل</button><button className="btn-secondary" onClick={()=>setShowCombineTexts(false)}>لغو</button></div></section></div>}</SheetPresence>
             <Suspense fallback={null}>
                 <SheetPresence>{showCreatePack && <CreatePackModal fileIds={packFileIds.length?packFileIds:selectedFilesForActions.map(file=>file.id)} parentFolderId={effectiveFolderId} packs={packs} onClose={()=>{setShowCreatePack(false);setPackFileIds([])}} onCreated={pack=>{setShowCreatePack(false);setPackFileIds([]);cancelSelection();setOpenPackId(pack.id);addToast('جعبه به‌روز شد 📦','success')}}/>}</SheetPresence>
-                {drawerChat&&currentDrawer&&<DrawerChat key={currentDrawer.id} folder={currentDrawer} close={()=>setDrawerChat(false)}/>}
+                {drawerChat&&currentDrawer&&<DrawerChat key={currentDrawer.id} folder={currentDrawer} onOpenPack={activeWorkspaceId?undefined:setOpenPackId} suspended={openPackId!==null} close={()=>setDrawerChat(false)}/>}
                 {openPackId!==null&&<PackViewer packId={openPackId} editOnOpen={editOnOpen} initialFileId={restorePackFileId} onClose={()=>{setOpenPackId(null);setEditOnOpen(false);setRestorePackFileId(null)}} onOpenFile={handleFileOpen}/>}
             </Suspense>
             <SheetPresence>{showVaultPrompt && <div className="fixed inset-0 z-[190] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowVaultPrompt(false)}><div data-mobile-sheet className="w-full max-w-sm rounded-t-3xl border border-white/10 bg-dark-900 p-5 sm:rounded-3xl" onClick={event=>event.stopPropagation()}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><EyeOff className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">گاوصندوق</h2><p className="text-xs text-dark-400">موارد مخفی را کنار بقیهٔ فایل‌ها ببین.</p></div><button className="btn-icon" onClick={()=>setShowVaultPrompt(false)}><X className="h-5 w-5"/></button></div>{!sessionStorage.getItem('komod-vault-token')&&<PasswordInput autoFocus value={vaultPassword} onChange={event=>setVaultPassword(event.target.value)} className="input mt-4 w-full" placeholder="رمز گاوصندوق"/>}<div className="mt-4 grid gap-2"><button disabled={unlockVault.isPending||(!sessionStorage.getItem('komod-vault-token')&&!vaultPassword)} onClick={()=>void showVaultItems()} className="btn-primary min-h-11 disabled:opacity-40">نمایش موارد مخفی</button>{showHidden&&<button onClick={closeVaultItems} className="min-h-10 rounded-xl text-sm text-red-300 hover:bg-red-500/10">بستن گاوصندوق</button>}</div></div></div>}</SheetPresence>
-            <AddToolsMenu open={showAddMenu} onClose={()=>setShowAddMenu(false)} onUpload={()=>uploadInputRef.current?.click()} onCreateText={()=>{setTextFolder(incomingFolderForType('text'));setTextEditorPreview(false);setShowTextComposer(true)}} onCreateFolder={()=>setShowNewFolder(true)} onImportLink={openImportLink} onImportDrive={openImportDrive} onOpenTTS={()=>openSpeechTools('tts')} onOpenSTT={()=>openSpeechTools('stt')} onWatchTogether={openWatchTogether}/>
+            <AddToolsMenu open={showAddMenu} onClose={()=>setShowAddMenu(false)} onUpload={()=>uploadInputRef.current?.click()} onUploadKashoob={canUploadKashoob ? ()=>setShowKashoobUpload(true) : undefined} onCreateText={()=>{setTextFolder(incomingFolderForType('text'));setTextEditorPreview(false);setShowTextComposer(true)}} onCreateFolder={()=>setShowNewFolder(true)} onImportLink={openImportLink} onImportDrive={openImportDrive} onOpenTTS={()=>openSpeechTools('tts')} onOpenSTT={()=>openSpeechTools('stt')} onWatchTogether={openWatchTogether}/>
+            <SheetPresence>{showKashoobUpload && canUploadKashoob && <KashoobUpload initialFolder={incomingFolderForType('audio')}
+                folders={importFolderOptions} onClose={()=>setShowKashoobUpload(false)}/>}</SheetPresence>
             <UploadProgressPanel progress={uploadProgress} mode={uploadPanelMode} onModeChange={setUploadPanelMode} onCancel={()=>uploadAbortRef.current?.abort()}/>
             <SheetPresence>{showSendPicker&&<div className="fixed inset-0 z-[280] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={()=>setShowSendPicker(false)}><section data-mobile-sheet dir="rtl" className="w-full max-w-md rounded-t-3xl border border-white/10 bg-dark-900 p-5 shadow-2xl sm:rounded-3xl" onClick={event=>event.stopPropagation()}><header className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500/15 text-primary-200"><Send className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h2 className="font-bold">ارسال به تلگرام</h2><p className="mt-1 text-xs text-dark-400">{selectedFilesForActions.length.toLocaleString('fa-IR')} فایل و {selectedPacksForActions.length.toLocaleString('fa-IR')} جعبه انتخاب شده است.</p></div><button className="btn-icon" onClick={()=>setShowSendPicker(false)}><X className="h-5 w-5"/></button></header><DeliveryTargetPicker value={sendDestinationIds} onChange={setSendDestinationIds}/><div className="mt-5 grid grid-cols-2 gap-2"><button disabled={sendingToTelegram} onClick={()=>void sendSelectedToTelegram(sendDestinationIds)} className="btn-primary min-h-11 disabled:opacity-40">{sendingToTelegram?'در حال ارسال…':'ارسال'}</button><button className="btn-secondary" onClick={()=>setShowSendPicker(false)}>لغو</button></div></section></div>}</SheetPresence>
             <ImportQueuePanel jobs={importJobs} mode={importPanelMode} onModeChange={setImportPanelMode} onCancelAll={()=>void cancelAllImportJobs()} onClearFinished={()=>void clearFinishedImportJobs()} onControl={(jobId,action)=>void controlImportJob(jobId,action)}/>

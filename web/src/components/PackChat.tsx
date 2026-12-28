@@ -1,7 +1,8 @@
+import { chatUrl } from './ChatThumbnail';
 import { useAppearance } from '../lib/appearance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
-import { canPreviewText, formatDuration, PackItem, TelegramFile } from '../lib/api';
+import { ArrowDown, ArrowRight, Boxes, ChevronLeft, Copy, FileText, Image, MoreVertical, Music, Pencil, Play, Search, Tag, X } from 'lucide-react';
+import { canPreviewText, formatDuration, PackItem, PackSummary, TelegramFile } from '../lib/api';
 import { extendChatGallery, openChatMedia, useChatMedia } from '../lib/chatMedia';
 import ChatComposer, {type ChatEdit} from './ChatComposer';
 import ChatProfile, {type ChatRoom} from './ChatProfile';
@@ -21,6 +22,9 @@ const pageSize=24;
 interface ChatProps {
     pack:ChatRoom;
     drawer?:boolean;
+    boxes?:PackSummary[];
+    openBox?:(id:number)=>void;
+    suspended?:boolean;
     total?:number;
     historyLoading?:boolean;
     requestHistory?:(count:number)=>void;
@@ -35,7 +39,7 @@ interface ChatProps {
     clearSelection?:()=>void;
 }
 
-export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelection,drawer=false,total,historyLoading=false,requestHistory,close,actions,onEditRoom,refresh}:ChatProps) {
+export default function PackChat({pack,boxes,openBox,suspended,menu,thumbnail,selected,toggle,clearSelection,drawer=false,total,historyLoading=false,requestHistory,close,actions,onEditRoom,refresh}:ChatProps) {
     const hold=useRef<{timer:number;x:number;y:number}>();
     const held=useRef(false);
     function cancelHold(){
@@ -55,9 +59,10 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
     const visibleTags=useVisibleTags();
     const dock=useRef<HTMLDivElement>(null);
     useLayoutEffect(()=>{
+        if(suspended)return;
         useChatMedia.setState({dock:dock.current,files:[],queue:undefined});
         return ()=>useChatMedia.setState({dock:null,files:[],queue:undefined});
-    },[]);
+    },[suspended]);
     const [query,setQuery] = useState('');
     const [limit,setLimit]=useState(pageSize);
     const beforePrepend=useRef<{height:number;top:number}>();
@@ -84,6 +89,10 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         normalize([file.file_name,texts[file.id],caption(custom?.trim()||file.description),
             ...visibleTags(file.tags).map(t=>'#'+t)].join(' ')).includes(needle)
     ),[candidates,needle,texts,caption,visibleTags]);
+    const matchingBoxes=useMemo(()=>tag||(kind&&kind!=='box')?[]:(boxes||[]).filter(box=>
+        !needle||normalize([box.name,caption(box.description)].join(' ')).includes(needle)
+    ),[boxes,needle,tag,kind,caption]);
+    const count=results.length+matchingBoxes.length;
     const visible=needle?results.slice(0,limit):requested;
     const messages=useMemo(()=>visible.map(item=>{
         const {file}=item;
@@ -94,6 +103,17 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         const content=[body,note!==body?note:null].filter(Boolean).join('\n\n');
         return {item,content,date,time:date?clock.format(time):'',body,tags:visibleTags(file.tags)};
     }),[visible,texts,caption,visibleTags]);
+    const timeline=useMemo(()=>{
+        if(!matchingBoxes.length)return messages;
+        const cards=matchingBoxes.map(box=>{
+            const created=new Date(box.created_at);
+            return {box,date:day.format(created),time:clock.format(created)};
+        });
+        const rows=[...messages,...cards];
+        const timestamp=(row:typeof rows[number])=>Date.parse('box' in row?row.box.created_at:row.item.added_at||row.item.file.created_at);
+        rows.sort((a,b)=>timestamp(a)-timestamp(b));
+        return filtered?rows.slice(0,limit):rows.slice(-limit);
+    },[matchingBoxes,messages,filtered,limit]);
     const tags=useMemo(()=>searchOpen?[...new Set(pack.items.flatMap(({file})=>visibleTags(file.tags)))]:[],
         [searchOpen,pack.items,visibleTags]);
     const gallery=useMemo(()=>results.filter(({file})=>['image','video','audio'].includes(file.file_type))
@@ -120,7 +140,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
     },[pack.items]);
     const reset=()=>{setQuery('');setTag('');setKind('');setSearchOpen(false)};
     useEffect(()=>{
-        if(!close)return;
+        if(!close||suspended)return;
         const onKey=(event:KeyboardEvent)=>{
             const state=useAppStore.getState();
             if(event.defaultPrevented||event.key!=='Escape'||profile||state.activeContextMenu||
@@ -133,10 +153,10 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
         };
         window.addEventListener('keydown',onKey);
         return ()=>window.removeEventListener('keydown',onKey);
-    },[close,edit,profile,searchOpen,selected,clearSelection]);
+    },[close,suspended,edit,profile,searchOpen,selected,clearSelection]);
     const expand=()=>{
         const el=list.current;
-        if(!el||visible.length>=results.length||beforePrepend.current)return;
+        if(!el||timeline.length>=count||beforePrepend.current)return;
         if(!filtered){
             bottom.current=false;
             beforePrepend.current={height:el.scrollHeight,top:el.scrollTop};
@@ -167,7 +187,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
             list.current.scrollTop=before.top+list.current.scrollHeight-before.height;
             beforePrepend.current=undefined;
         }else if (!filtered && bottom.current) jump();
-    },[filtered,messages]);
+    },[filtered,timeline]);
 
     function open(file:TelegramFile) {
         if(['image','video','audio'].includes(file.file_type)){
@@ -194,7 +214,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                         {pack.cover_url?<img className="h-full w-full object-cover" src={pack.cover_url} alt=""/>:pack.name?.[0]}
                     </span>
                     <span className="min-w-0"><strong dir="auto" className="block truncate text-right text-lg">{pack.name}</strong>
-                    <small className="block text-xs text-dark-300">{(total??pack.items.length).toLocaleString('fa-IR')} مورد</small></span>
+                    <small className="block text-xs text-dark-300">{((total??pack.items.length)+(boxes?.length||0)).toLocaleString('fa-IR')} مورد</small></span>
                 </button>
                 <button className="btn-icon" aria-label="جست‌وجو و تگ‌ها" aria-expanded={searchOpen} onClick={()=>searchOpen?reset():setSearchOpen(true)}><Search size={20}/></button>
                 {actions}
@@ -207,11 +227,11 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                 <input autoFocus={Boolean(close)} type="search" aria-label="جست‌وجو در پیام‌ها" placeholder="متن، کپشن، نام فایل یا تگ" value={query}
                     onChange={e=>setQuery(e.target.value)}
                     className="chat-input min-w-0 flex-1 text-sm"/>
-                <span role="status" className="text-xs text-dark-300">{loading?'در حال خواندن…':results.length.toLocaleString('fa-IR')+(filtered?' نتیجه':' پیام')}</span>
+                <span role="status" className="text-xs text-dark-300">{loading?'در حال خواندن…':count.toLocaleString('fa-IR')+(filtered?' نتیجه':' پیام')}</span>
                 <button aria-label="بستن جست‌وجو" onClick={reset} className="btn-icon"><X size={17}/></button>
             </div>
             <div className="mx-auto mt-2 flex max-w-3xl gap-1 overflow-x-auto text-sm">
-                {Object.entries({ '':'همه',video:'ویدیو',image:'عکس',audio:'صدا',text:'متن',document:'فایل'}).filter(([k])=>!k||pack.items.some(m=>m.file.file_type===k)).map(([k,name])=>
+                {Object.entries({ '':'همه',video:'ویدیو',image:'عکس',audio:'صدا',text:'متن',document:'فایل',box:'جعبه'}).filter(([k])=>!k||(k==='box'&&boxes?.length)||pack.items.some(m=>m.file.file_type===k)).map(([k,name])=>
                     <button key={k} className="shrink-0 rounded-full px-3 py-2 aria-pressed:bg-primary-500/15 aria-pressed:text-primary-200" aria-pressed={kind===k} onClick={()=>setKind(k)}>{name}</button>)}
             </div>
             {(tags.length>0||tag)&&<div className="mx-auto mt-1 flex max-w-3xl items-center gap-1 overflow-x-auto text-sm">
@@ -229,19 +249,42 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                 setAway(!bottom.current);
                 if(filtered?remaining<200:el.scrollTop<200&&!bottom.current)expand();
             }}>
-            {!filtered&&visible.length<results.length&&<button className="mx-auto block min-h-11 text-sm text-primary-200" onClick={expand}>پیام‌های قدیمی‌تر</button>}
-            {!results.length&&!loading&&<p className="mx-auto mt-10 w-fit rounded-xl bg-dark-900 p-3 text-center text-sm text-dark-200">{filtered?'پیامی با این فیلترها پیدا نشد.':'هنوز پیامی اینجا نیست.'}</p>}
+            {!filtered&&timeline.length<count&&<button className="mx-auto block min-h-11 text-sm text-primary-200" onClick={expand}>پیام‌های قدیمی‌تر</button>}
+            {!count&&!loading&&<p className="mx-auto mt-10 w-fit rounded-xl bg-dark-900 p-3 text-center text-sm text-dark-200">{filtered?'پیامی با این فیلترها پیدا نشد.':'هنوز پیامی اینجا نیست.'}</p>}
             <div className="chat-thread mx-auto flex max-w-3xl flex-col gap-2">
-                {messages.map(({item,content,date,time,body,tags},i)=>{
+                {timeline.map((row,i)=>{
+                    const {date,time}=row;
+                    const divider=date&&date!==timeline[i-1]?.date&&<div className="mb-3 mt-2 text-center"><time className="rounded-full bg-dark-800 px-3 py-1 text-xs text-dark-200">{date}</time></div>;
+                    if('box' in row){
+                        const {box}=row;
+                        const cover=chatUrl(box.cover_url);
+                        return <div key={'box-'+box.id}>{divider}
+                            <button type="button" disabled={Boolean(selected)} onClick={()=>openBox?.(box.id)}
+                                className="chat-message flex min-h-20 w-80 max-w-[94%] items-center gap-3 rounded-2xl rounded-br-sm p-2 text-right disabled:opacity-60">
+                                <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-200">
+                                    {cover&&!box.is_blurred?<img loading="lazy" alt="" src={cover} className="h-full w-full object-cover"/>:<Boxes/>}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                    <bdi className="block truncate text-sm font-bold">{box.name}</bdi>
+                                    <span className="mt-1 flex items-center gap-1 text-xs text-primary-200"><Boxes size={15}/>جعبه · {box.item_count.toLocaleString('fa-IR')} مورد</span>
+                                </span>
+                                <span className="flex flex-col items-end gap-2 text-xs text-dark-300"><ChevronLeft size={17}/><time dir="ltr">{time}</time></span>
+                            </button>
+                        </div>;
+                    }
+                    const {item,content,body,tags}=row;
                     const {file}=item;
                     const playable=file.file_type==='video'||file.file_type==='audio';
                     const isText=canPreviewText(file);
-                    const visual=file.file_type==='image'||file.file_type==='video';
+                    const video=file.file_type==='video';
+                    const visual=file.file_type==='image'||video;
+                    const ratio=file.width&&file.height?file.width/file.height:16/9;
                     const Icon=file.file_type==='audio'?Music:visual?Image:FileText;
                     const sticker=/\.webp$/i.test(file.file_name);
                     return <div key={item.id}>
-                        {date&&date!==messages[i-1]?.date&&<div className="mb-3 mt-2 text-center"><time className="rounded-full bg-dark-800 px-3 py-1 text-xs text-dark-200">{date}</time></div>}
+                        {divider}
                         <article data-selected={selected?.has(item.id)}
+                            style={video?{width:'min(78vw,26rem,'+Math.max(20,ratio*46)+'dvh)'}:undefined}
                             className="chat-message relative w-fit min-w-[10rem] max-w-[94%] rounded-2xl rounded-br-sm bg-dark-800 p-1 sm:max-w-[78%]"
                             onPointerDown={e=>{
                                 cancelHold();
@@ -271,11 +314,11 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                                     menu(item,e.clientX,e.clientY);
                                 }
                             }}>
-                            {(!isText||!body)&&<button type="button" className={visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
-                                <span className={visual?'relative grid max-w-full place-items-center overflow-hidden bg-dark-950/40 '+(sticker?'h-40 w-40':'h-[clamp(10rem,32dvh,21rem)] w-[min(78vw,26rem)]'):'relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-100'}>
+                            {(!isText||!body)&&<button type="button" className={video?'relative block w-full overflow-hidden rounded-xl':visual?'relative block max-w-full overflow-hidden rounded-xl':'flex w-full items-center gap-2 rounded-xl p-1.5 text-right'} onClick={()=>open(file)}>
+                                <span style={video?{aspectRatio:ratio}:undefined} className={video?'relative grid max-h-[48dvh] w-full place-items-center overflow-hidden bg-black/60 [&>img]:absolute [&>img]:object-contain':visual?'relative grid max-w-full place-items-center overflow-hidden bg-dark-950/40 '+(sticker?'h-40 w-40':'h-[clamp(10rem,32dvh,21rem)] w-[min(78vw,26rem)]'):'relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-500/15 text-primary-100'}>
                                     {visual||playable||file.thumbnail_url?thumbnail(file):<Icon size={22}/>}
-                                    {playable&&<Play className="absolute rounded-full bg-black/60 p-2 text-white" size={visual?44:34} fill="currentColor"/>}
-                                    {visual&&file.duration?<bdi dir="ltr" className="absolute left-2 top-2 rounded-md bg-black/65 px-2 text-xs text-white">{formatDuration(file.duration)}</bdi>:null}
+                                    {playable&&<Play className="chat-play absolute rounded-full bg-black/60 p-2 text-white" size={visual?44:34} fill="currentColor"/>}
+                                    {visual&&file.duration?<bdi dir="ltr" className="dark-media-overlay absolute left-2 top-2 rounded-md bg-black/65 px-2 text-xs text-white">{formatDuration(file.duration)}</bdi>:null}
                                 </span>
                                 <span className={visual?'sr-only':'min-w-0 flex-1 pl-3'}><bdi className="block truncate text-sm">{file.file_name}</bdi>
                                     <small className="mt-1 block text-primary-200">{playable?file.artist||'پخش پیوست':file.file_type==='image'?'دیدن عکس':'باز کردن فایل'}</small>
@@ -302,7 +345,7 @@ export default function PackChat({pack,menu,thumbnail,selected,toggle,clearSelec
                         </article>
                     </div>;
                 })}
-                {filtered&&visible.length<results.length&&<button className="mx-auto min-h-11 text-sm text-primary-200" onClick={expand}>نتایج بیشتر</button>}
+                {filtered&&timeline.length<count&&<button className="mx-auto min-h-11 text-sm text-primary-200" onClick={expand}>نتایج بیشتر</button>}
             </div>
         </div>
         {away&&!filtered&&<div className="relative h-0"><button type="button" className="btn-icon absolute bottom-3 left-4 rounded-full bg-dark-700 shadow-lg" onClick={jump} title="آخرین پیام"><ArrowDown size={18}/></button></div>}

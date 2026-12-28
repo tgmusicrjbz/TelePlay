@@ -134,3 +134,22 @@ it('selects on hold, ignores scroll and goes directly to file actions',async()=>
     expect(bubble.querySelector('[aria-label="ویرایش تگ‌ها"]')).toBeVisible();
     view.unmount();
 });
+
+it('shows the actual items in each full-screen chat section and opens the chosen attachment',async()=>{
+    vi.spyOn(api,'get').mockResolvedValue({data:{content:'برنامهٔ سفر'}});
+    const room={...pack,name:'سفرها',items:pack.items.map(item=>({...item,file:{...item.file,file_size:100}}))};
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <PackChat drawer pack={room} menu={vi.fn()} toggle={vi.fn()} close={vi.fn()} thumbnail={()=>null}/>
+    </QueryClientProvider>);
+    await view.findByText('برنامهٔ سفر');
+    fireEvent.click(view.getByText('سفرها'));
+    const dialog=view.getByRole('dialog',{name:'مشخصات کشو'});
+    expect(dialog).toHaveClass('h-dvh');
+    fireEvent.click(view.getByRole('button',{name:/متن‌ها/}));
+    await waitFor(()=>expect(dialog).toHaveTextContent('برنامهٔ سفر'));
+    fireEvent.click(view.getByRole('button',{name:/عکس و ویدیو/}));
+    fireEvent.click(view.getByRole('button',{name:'book.jpg'}));
+    expect(view.queryByRole('dialog',{name:'مشخصات کشو'})).toBeNull();
+    expect(useAppStore.getState().contentPreviewFile?.id).toBe(43);
+    view.unmount();
+});

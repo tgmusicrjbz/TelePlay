@@ -47,6 +47,19 @@ function renderPortraitPlayer(description: string | null = null, type='video', f
     return { ...view, resizePlayer };
 }
 
+it('locks portrait controls directly and restores them after a sustained press',()=>{
+    const view=renderPortraitPlayer('توضیح');
+    vi.useFakeTimers();
+    const lock=view.getByRole('button',{name:'قفل لمس'});
+    expect(lock.closest('.portrait-actions')).not.toBeNull();
+    fireEvent.click(lock);
+    const unlock=view.getByRole('button',{name:'برای باز کردن قفل نگه دارید'});
+    fireEvent.keyDown(unlock,{key:'Enter'});
+    act(()=>{vi.advanceTimersByTime(460)});
+    expect(view.getByRole('button',{name:'قفل لمس'})).toBeVisible();
+    view.unmount();
+});
+
 it('keeps one audio element while switching between the bar, badge and full player', () => {
     localStorage.setItem('komod-mini-player-default','bar');
     const view = renderPortraitPlayer(null, 'audio');

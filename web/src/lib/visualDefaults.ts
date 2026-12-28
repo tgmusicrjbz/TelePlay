@@ -5,6 +5,8 @@ import type { AppearanceMode, ActiveTheme } from './theme';
 export type VisualDefaults = {
     appearance: Preferences;
     cards: CardDisplayPreferences;
+    showTags?:boolean;
+    tagLimit?:number;
     mini: 'badge'|'bar';
     view: 'grid'|'dense'|'compact'|'list';
     transfers: 'row'|'open';

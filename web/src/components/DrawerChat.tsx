@@ -1,3 +1,4 @@
+import { usePacks } from '../lib/api';
 import OpenModeActions from './OpenModeActions';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -95,7 +96,8 @@ function DrawerEditor({folder,files,close}:{folder:Folder;files:TelegramFile[];c
     </ModalShell>;
 }
 
-export default function DrawerChat({folder,close}:{folder:Folder;close:()=>void}){
+export default function DrawerChat({folder,close,onOpenPack,suspended}:{folder:Folder;close:()=>void;onOpenPack?:(id:number)=>void;suspended?:boolean}){
+    const {data:packs}=usePacks(folder.id,false,Boolean(onOpenPack));
     const [selection,select]=useState(new Set<number>());
     const [confirm,setConfirm]=useState(false);
     const remove=useDeleteFiles();
@@ -154,7 +156,7 @@ export default function DrawerChat({folder,close}:{folder:Folder;close:()=>void}
             <p>این {ids.length.toLocaleString('fa-IR')} فایل از کمد حذف شوند؟</p>
             <button className="btn-primary mt-4" disabled={remove.isPending} onClick={()=>void batch(remove.mutateAsync(ids))}>حذف فایل‌ها</button>
         </ModalShell>}
-        <PackChat pack={room} drawer close={close} total={history?.pages[0].total} historyLoading={!data||hasNextPage}
+        <PackChat pack={room} drawer boxes={onOpenPack?packs:undefined} openBox={onOpenPack} suspended={suspended} close={close} total={history?.pages[0].total} historyLoading={!data||hasNextPage}
             requestHistory={setHistoryLimit}
             onEditRoom={()=>setEditing(true)} refresh={()=>void refetch({cancelRefetch:false})}
             thumbnail={file=><ChatThumbnail file={file}/>} selected={ids.length?selection:undefined} clearSelection={clear}

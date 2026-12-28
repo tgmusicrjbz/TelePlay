@@ -311,6 +311,40 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             _require_telegram_two_factor(user, "000000")
         _require_telegram_two_factor(user, totp_code(secret))
 
+    async def test_visual_defaults_are_restricted_and_personal_tag_settings_win(self):
+        from app.routers import accounts
+        from app.visual_defaults import VisualDefaults, DisplayFields
+        from pydantic import ValidationError
+
+        payload = dict(
+            appearance=dict(design="notionyar", palette="pulse", mode="system", scale=1,
+                            colors={"global": "#2299ff"}, dock=["settings", "files"], dockStyle="morph",
+                            chatPaper="night", chatColor="#223344", chatStyle="compact"),
+            cards={**dict.fromkeys(DisplayFields.model_fields, True), "splitDrawerContents": False},
+            view="list", mini="bar", root="folder", transfers="row", classicMode="dark",
+            classicTheme="blue", showTags=True, tagLimit=4,
+        )
+        with self.assertRaises(ValidationError):
+            VisualDefaults(**payload, wallpaper="private")
+        with self.assertRaises(HTTPException) as denied:
+            accounts.require_admin(SimpleNamespace(telegram_id=-123))
+        self.assertEqual(denied.exception.status_code, 403)
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            self.assertIsNone(await accounts.get_visual_defaults(user, db))
+            await accounts.publish_visual_defaults(VisualDefaults(**payload), user, db)
+            self.assertEqual(await accounts.get_visual_defaults(user, db), payload)
+            tags = await accounts.get_tag_settings(user, db)
+            self.assertTrue(tags.show_file_tags)
+            self.assertEqual(tags.display_limit, 4)
+            await accounts.update_tag_settings(TagSettingsUpdate(tags=[], show_file_tags=False, display_limit=2), user, db)
+            await accounts.publish_visual_defaults(VisualDefaults(**payload), user, db)
+            tags = await accounts.get_tag_settings(user, db)
+            self.assertFalse(tags.show_file_tags)
+            self.assertEqual(tags.display_limit, 2)
+            await accounts.reset_visual_defaults(user, db)
+            self.assertIsNone(await accounts.get_visual_defaults(user, db))
+
     async def test_caption_mode_batch_and_manual_lyrics_are_independent(self):
         async with async_session() as db:
             user = await db.get(User, self.user_id)
@@ -1646,6 +1680,43 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 ).scalar_one()
                 self.assertEqual(saved.description, "توضیح")
                 self.assertEqual(saved.content_hash, "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")
+
+    async def test_kashoob_upload_saves_lyrics_and_source_for_audio_and_shortcut(self):
+        from sqlalchemy.orm import undefer
+
+        url = "https://kashoob.com/audio/example"
+        media = SimpleNamespace(
+            file_id="audio-file", file_unique_id="audio-unique", file_size=4,
+            mime_type="audio/mpeg", duration=10, thumbs=[],
+        )
+        client = SimpleNamespace(send_audio=AsyncMock(return_value=SimpleNamespace(
+            id=903, audio=media, video=None, document=None,
+        )))
+        source = SimpleNamespace(text="متن آزمایشی", url=url)
+        with (
+            patch("app.routers.files.telegram.tg_client", client),
+            patch("app.routers.files.load_kashoob_lyrics", AsyncMock(return_value=source)),
+            patch("app.config.Settings.can_attach_kashoob_lyrics", return_value=True),
+        ):
+            async with async_session() as db:
+                user = await db.get(User, self.user_id)
+                results = []
+                for _ in range(2):
+                    upload = UploadFile(
+                        file=io.BytesIO(b"test"), filename="sample.mp3",
+                        headers=Headers({"content-type": "audio/mpeg"}),
+                    )
+                    results.append(await upload_file(upload, None, None, db, user, embedded=False, kashoob_source_url=url))
+                items = (await db.scalars(
+                    select(File).where(File.id.in_([item.id for item in results]))
+                    .options(undefer(File.custom_lyrics), undefer(File.lyrics_source_url))
+                )).all()
+                self.assertEqual(len(items), 2)
+                for item in items:
+                    self.assertEqual(item.custom_lyrics, source.text)
+                    self.assertEqual(item.lyrics_source_url, source.url)
+                self.assertTrue(results[1].is_shortcut)
+                client.send_audio.assert_awaited_once()
 
     async def test_duplicate_web_upload_creates_shortcut_without_sending_again(self):
         async with async_session() as db:

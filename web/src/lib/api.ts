@@ -15,6 +15,7 @@ export const resolveServerUrl = (value: string) => value.startsWith('/') ? `${ge
 
 // Types
 export interface User {
+    can_attach_kashoob?: boolean;
     id: number;
     telegram_id: number;
     username: string | null;
@@ -1124,13 +1125,15 @@ export const formatDuration = (seconds: number | null): string => {
 export const useUploadFile = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async ({ file, folderId, embedded, onProgress, signal }: { file: globalThis.File; folderId: number | null; embedded?: boolean; onProgress?: (percent: number) => void; signal?: AbortSignal }) => {
+        mutationFn: async ({ file, folderId, embedded, kashoobSourceUrl, onProgress, signal }: { file: globalThis.File; folderId: number | null; embedded?: boolean; kashoobSourceUrl?: string; onProgress?: (percent: number) => void; signal?: AbortSignal }) => {
             const form = new FormData();
             form.append('upload', file, file.name);
             if (folderId !== null) form.append('folder_id', String(folderId));
             if (embedded) form.append('embedded', 'true');
+            if (kashoobSourceUrl) form.append('kashoob_source_url', kashoobSourceUrl);
             const { data } = await api.post<TelegramFile>('/files/upload', form, {
                 signal,
+                ...(kashoobSourceUrl ? { timeout: 300_000 } : {}),
                 onUploadProgress: event => onProgress?.(Math.min(100, Math.round((event.loaded / Math.max(1, event.total || file.size)) * 100))),
             });
             return data;

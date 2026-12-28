@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
-import { ChevronDown, FileText, Music, Palette, Pencil, Play, Upload } from 'lucide-react';
+import { motionEnabled } from './SheetPresence';
+import { useMemo, useState, useRef, useLayoutEffect } from 'react';
+import { FileText, Music, Palette, Pencil, Play, Upload } from 'lucide-react';
 import { formatDuration, formatFileSize, type Pack, type PackItem } from '../lib/api';
+import { useChatTexts } from '../lib/useChatTexts';
 import { useCaptionFilter } from './TagChips';
 import ModalShell from './ModalShell';
 import { PaperChoices } from './ChatAppearance';
@@ -20,6 +22,9 @@ export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,ope
     const [error,setError]=useState('');
     const [active,setActive]=useState<string>();
     const [limit,setLimit]=useState(48);
+    const [papers,setPapers]=useState(false);
+    const panel=useRef<HTMLDivElement>(null);
+    const direction=useRef(0);
     const caption=useCaptionFilter();
     const groups=useMemo(()=>{
         const result:Record<string,PackItem[]>={media:[],audio:[],document:[],text:[]};
@@ -34,6 +39,17 @@ export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,ope
     const tabs=sections.filter(([key])=>groups[key].length);
     const current=active&&groups[active].length?active:tabs[0]?.[0];
     const items=groups[current]||[];
+    const visibleNotes=useMemo(()=>current==='text'?groups.text.slice(0,limit):[],[current,groups,limit]);
+    const {texts}=useChatTexts(visibleNotes);
+    useLayoutEffect(()=>{
+        if(!direction.current)return;
+        const start=motionEnabled()?{transform:'translateX('+direction.current*16+'px)',opacity:.45}:{opacity:.45};
+        direction.current=0;
+        const animation=panel.current?.animate?.([start,{transform:'none',opacity:1}],{
+            duration:180,easing:'cubic-bezier(.23,1,.32,1)'
+        });
+        return ()=>animation?.cancel();
+    },[current]);
     function select(value:string|null){
         try{choose(value);setError('')}catch{setError('فضای ذخیرهٔ این دستگاه کافی نیست.')}
     }
@@ -51,7 +67,9 @@ export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,ope
         }catch{setError('تصویر خوانده نشد. عکس دیگری انتخاب کن.')}
         finally{URL.revokeObjectURL(url)}
     }
-    return <ModalShell title={drawer?'مشخصات کشو':'مشخصات جعبه'} width="fullscreen" back zIndex={250} onClose={close} bodyClassName="!p-0">
+    return <ModalShell title={drawer?'مشخصات کشو':'مشخصات جعبه'} width="fullscreen" back zIndex={250} onClose={close} bodyClassName="!p-0"
+        headerActions={<button type="button" className="btn-icon h-11 w-11 aria-expanded:bg-primary-500/15 aria-expanded:text-primary-200"
+            title="پس‌زمینهٔ این چت" aria-label="پس‌زمینهٔ این چت" aria-expanded={papers} onClick={()=>setPapers(value=>!value)}><Palette size={21}/></button>}>
         <div className="mx-auto max-w-3xl pb-[max(2rem,env(safe-area-inset-bottom))]">
             <div className="relative flex flex-col items-center px-5 pb-5 pt-6">
                 <span className="grid h-28 w-28 place-items-center overflow-hidden rounded-full bg-primary-500/15 text-4xl font-bold text-primary-200 sm:h-36 sm:w-36">
@@ -62,8 +80,7 @@ export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,ope
                 {edit&&<button className="absolute left-4 top-4 flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm text-primary-200" aria-label="ویرایش مشخصات" onClick={()=>{close();edit()}}><Pencil size={17}/>ویرایش</button>}
             </div>
             {room.description&&<p dir="auto" className="mx-5 mb-5 select-text whitespace-pre-wrap text-right text-sm leading-7 [overflow-wrap:anywhere]">{room.description}</p>}
-            <details className="group mx-4 mb-4 border-y border-white/10">
-                <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 text-sm"><Palette size={19} className="text-primary-200"/>پس‌زمینهٔ این چت<ChevronDown size={18} className="mr-auto group-open:rotate-180"/></summary>
+            {papers&&<section aria-label="انتخاب پس‌زمینه" className="mx-4 mb-4 border-y border-white/10 pt-3">
                 <PaperChoices value={wallpaper===null?'':wallpaper||'plain'} choose={select}/>
                 <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                     <button aria-pressed={wallpaper===null} className="min-h-11 rounded-xl px-3 aria-pressed:bg-primary-500/15 aria-pressed:text-primary-200" onClick={()=>select(null)}>طبق تنظیمات چت</button>
@@ -73,21 +90,26 @@ export default function ChatProfile({room,drawer,close,edit,wallpaper,choose,ope
                     </label>
                 </div>
                 {error&&<p role="alert" className="mb-3 text-sm text-red-300">{error}</p>}
-            </details>
+            </section>}
             {loading&&<p role="status" className="px-5 py-2 text-sm text-dark-300">در حال دریافت موارد قدیمی‌تر…</p>}
             {tabs.length>0?<nav aria-label="محتوای چت" className="sticky top-0 z-10 flex overflow-x-auto bg-dark-900 px-2">
                 {tabs.map(([key,label])=><button key={key} aria-pressed={current===key} className="min-h-12 shrink-0 grow border-b-2 border-transparent px-3 text-sm text-dark-300 aria-pressed:border-primary-400 aria-pressed:text-primary-200"
-                    onClick={()=>{setActive(key);setLimit(48)}}>
+                    onClick={event=>{
+                        if(key===current)return;
+                        direction.current=event.detail===0?0:Math.sign(tabs.findIndex(t=>t[0]===current)-tabs.findIndex(t=>t[0]===key));
+                        setActive(key);setLimit(48);
+                    }}>
                     {label} <span className="mr-1 text-xs">{groups[key].length.toLocaleString('fa-IR')}</span>
                 </button>)}
             </nav>:!loading&&<p className="py-6 text-center text-sm text-dark-300">هنوز فایلی در این چت نیست.</p>}
-            <div className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
+            <div ref={panel} className={current==='media'?'grid grid-cols-3 gap-0.5 sm:grid-cols-4':'divide-y divide-white/10 px-4'}>
                 {items.slice(0,limit).map(item=>{
                     const file=item.file;
-                    const detail=caption(item.caption||file.description)||file.artist;
+                    const body=current==='text'?texts[file.id]?.trim():null;
+                    const detail=body||caption(item.caption||file.description)||file.artist;
                     return current==='media'?<button key={item.id} className="relative grid aspect-square min-w-0 place-items-center overflow-hidden bg-dark-800" aria-label={file.file_name} onClick={()=>open(item)}>
                         <ChatThumbnail file={file}/>
-                        {file.file_type==='video'&&<span className="absolute bottom-1 left-1 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-1 text-xs text-white" dir="ltr">
+                        {file.file_type==='video'&&<span className="dark-media-overlay absolute bottom-1 left-1 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-1 text-xs text-white" dir="ltr">
                             <Play size={12} fill="currentColor"/>{!!file.duration&&formatDuration(file.duration)}
                         </span>}
                     </button>:<button key={item.id} className="flex w-full items-center gap-3 py-3 text-right" onClick={()=>open(item)}>
