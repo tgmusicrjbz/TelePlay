@@ -29,20 +29,25 @@ export function settleSheet(panel: HTMLElement, offset: number) {
 // Retarget from the visible position. Reversing an ease-out animation makes
 // the exit stall at the top and accelerate just as the sheet disappears.
 export function slideSheet(panel: HTMLElement, open: boolean, previous?: Animation) {
-    const style=(previous || panel.hasAttribute('data-sheet-dragging') || panelMotions.has(panel)) ? getComputedStyle(panel) : undefined;
+    const running = panelMotions.get(panel);
+    const style=(previous || panel.hasAttribute('data-sheet-dragging') || running?.playState==='running') ? getComputedStyle(panel) : undefined;
     const current=style?.transform;
     const interrupted=style&&previous?.playState==='running'
         ?{opacity:style.opacity,translate:style.translate,scale:style.scale}:undefined;
     previous?.cancel();
     stopSheet(panel);
-    if (!panel.animate || !motionEnabled()) return;
-    if(panel.matches('.komod-popover:is([data-menu-kind="speed"],[data-menu-kind="sleep"])')){
-        const sheet=panel.classList.contains('komod-sheet');
-        const hidden={opacity:sheet ? .45 : 0,translate:sheet?'0 100%':'0 6px',scale:sheet?'1':'.97'};
+    if (!panel.animate) return;
+    if (!motionEnabled()) {
+        if (!panel.matches('.action-sheet, .modal-surface, .komod-sheet, .portrait-sheet, .komod-queue-panel')) return;
+        return panel.animate([{opacity:interrupted?.opacity ?? (open?0:1)}, {opacity:open?1:0}],
+            {duration:120, easing:'ease-out', fill:open?'backwards':'both'});
+    }
+    if(panel.matches('.komod-popover:not(.komod-sheet):is([data-menu-kind="speed"],[data-menu-kind="sleep"])')){
+        const hidden={opacity:0,translate:'0 6px',scale:'.97'};
         const shown={opacity:1,translate:'0 0',scale:'1'};
         return panel.animate([interrupted??(open?hidden:shown),open?shown:hidden],{
-            duration:open?(sheet?245:175):(sheet?180:130),
-            easing:open?'cubic-bezier(.22,.8,.25,1)':'cubic-bezier(.4,0,.8,.4)',fill:open?'backwards':'both'
+            duration:open?175:130,
+            easing:'cubic-bezier(.23,1,.32,1)',fill:open?'backwards':'both'
         });
     }
     const drawer = panel.classList.contains('komod-queue-panel') && getComputedStyle(panel).top === '0px';
@@ -92,10 +97,14 @@ export default function SheetPresence({ children, variant }: { children: ReactNo
             if(open&&fromHeight&&previousHeight.current&&motionEnabled()&&typeof panel.animate==='function'){
                 // A submenu replaces the previous sheet in place, keeping its
                 // top edge continuous instead of restarting below the viewport.
+                const delta = panel.offsetHeight - fromHeight;
+                const live = getComputedStyle(panel).transform;
+                const offset = live && live !== 'none' ? new DOMMatrixReadOnly(live).m42 : 0;
                 motion.current?.cancel();
-                const delta=panel.offsetHeight-fromHeight;
-                motion.current=panel.animate([{transform:'translateY('+delta+'px)'},{transform:'none'}],
-                    {duration:210,easing:'cubic-bezier(.22,.8,.25,1)'});
+                stopSheet(panel);
+                motion.current=panel.animate([{transform:'translateY('+(delta+offset)+'px)'},{transform:'none'}],
+                    {duration:220,easing:drawerCurve});
+                panelMotions.set(panel, motion.current);
                 panel.lastElementChild?.animate([{opacity:.25},{opacity:1}],{duration:160,easing:'ease-out'});
             }else motion.current = slideSheet(panel, open, motion.current);
             const backdrop = root.firstElementChild;
@@ -104,7 +113,7 @@ export default function SheetPresence({ children, variant }: { children: ReactNo
                 fade.current?.cancel();
                 // Hold the final frame until React unmounts the exiting tree.
                 fade.current = backdrop.animate([{ opacity }, { opacity: open ? 1 : 0 }],
-                    {duration: open ? 180 : 220, easing:'ease-out', fill: open ? 'backwards' : 'both'});
+                    {duration: motionEnabled() ? (open ? 180 : 220) : 120, easing:'ease-out', fill: open ? 'backwards' : 'both'});
             }
         }
         const animation = motion.current;

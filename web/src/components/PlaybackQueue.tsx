@@ -10,6 +10,8 @@ import { useAppStore } from '../lib/store';
 import { playerActionError } from '../lib/playerErrors';
 import { withoutFileExtension } from '../lib/fileNames';
 import CoverImage from './CoverImage';
+import { useSheetDrag } from './useSheetDrag';
+import { useFilterSlide } from './useFilterSlide';
 
 const sections = { queue: 'صف پخش', history: 'تاریخچه', suggestions: 'پیشنهادها' };
 
@@ -25,6 +27,9 @@ export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClo
     const [name, setName] = useState('');
     const [dragging, setDragging] = useState<string | null>(null);
     const list = useRef<HTMLDivElement>(null);
+    const panel = useRef<HTMLElement>(null);
+    const tabSlide = useFilterSlide();
+    useSheetDrag(panel, true, onClose, undefined, true);
     const create = useCreatePlaylist();
     const add = useAddPlaylistItems();
     const saving = create.isPending || add.isPending;
@@ -81,10 +86,10 @@ export default function PlaybackQueue({ file, readOnly, playing, onToggle, onClo
     const selected = rows.find(row => row.id === dragging);
 
     return <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={e => e.stopPropagation()}>
-        <section dir="rtl" data-player-panel="queue" aria-label="صف پخش" role="dialog" className="komod-queue-panel playback-queue">
+        <section ref={panel} dir="rtl" data-player-panel="queue" aria-label="صف پخش" role="dialog" className="komod-queue-panel playback-queue">
             <header>
                 <div className="queue-heading">
-                    {online ? <nav aria-label="بخش‌های صف پخش">
+                    {online ? <nav {...tabSlide} aria-label="بخش‌های صف پخش">
                         {(Object.keys(sections) as Array<keyof typeof sections>).map(key => <button key={key} type="button"
                             aria-pressed={tab === key} onClick={() => { setTab(key); setNaming(false); }}>{sections[key]}</button>)}
                     </nav> : <h2 className="flex-1">صف پخش</h2>}

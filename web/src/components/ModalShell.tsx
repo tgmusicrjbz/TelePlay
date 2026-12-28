@@ -1,4 +1,4 @@
-import { slideSheet } from './SheetPresence';
+import { motionEnabled, slideSheet } from './SheetPresence';
 import { useSheetDrag } from './useSheetDrag';
 import { useLayoutEffect, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -47,7 +47,7 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
         if (!slide.current) { closeRef.current(); return; }
         dialog.inert = true;
         const backdrop = dialog.parentElement;
-        if (backdrop) backdrop.animate([{opacity:getComputedStyle(backdrop).opacity},{opacity:0}], {duration:220, fill:'both'});
+        if (backdrop) backdrop.animate([{opacity:getComputedStyle(backdrop).opacity},{opacity:0}], {duration:motionEnabled() ? 220 : 120, fill:'both'});
         slide.current.onfinish = () => closeRef.current();
     };
     useSheetDrag(dialogRef, !fullscreen && window.innerWidth < 640, dismiss, undefined, true);

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import Base, async_session, engine
 from app.models import File, ProcessingJob, User
 from app.processing_jobs import create_job, delete_finished_jobs, delete_job, job_status, list_job_statuses, load_jobs
-from app.stt import GeminiSTTProvider, IncompleteTranscriptError, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media
+from app.stt import GeminiSTTProvider, IncompleteTranscriptError, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media, transcribe_worker_segments
 from app.tts import GeminiRequestError
 
 
@@ -220,6 +220,30 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await job_status(job.id, user.id, "stt"))["state"], "done")
         async with async_session() as db:
             self.assertIsNone(await db.scalar(select(File.id)))
+
+    async def test_worker_segments_use_stable_ids_and_merge_in_source_order(self):
+        parts = [Path(f"part-{index}.ogg") for index in range(4)]
+        job_id = "1" * 32
+        progress = AsyncMock()
+        with patch("app.stt.transcribe_background", new_callable=AsyncMock) as transcribe:
+            transcribe.side_effect = [part.stem for part in parts]
+            text = await transcribe_worker_segments(
+                parts, "worker-test", job_id, started_count=2,
+                cancelled=lambda: False, on_batch=progress,
+            )
+            first_calls = transcribe.await_args_list[:]
+            transcribe.side_effect = [part.stem for part in parts]
+            await transcribe_worker_segments(
+                parts, "worker-test", job_id, started_count=4,
+                cancelled=lambda: False, on_batch=AsyncMock(),
+            )
+            second_calls = transcribe.await_args_list[4:]
+
+        self.assertEqual(text, "\n\n".join(part.stem for part in parts))
+        self.assertEqual([call.kwargs["resume"] for call in first_calls], [True, True, False, False])
+        self.assertEqual([call.args[3] for call in first_calls], [call.args[3] for call in second_calls])
+        self.assertEqual(len({call.args[3] for call in first_calls}), 4)
+        self.assertEqual([call.args for call in progress.await_args_list], [(0, 3), (3, 4)])
 
     async def test_worker_only_queue_uploads_long_voice_without_splitting(self):
         async with async_session() as db:

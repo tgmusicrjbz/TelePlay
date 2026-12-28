@@ -8,6 +8,7 @@ import { Loader2, Pencil } from 'lucide-react';
 import { useUpdateFile } from '../lib/api';
 import './player-viewport.css';
 import SheetPresence, { motionEnabled } from './SheetPresence';
+import { useSheetDrag } from './useSheetDrag';
 import { useVisibleCaption } from './TagChips';
 import { usePlaybackSpeed } from '../lib/playbackSpeed';
 import { useCoverSwipe } from './useCoverSwipe';
@@ -727,6 +728,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, []);
     const openPanel = quickMenu ? 'quick' : showCaption && hasText ? 'caption' : showSpeedMenu ? 'speed' : showMoreMenu ? 'more' : showSleepMenu ? 'sleep'
         : playlistTarget ? 'playlist' : showQueue ? 'queue' : null;
+    const pickerRef = useRef<HTMLElement>(null);
+    useSheetDrag(pickerRef, !isMinimized && !!playlistTarget, closePanels, undefined, true);
+    useSheetDrag(controlPopover, bottomSheet && !isMinimized && (quickMenu || showMoreMenu || showSpeedMenu || showSleepMenu), closePanels);
 
     useLayoutEffect(() => {
         if (openPanel !== 'caption' && openPanel !== 'playlist') return;
@@ -1758,7 +1762,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         </div>
     </div>;
 
-    const popover = (quickMenu || showMoreMenu || showSpeedMenu || showSleepMenu) && <div className={bottomSheet ? "komod-popover komod-sheet" : "komod-popover"} ref={showSpeedMenu || (showSleepMenu && !isVideo) ? controlPopover : undefined} data-align={menuAnchor.current}
+    const popover = (quickMenu || showMoreMenu || showSpeedMenu || showSleepMenu) && <div className={bottomSheet ? "komod-popover komod-sheet" : "komod-popover"} ref={controlPopover} data-align={menuAnchor.current}
         data-menu-kind={openPanel} data-player-panel={openPanel}
         role={quickMenu ? 'dialog' : undefined} aria-label={quickMenu ? 'کنترل‌های سریع ویدیو' : undefined}
         data-player-more-menu data-player-speed-menu data-player-sleep-menu dir="rtl">
@@ -2114,7 +2118,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 time={safeCurrentTime} onSeek={commitSeek} lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
-                    <section dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel playback-queue playlist-picker" onClick={event => event.stopPropagation()}>
+                    <section ref={pickerRef} dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel playback-queue playlist-picker" onClick={event => event.stopPropagation()}>
                         <AddToPlaylistContent inPlayer files={[playlistTarget]} onClose={() => setPlaylistTarget(null)} />
                     </section>
                 </div>

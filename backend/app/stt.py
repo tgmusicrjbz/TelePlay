@@ -46,6 +46,8 @@ settings = get_settings()
 TERMINAL_STATES = {"done", "error", "cancelled"}
 STT_SEGMENT_SECONDS = 2 * 60
 STT_SEGMENT_THRESHOLD_SECONDS = 2 * 60
+WORKER_SEGMENT_SECONDS = 90
+WORKER_SEGMENT_PARALLELISM = 3
 
 TIMESTAMP_REQUEST_MARKERS = ("timestamp", "time stamp", "timecode", "تایم‌استمپ", "تایم استمپ", "زمان‌بندی", "کد زمانی")
 TIMESTAMP_PREFIX = re.compile(
@@ -134,6 +136,49 @@ def split_long_media(path: Path, directory: Path, duration: int, segment_seconds
     ]
     subprocess.run(command, check=True, capture_output=True)
     return sorted(directory.glob("speech-*.mp3"))
+
+
+def split_worker_media(path: Path, directory: Path) -> list[Path]:
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-vn",
+            "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k",
+            "-f", "segment", "-segment_time", str(WORKER_SEGMENT_SECONDS),
+            "-reset_timestamps", "1", str(directory / "worker-%06d.ogg"),
+        ],
+        check=True, capture_output=True,
+    )
+    parts = sorted(directory.glob("worker-*.ogg"))
+    if not parts:
+        raise RuntimeError("فایل صوتی برای رونویسی آماده نشد.")
+    return parts
+
+
+async def transcribe_worker_segments(
+    parts: list[Path], api_key: str, job_id: str, *,
+    started_count: int, cancelled: Callable[[], bool],
+    on_batch: Callable[[int, int], Awaitable[None]],
+) -> str:
+    texts = []
+    total = len(parts)
+    for start in range(0, total, WORKER_SEGMENT_PARALLELISM):
+        if cancelled():
+            return ""
+        end = min(start + WORKER_SEGMENT_PARALLELISM, total)
+        await on_batch(start, end)
+        results = await asyncio.gather(*(
+            transcribe_background(
+                parts[index], "audio/ogg", api_key,
+                uuid.uuid5(uuid.UUID(job_id), f"opus-90s:{index}").hex,
+                resume=index < started_count, cancelled=cancelled,
+            )
+            for index in range(start, end)
+        ), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+            texts.append(result)
+    return "\n\n".join(texts)
 
 
 def extract_interaction_text(payload: dict) -> str:
@@ -816,12 +861,13 @@ class STTQueue:
                 if source_duration <= 0:
                     source_duration = await asyncio.to_thread(probe_media_duration, media_path)
                 resume_worker = bool(self.statuses[job.id].get("worker_background"))
+                started_parts = int(self.statuses[job.id].get("worker_parts_started") or 0)
                 long_worker_media = source_duration >= BACKGROUND_DURATION_SECONDS or media_size > BACKGROUND_FILE_BYTES
                 needs_audio_extraction = source.file_type == "video" and not has_audio_variant
-                async_worker = use_worker and (resume_worker or (
-                    long_worker_media and (not needs_audio_extraction or shutil.which("ffmpeg"))
-                    and await supports_background_jobs(worker_key)
-                ))
+                segment_worker = use_worker and not resume_worker and bool(shutil.which("ffmpeg")) and (
+                    started_parts > 0 or (long_worker_media and await supports_background_jobs(worker_key))
+                )
+                async_worker = use_worker and (segment_worker or resume_worker)
                 async def transcribe_with_recovery(path: Path, media_type: str, prompt: str, label: str) -> str:
                     async def notify(message: str) -> None:
                         self.statuses[job.id].update(state="transcribing", message=message)
@@ -856,14 +902,30 @@ class STTQueue:
                     if use_worker else
                     (source.file_type == "video" and not has_audio_variant) or media_size > 18 * 1024 * 1024
                 )
-                if not segments and needs_compression and shutil.which("ffmpeg"):
+                if not segment_worker and not segments and needs_compression and shutil.which("ffmpeg"):
                     compressed = Path(directory) / "speech.mp3"
                     command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(media_path), "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(compressed)]
                     await asyncio.to_thread(subprocess.run, command, check=True, capture_output=True)
                     media_path, mime_type = compressed, "audio/mpeg"
                 if self.controls.get(job.id):
                     return
-                if segments:
+                if segment_worker:
+                    parts = await asyncio.to_thread(split_worker_media, media_path, Path(directory))
+
+                    async def report_batch(start: int, end: int) -> None:
+                        self.statuses[job.id].update(
+                            state="transcribing",
+                            message=f"رونویسی بخش‌های {start + 1} تا {end} از {len(parts)}",
+                            progress=35 + int(start / len(parts) * 42),
+                            worker_parts_started=max(started_parts, end),
+                        )
+                        await self._persist_status(job.id)
+
+                    markdown = await transcribe_worker_segments(
+                        parts, worker_key, job.id, started_count=started_parts,
+                        cancelled=lambda: bool(self.controls.get(job.id)), on_batch=report_batch,
+                    )
+                elif segments:
                     total_segments = len(segments)
                     chunks = [""] * total_segments
                     parallelism = min(total_segments, max(1, min(4, len(provider.api_keys))))

@@ -194,6 +194,36 @@ it('replays a finished landscape video from zero when returning in portrait', ()
     unmount();
 });
 
+function pullDown(target: Element) {
+    const touch = (clientY: number) => ({touches:[{identifier:1, clientX:150, clientY}]});
+    fireEvent.touchStart(target, touch(100));
+    fireEvent.touchMove(target, touch(230));
+    fireEvent.touchEnd(target, {touches:[]});
+}
+
+it('dismisses the speed sheet by pulling its header, leaving slider gestures alone', () => {
+    const player = renderPortraitPlayer();
+    fireEvent.click(player.getByRole('button', {name:'گزینه‌های بیشتر'}));
+    fireEvent.click(player.getByText('سرعت پخش'));
+    const slider = player.getByRole('slider', {name:'سرعت پخش'});
+    pullDown(slider);
+    expect(slider).toBeInTheDocument();
+    pullDown(slider.closest('.komod-sheet')!.querySelector('header')!);
+    expect(slider).not.toBeInTheDocument();
+    player.unmount();
+});
+
+it('keeps drag gestures inside the queue list and dismisses from its header', () => {
+    const player = renderPortraitPlayer(null, 'audio');
+    fireEvent.click(player.getAllByLabelText('صف پخش')[0]);
+    const queue = player.getByRole('dialog', {name:'صف پخش'});
+    pullDown(queue.querySelector('.queue-item')!);
+    expect(queue).toBeInTheDocument();
+    pullDown(queue.querySelector('header')!);
+    expect(queue).not.toBeInTheDocument();
+    player.unmount();
+});
+
 it('retains the selected video rate across loads and skips the empty portrait caption', () => {
     const view = renderPortraitPlayer('    ');
     expect(view.container.querySelector('.portrait-caption')).toBeNull();

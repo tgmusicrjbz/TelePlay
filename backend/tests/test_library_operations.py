@@ -2250,6 +2250,58 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         await clear_private_chat(client,222)
         client.delete_messages.assert_awaited_with(222,[11],revoke=True)
 
+    async def test_caption_dispatch_reaches_commands_and_only_requested_uploads(self):
+        from pyrogram import enums, types
+        from pyrogram.dispatcher import Dispatcher
+        from pyrogram.handlers import MessageHandler
+        from app.telegram import build_clients
+        build_clients()
+        from app import bot
+
+        # Exercise Pyrogram's real handler order, including continue/stop propagation.
+        await asyncio.sleep(0)
+        client = SimpleNamespace(me=SimpleNamespace(id=9, username="testbot"),
+                                 loop=asyncio.get_running_loop(), executor=None)
+        dispatcher = Dispatcher(client)
+        dispatcher.groups = bot.tg_client.dispatcher.groups
+        async def parse(message, users, chats):
+            return message, MessageHandler
+        dispatcher.update_parsers[types.Message] = parse
+        for mid, caption in enumerate((
+            "/stt@testbot", "[دستور: stt save]\n[ذخیره]\n[نام: تمرین]",
+            "/tts", "/link", "[دستور: myfiles]", "/save\n[تگ: نمونه]", "ordinary",
+        ), 1):
+            message = types.Message(id=mid, chat=types.Chat(id=111, type=enums.ChatType.PRIVATE),
+                                    from_user=types.User(id=111, first_name="Test"),
+                                    document=SimpleNamespace(file_unique_id="file", mime_type="audio/ogg"),
+                                    caption=caption)
+            await dispatcher.updates_queue.put((message, {}, {}))
+        await dispatcher.updates_queue.put(None)
+        uploads = asyncio.Queue()
+        with (
+            patch.object(bot, "upload_message_queues", {111: uploads}),
+            patch.object(bot, "upload_workers", {111: asyncio.current_task()}),
+            patch.object(bot, "acknowledge_request", new_callable=AsyncMock),
+            patch.object(bot, "reply_to_request", new_callable=AsyncMock),
+            patch.object(bot, "_process_replied_file_link", new_callable=AsyncMock) as link,
+            patch.object(bot, "render_recent_files", new_callable=AsyncMock) as recent,
+            patch.object(bot, "read_direct_tts_document", new_callable=AsyncMock, return_value="hello"),
+            patch.object(bot, "consume_stt_quota", new_callable=AsyncMock),
+            patch.object(bot, "consume_tts_quota", new_callable=AsyncMock),
+            patch.object(type(bot.stt_queue), "available", new_callable=PropertyMock, return_value=True),
+            patch.object(type(bot.tts_queue), "available", new_callable=PropertyMock, return_value=True),
+            patch.object(bot.stt_queue, "enqueue", new_callable=AsyncMock, return_value=1) as stt,
+            patch.object(bot.tts_queue, "enqueue", new_callable=AsyncMock, return_value=1) as tts,
+        ):
+            await dispatcher.handler_worker(asyncio.Lock())
+        self.assertEqual([call.args[0].output_mode for call in stt.await_args_list], ["temporary", "save"])
+        tts.assert_awaited_once()
+        link.assert_awaited_once()
+        recent.assert_awaited_once()
+        queued = [uploads.get_nowait()[1] for _ in range(uploads.qsize())]
+        self.assertEqual([(item.id, item.caption) for item in queued],
+                         [(2, "[نام: تمرین]"), (6, "[تگ: نمونه]"), (7, "ordinary")])
+
     async def test_caption_commands_do_not_store_media_by_default(self):
         from app.telegram import build_clients
         build_clients()

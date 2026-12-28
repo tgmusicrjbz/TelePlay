@@ -4,7 +4,7 @@ import { motionEnabled, settleSheet, stopSheet } from './SheetPresence';
 type Expansion = { expanded: boolean; change: (value: boolean) => void };
 type Drag = {
     id: number; x: number; y: number; target: Element; active: boolean;
-    origin: number; lastY: number; lastTime: number; velocity: number;
+    origin: number; lastY: number; lastTime: number; velocity: number; animate: boolean;
 };
 
 // A gesture that starts in scrollable content stays there until the finger lifts.
@@ -69,10 +69,13 @@ export function useSheetDrag(
             const target = event.target;
             if (event.touches.length !== 1 || !(target instanceof Element) || closing() ||
                 target.closest('input,textarea,select,a,[contenteditable=true],[role=slider]')) return;
-            if (headerOnly && (!target.closest('header,[data-sheet-handle]') || target.closest('button'))) return;
+            // The visual handle can be a ::before pseudo-element on the panel.
+            const onHandle = target === panel && event.touches[0].clientY - panel.getBoundingClientRect().top <= 32;
+            if (headerOnly && !onHandle && (!target.closest('header,[data-sheet-handle]') || target.closest('button'))) return;
+            if (panel.classList.contains('komod-queue-panel') && getComputedStyle(panel).top === '0px') return;
             const t = event.touches[0];
             drag = {id:t.identifier, x:t.clientX, y:t.clientY, target, active:false,
-                origin:0, lastY:t.clientY, lastTime:event.timeStamp, velocity:0};
+                origin:0, lastY:t.clientY, lastTime:event.timeStamp, velocity:0, animate:motionEnabled()};
         };
         const move = (event: TouchEvent) => {
             if (!drag) return;
@@ -86,8 +89,10 @@ export function useSheetDrag(
                     (dy < 0 && (!actions.current.expansion || actions.current.expansion.expanded))) return cancel();
                 drag.active = true;
                 drag.origin = offsetY(panel);
-                stopSheet(panel);
-                panel.setAttribute('data-sheet-dragging','');
+                if (drag.animate) {
+                    stopSheet(panel);
+                    panel.setAttribute('data-sheet-dragging','');
+                }
             }
             event.preventDefault();
             const dt = event.timeStamp - drag.lastTime;
@@ -95,7 +100,7 @@ export function useSheetDrag(
             drag.lastTime = event.timeStamp;
             drag.lastY = t.clientY;
             const y = dy < 0 ? -32 * (1 - Math.exp(dy/58)) : dy;
-            if (motionEnabled()) panel.style.transform = `translate3d(0,${drag.origin+y}px,0)`;
+            if (drag.animate) panel.style.transform = `translate3d(0,${drag.origin+y}px,0)`;
         };
         const end = (event: TouchEvent) => {
             if (!drag?.active || event.touches.length || closing()) return cancel();

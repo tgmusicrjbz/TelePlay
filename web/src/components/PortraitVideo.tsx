@@ -1,4 +1,6 @@
 import SyncedText from './SyncedText';
+import { useSheetDrag } from './useSheetDrag';
+import { useFilterSlide } from './useFilterSlide';
 import LyricsSource from './LyricsSource';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { ChevronsUpDown, LockKeyhole, Play, UnlockKeyhole, X } from 'lucide-react';
@@ -203,16 +205,19 @@ export function VideoCaptionSheet({ title, text, lyrics, lyricsSource, time=0, o
     time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
     const [showLyrics, setShowLyrics] = useState(Boolean(lyrics));
+    const panel = useRef<HTMLElement>(null);
+    const tabSlide = useFilterSlide();
+    useSheetDrag(panel, true, onClose, undefined, true);
     const both = Boolean(lyrics && text && lyrics !== text);
     const displayingLyrics = Boolean(lyrics && (!both || showLyrics));
     return <div className="portrait-details" dir="rtl">
         <button type="button" className="portrait-dismiss" aria-label="بستن توضیحات" onClick={onClose} />
-        <section className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label={label}>
+        <section ref={panel} className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label={label}>
             <header>
                 <h2 dir="auto">{title}</h2>
                 <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>
             </header>
-            {both && <div className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
+            {both && <div {...tabSlide} className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
                 <button type="button" aria-pressed={showLyrics} onClick={() => setShowLyrics(true)}>متن آهنگ</button>
                 <button type="button" aria-pressed={!showLyrics} onClick={() => setShowLyrics(false)}>کپشن</button>
             </div>}

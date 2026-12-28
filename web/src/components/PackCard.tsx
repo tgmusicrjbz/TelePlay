@@ -84,7 +84,13 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
         left:Math.min(Math.max(10,menuAnchor.left-desktopMenuWidth/2),Math.max(10,window.innerWidth-desktopMenuWidth-10)),
         top:Math.min(Math.max(10,menuAnchor.bottom+8),Math.max(10,window.innerHeight-desktopMenuHeight-10)),
     }:undefined;
-    const menuActions=<div data-pack-menu-actions className="grid grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain">
+    const menuFooter=<div className="context-footer col-span-2 mt-1 grid shrink-0 grid-cols-2 gap-1 border-t border-white/10 pt-2">
+        {isMobile ? <ActionTile icon={showMore?<ChevronUp/>:<ChevronDown/>}
+            label={showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'} expanded={showMore} onClick={toggleMore}/> :
+            <ActionTile icon={<X/>} label="لغو پیوند عمومی" danger onClick={revokePublic}/>}
+        <ActionTile icon={<Trash2/>} label="حذف جعبه" danger onClick={()=>{setMenuOpen(false);setConfirmDelete(true)}}/>
+    </div>;
+    const menuActions=<div data-pack-menu-actions className="grid grid-cols-2 gap-1.5">
         <ActionTile icon={<ExternalLink/>} label="باز کردن" onClick={()=>{setMenuOpen(false);onOpen()}}/>
         <ActionTile icon={<Pencil/>} label="ویرایش جعبه" onClick={openEdit}/>
         <ActionTile icon={<Send/>} label="ارسال به تلگرام" disabled={sending} onClick={sendToTelegram}/>
@@ -94,13 +100,7 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
         <ActionTile icon={pack.is_blurred?<Eye/>:<EyeOff/>} label={pack.is_blurred?'واضح کردن':'محو کردن'} disabled={update.isPending} onClick={toggleBlur}/>
         {isMobile && <ActionTile icon={<X/>} label="لغو پیوند عمومی" danger onClick={revokePublic}/>}
         </>}
-        <div className="context-footer col-span-2 mt-1 grid grid-cols-2 gap-1 border-t border-white/10 pt-2">
-            {isMobile ? <ActionTile icon={showMore?<ChevronUp/>:<ChevronDown/>}
-                label={showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'} expanded={showMore} onClick={toggleMore}/> :
-            <ActionTile icon={<X/>} label="لغو پیوند عمومی" danger onClick={revokePublic}/>
-            }
-            <ActionTile icon={<Trash2/>} label="حذف جعبه" danger onClick={()=>{setMenuOpen(false);setConfirmDelete(true)}}/>
-        </div>
+        {!isMobile && menuFooter}
     </div>;
     const menu=createPortal(<SheetPresence>{menuOpen && <>
         <button type="button" aria-label="بستن منوی جعبه" className="fixed inset-0 z-[279] bg-black/65 backdrop-blur-sm sm:bg-black/25" onClick={()=>setMenuOpen(false)}/>
@@ -110,7 +110,8 @@ export default function PackCard({ pack, viewMode, onOpen, selected=false, selec
                 <span className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-sm">{pack.name}</strong><small className="mt-0.5 block text-[10px] text-dark-500">{meta}</small></span>
                 <button type="button" className="btn-icon h-9 w-9" onClick={()=>setMenuOpen(false)} aria-label="بستن"><X className="h-4 w-4"/></button>
             </header>
-            <div className={`${isMobile?'':'pt-2'} min-h-0 overflow-y-auto`}>{menuActions}</div>
+            <div className={`${isMobile?'':'pt-2'} min-h-0 overflow-y-auto overscroll-contain`}>{menuActions}</div>
+            {isMobile && menuFooter}
         </section>
     </>}</SheetPresence>,document.body);
     const deleteDialog=createPortal(<SheetPresence>{confirmDelete && <div className="fixed inset-0 z-[290] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center" onClick={()=>setConfirmDelete(false)}><section data-mobile-sheet dir="rtl" className="w-full max-w-sm rounded-3xl border border-white/10 bg-dark-900 p-5 text-right shadow-2xl" onClick={event=>event.stopPropagation()}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-500/10 text-red-300"><Trash2 className="h-5 w-5"/></span><h3 className="flex-1 font-bold">حذف جعبه</h3><button className="btn-icon" onClick={()=>setConfirmDelete(false)}><X className="h-4 w-4"/></button></div><p dir="auto" className="mt-4 break-words text-sm leading-7 text-dark-300">برای فایل‌های داخل «{pack.name}» چه اتفاقی بیفتد؟</p><div className="mt-5 grid gap-2"><button className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-semibold text-white" onClick={()=>deletePack(true)}><Trash2 className="h-4 w-4"/>حذف جعبه و محتویات</button><button className="btn-secondary min-h-11" onClick={()=>deletePack(false)}>فقط حذف جعبه</button><button className="min-h-10 text-sm text-dark-400" onClick={()=>setConfirmDelete(false)}>بی‌خیال</button></div></section></div>}</SheetPresence>,document.body);
