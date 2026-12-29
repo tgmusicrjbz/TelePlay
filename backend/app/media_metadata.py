@@ -7,6 +7,7 @@ from io import BytesIO, RawIOBase
 from pathlib import Path
 
 from PIL import Image
+from .track_identity import usable_lyrics
 
 try:
     from mutagen import File as MutagenFile
@@ -63,6 +64,8 @@ class AudioMetadata:
     cover: bytes | None = None
     artist: str | None = None
     lyrics: str | None = None
+    title: str | None = None
+    album: str | None = None
 
 
 class MetadataReadError(Exception):
@@ -89,15 +92,58 @@ async def read_stream_metadata(size: int, read_range: Callable[[int, int], Await
     return await asyncio.to_thread(extract_audio_metadata, _ArtworkStream(size, fetch))
 
 
+def _track_tags(tags) -> tuple[str | None, str | None]:
+    if not tags:
+        return None, None
+    if isinstance(tags, ID3):
+        keys = ("TIT2", "TALB")
+    elif isinstance(tags, MP4Tags):
+        keys = ("©nam", "©alb")
+    else:
+        keys = ("title", "album")
+
+    def first(key):
+        raw = tags.get(key)
+        value = getattr(raw, "text", raw)
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else None
+        return (value.strip()[:256] or None) if isinstance(value, str) else None
+
+    return first(keys[0]), first(keys[1])
+
+
+def _synced_text(frame) -> str:
+    # SYLT may use MPEG frames instead of milliseconds. Keep the text but
+    # never invent a time base. Group syllables into their original lines.
+    if frame.format != 2:
+        return "".join(word for word, _ in frame.text)
+    lines = []
+    pending = []
+    start = None
+    for word, millis in frame.text:
+        parts = word.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        for i, part in enumerate(parts):
+            if i and start is not None:
+                lines.append((start, "".join(pending).strip()))
+                pending, start = [], None
+            if part.strip() and start is None:
+                start = millis
+            pending.append(part)
+    if start is not None:
+        lines.append((start, "".join(pending).strip()))
+    return "\n".join(f"[{ms//60000:02d}:{ms//1000%60:02d}.{ms%1000:03d}]{line}"
+                     for ms, line in lines if line)
+
+
 def _text_tags(tags) -> tuple[str | None, str | None]:
     if not tags:
         return None, None
     if isinstance(tags, ID3):
         artists = getattr(tags.get("TPE1") or tags.get("TPE2"), "text", [])
-        lyrics = [frame.text for frame in tags.getall("USLT")]
-        if not lyrics:
-            lyrics = ["".join(word for word, _ in frame.text)
-                      for frame in tags.getall("SYLT") if frame.type == 1]
+        synced = [frame for frame in tags.getall("SYLT") if frame.type == 1]
+        lyrics = [_synced_text(frame) for frame in synced if frame.format == 2]
+        lyrics.extend(frame.text for frame in tags.getall("USLT"))
+        lyrics.extend(_synced_text(frame) for frame in synced if frame.format != 2)
     elif isinstance(tags, MP4Tags):
         artists = tags.get("©ART") or tags.get("aART")
         lyrics = tags.get("©lyr")
@@ -113,7 +159,8 @@ def _text_tags(tags) -> tuple[str | None, str | None]:
                 yield text
 
     artist = "، ".join(dict.fromkeys(clean(artists)))[:512]
-    text = next(clean(lyrics), "").replace("\r\n", "\n").replace("\r", "\n")[:50000]
+    text = next((s for s in clean(lyrics) if usable_lyrics(s)), "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")[:50000]
     return artist or None, text or None
 
 
@@ -166,7 +213,11 @@ def extract_audio_metadata(source: str | Path | BytesIO | _ArtworkStream) -> Aud
             except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 continue
             candidates.append((getattr(picture, "type", None) == 3, resolution, len(data), data))
-        return AudioMetadata(max(candidates)[-1] if candidates else None, artist, lyrics)
+        try:
+            title, album = _track_tags(tags)
+        except (TypeError, ValueError, AttributeError):
+            title = album = None
+        return AudioMetadata(max(candidates)[-1] if candidates else None, artist, lyrics, title, album)
     except MetadataReadError:
         raise
     except Exception:

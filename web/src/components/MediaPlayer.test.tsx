@@ -546,3 +546,24 @@ it('releases the shuffle highlight even when the button keeps focus',()=>{
     expect(shuffle).not.toHaveClass('active');
     view.unmount();
 });
+
+it('searches only when requested and requires confirmation before saving a lyrics suggestion',async()=>{
+    localStorage.setItem('access_token','test');
+    vi.spyOn(api,'get').mockResolvedValue({data:{artist:null,lyrics:null}});
+    const post=vi.spyOn(api,'post').mockResolvedValue({data:{tracks:[],matches:[{title:'نام آهنگ',artist:'هنرمند',source:'musictag',lyrics:'متن پیشنهادی'}]}});
+    const patch=vi.spyOn(api,'patch').mockResolvedValue({data:{}});
+    const view=renderPortraitPlayer(null,'audio');
+    fireEvent.click(view.container.querySelector('[data-player-panel-trigger="caption"]')!);
+    fireEvent.click(await view.findByText('جست‌وجوی بیشتر'));
+    const search=await view.findByRole('button',{name:'جست‌وجو'});
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(search);
+    expect(await view.findByText('موزیک‌تگ')).toBeVisible();
+    fireEvent.click(await view.findByText('انتقال به پیش‌نویس'));
+    expect(post).toHaveBeenCalledWith('/stream/1/lyrics-search',{mode:'search'},expect.anything());
+    expect(view.getByDisplayValue('متن پیشنهادی')).toBeVisible();
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.click(view.getByText('ذخیره متن'));
+    await vi.waitFor(()=>expect(patch).toHaveBeenCalledWith('/files/1',{lyrics:'متن پیشنهادی'}));
+    view.unmount();
+});

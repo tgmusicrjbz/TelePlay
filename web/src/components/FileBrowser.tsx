@@ -1888,6 +1888,7 @@ export default function FileBrowser() {
                     <div className="mr-2 flex shrink-0 items-center gap-1 sm:mr-4 sm:gap-2">
                         {activeSection !== 'settings' && replayHere &&
                             <SectionGuide blocked={Boolean(drawerChat || openPackId || previewFile)} key={activeSection} section={replayHere} />}
+                        {activeSection === 'settings' && <div ref={setGuideTarget} dir="rtl" className="flex shrink-0 items-center gap-1 empty:hidden sm:gap-2"/>}
                         <QuickAppearanceMenu tooltipPlacement="bottom" onAdvanced={()=>{localStorage.setItem('komod-settings-target','appearance');setActiveSection('settings');window.setTimeout(()=>window.dispatchEvent(new Event('komod-open-appearance')),0)}}/>
                         {activeSection === 'files' && hiddenOnly && <button onClick={closeVaultItems} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 text-xs text-amber-100 transition hover:bg-amber-500/15" title="خروج از نمایش موارد مخفی"><ChevronRight className="h-4 w-4"/><span className="hidden sm:inline">بازگشت به کمد</span></button>}
                         {clipboard && (clipboard.files.length > 0 || clipboard.folders.length > 0) && (
@@ -1906,7 +1907,6 @@ export default function FileBrowser() {
                                 <button type="button" onClick={event => { event.currentTarget.focus(); setShowAddMenu(true); }} aria-haspopup="dialog" aria-label="افزودن به کمد" className="btn-primary flex !h-11 !min-h-11 shrink-0 items-center justify-center gap-2 !rounded-xl !px-3 !py-0 text-sm shadow-lg shadow-primary-500/20"><Plus aria-hidden="true" className="h-5 w-5"/><span>افزودن<span className="hidden sm:inline"> به کمد</span></span></button>
                             </>
                         )}
-                        {activeSection === 'settings' && <div ref={setGuideTarget} className="empty:hidden"/>}
                     </div>
                 </header>
 
@@ -1931,7 +1931,7 @@ export default function FileBrowser() {
                     onDrop={handleExternalFileDrop}
                 >
                     {isFileDragOver&&<div className="pointer-events-none fixed inset-4 z-[220] flex items-center justify-center rounded-3xl border-2 border-dashed border-primary-400/60 bg-dark-950/80 backdrop-blur-sm"><div className="text-center"><Upload className="mx-auto h-10 w-10 text-primary-300"/><p className="mt-3 font-bold">فایل‌ها را اینجا رها کن</p><p className="mt-1 text-xs text-dark-400">چند فایل با هم هم پشتیبانی می‌شود</p></div></div>}
-                    {pullEnabled && pullDistance > 0 && <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-dark-900/95 px-3 py-1.5 text-xs text-primary-200 shadow-xl backdrop-blur" style={{ transform: `translate(-50%, ${pullDistance / 3}px)` }}>{pullDistance >= 52 ? 'رها کن تا تازه بشه ✨' : 'برای تازه‌سازی پایین بکش'}</div>}
+                    {pullEnabled && pullDistance > 0 && <div className="pointer-events-none fixed left-1/2 top-[calc(9rem+env(safe-area-inset-top))] z-[120] whitespace-nowrap rounded-full border border-white/10 bg-dark-900/95 px-3 py-1.5 text-xs text-primary-200 shadow-xl backdrop-blur" style={{ transform: `translate(-50%, ${pullDistance / 3}px)` }}>{pullDistance >= 52 ? 'رها کن تا تازه بشه ✨' : 'برای تازه‌سازی پایین بکش'}</div>}
                     {activeSection === 'playlists' ? <Suspense fallback={<SectionFallback/>}><PlaylistBrowser headerTarget={headerTarget} /></Suspense> : activeSection === 'rooms' ? <Suspense fallback={<SectionFallback/>}><RoomsPage /></Suspense> : activeSection === 'settings' ? <Suspense fallback={<SectionFallback/>}><SettingsPage guideTarget={guideTarget} onReplay={setReplay} headerTarget={headerTarget} /></Suspense> : activeSection === 'downloads' ? <Suspense fallback={<SectionFallback/>}><DownloadsPage /></Suspense> : <>
                     {activeSection === 'files' && !replayHere && !currentFolderId && !readOnlyWorkspace && !previewFile && !hiddenOnly &&
                         <GuideOffer onStart={()=>setReplay('start')}/>}

@@ -3,13 +3,19 @@ import { useEffect, useRef, useState } from 'react';
 import { AppearancePicker, QuickPalettes } from './AppearanceSettings';
 import { appearanceTab, setAccent, tabLabels, updateAppearance, useAppearance } from '../lib/appearance';
 import { createPortal } from 'react-dom';
-import { Folder as FolderIcon, Palette, Zap } from 'lucide-react';
+import { Folder as FolderIcon, Palette, Zap, Cloud, CloudOff } from 'lucide-react';
 import { applyAppearanceMode, applyTheme, appearanceThemes, getStoredAppearanceMode, getStoredTheme, type AppearanceMode, type ColorTheme } from '../lib/theme';
 import { useFolderTree, type Folder } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { getQuickColorOptions, getQuickColors, getQuickFolders, getQuickModes, quickAccessChanged, quickColorOption, saveQuickColors, saveQuickModes, type QuickColor } from '../lib/quickAccess';
 
 export default function QuickAppearanceMenu({onAdvanced,tooltipPlacement='top'}:{onAdvanced:()=>void;tooltipPlacement?:'top'|'bottom'}){
+    const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('komod-force-offline') === '1');
+    const changeConnectionMode = (offline: boolean) => {
+        setForceOffline(offline);
+        if (offline) localStorage.setItem('komod-force-offline', '1'); else localStorage.removeItem('komod-force-offline');
+        window.dispatchEvent(new Event('komod-connectivity-mode'));
+    };
  const {prefs,settingsView}=useAppearance();
  const section=useAppStore(state=>state.activeSection);
  const activeTab=appearanceTab(section,settingsView);
@@ -67,6 +73,12 @@ export default function QuickAppearanceMenu({onAdvanced,tooltipPlacement='top'}:
  return <>
   <button ref={trigger} type="button" title="دسترسی سریع" aria-label="دسترسی سریع" data-contextual-tooltip data-tooltip-placement={tooltipPlacement} aria-haspopup="dialog" aria-expanded={open} onClick={()=>{setTabOnly(Boolean(prefs.colors[activeTab]));setMode(getStoredAppearanceMode());setColor(getStoredTheme());setOpen(value=>!value)}} className="flex !h-11 !w-11 shrink-0 items-center justify-center !rounded-xl border border-white/[.08] bg-dark-800/70 text-primary-200 transition hover:bg-primary-500/10">{quickFolders.length ? <Zap className="h-5 w-5"/> : <Palette className="h-5 w-5"/>}</button>
   {open&&createPortal(<div ref={panel} dir="rtl" role="dialog" aria-label="دسترسی سریع" className="quick-appearance fixed z-[280] w-[min(19rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-white/10 bg-dark-900 p-3 text-white shadow-2xl shadow-black/40" style={{left,top,maxHeight:window.innerHeight-top-8}}>
+   <button type="button" role="switch" aria-label="حالت آفلاین" aria-checked={forceOffline}
+    onClick={()=>changeConnectionMode(!forceOffline)}
+    className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-xl bg-dark-950/50 px-3 text-sm">
+    {forceOffline?<CloudOff size={18} className="text-amber-300"/>:<Cloud size={18} className="text-emerald-300"/>}
+    حالت آفلاین<span className="mr-auto text-xs">{forceOffline?'روشن':'خاموش'}</span>
+   </button>
    <div className="flex items-center justify-between gap-2"><strong className="text-xs">پوسته</strong><button type="button" onClick={()=>setEditing(value=>!value)} className="rounded-lg px-2 py-1 text-[11px] text-primary-200 hover:bg-primary-500/10">{editing?'پایان ویرایش':'انتخاب گزینه‌های منوی سریع'}</button></div>
    {quickModes.length>0 && <div role="group" aria-label="پوسته‌های کلاسیک" className="mt-2 grid grid-cols-4 gap-1.5">
     {quickModes.map(value=>{

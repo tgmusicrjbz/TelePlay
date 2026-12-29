@@ -1,3 +1,4 @@
+import ModalShell from './ModalShell';
 import SectionJumpNav, { revealSettingsTab } from './SectionJumpNav';
 import { roomsEnabled } from '../lib/features';
 import SectionGuide from './SectionGuide';
@@ -17,7 +18,7 @@ import { AppearancePicker, AccentSettings, DesignSwitch } from './AppearanceSett
 import HeaderBreadcrumb from './HeaderBreadcrumb';
 import { avatarInitial, toPersianDigits } from '../lib/uiText';
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Inbox, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, ArrowRightLeft, Warehouse, Cloud, CloudOff, X, XCircle } from 'lucide-react';
+import { Eye, Film, Image, Package, Folder as DrawerIcon, Activity, AlertTriangle, ArrowRight, BookOpen, BrainCircuit, Camera, ChevronDown, ChevronLeft, AudioLines, Copy, Database, Download, ExternalLink, FileStack, FileText, FolderPlus, Gauge, Globe2, Grid2X2, HardDrive, Inbox, Instagram, KeyRound, Keyboard, LayoutGrid, List, ListRestart, LockKeyhole, LogOut, MessageSquareText, Monitor, MonitorSmartphone, Moon, MoreVertical, Palette, Pencil, Plus, Zap, RefreshCw, Search, Shield, Smartphone, Sparkles, Sun, Tags, Trash2, UserRoundCog, Users, UsersRound, ArrowRightLeft, Warehouse, X, XCircle } from 'lucide-react';
 import { AdminUser, Folder, PublicShareItem, StorageStats, TwoFactorSetup, User, api, formatFileSize, formatIranTime, formatPersianDate, useAccountPreferences, useAddAdminUser, useAdminErrors, useAdminHealth, useAdminStats, useAdminUsers, useClearAdminErrors, useClearSecurityEvents, useCredentials, useCurrentUser, useDeleteProfilePhoto, useDisableTwoFactor, useEnableTwoFactor, useFolderTree, useGrantWorkspace, useLogoutAll, useLogoutOthers, usePublicShares, useRemoveAdminUser, useRemoveStorageChannel, useResetStorageChannel, useResolveAdminError, useRevokePublicShares, useRevokeSession, useRevokeWorkspace, useSecurityEvents, useSessions, useSetStorageChannel, useSetVaultPassword, useSetupTwoFactor, useStorageChannel, useStorageStats, useUnlockVault, useUpdateAccountPreferences, useUpdateAdminUser, useUpdateCredentials, useVaultStatus, useWorkspaceGrants, useWorkspaces } from '../lib/api';
 import { activateAccount, forgetAccount, savedAccounts, saveAuthenticatedAccount, syncCurrentAccount } from '../lib/accounts';
 import { applyAppearanceMode, applyCustomTheme, applyTheme, appearanceThemes, colorThemes, ActiveTheme, AppearanceMode, ColorTheme, getStoredAppearanceMode, getStoredTheme, isLightAppearance } from '../lib/theme';
@@ -69,7 +70,7 @@ type SavedColor = { color: string; name: string };
 const SettingsSectionContext = createContext<string | null>(null);
 const settingsViews: SettingsView[] = ['home','accounts','security','sessions','access','storage','files','links','appearance','markdown','shortcuts','admin','admin-users','admin-groups','admin-messages','admin-captions','admin-ai-models','admin-instagram','tags','transfers','tts','studio','help'];
 const settingsSearchIndex: Array<{view:SettingsView;title:string;text:string;admin?:boolean}> = [
-    {view:'accounts',title:'حساب‌ها',text:'افزودن حساب، جابه‌جایی و پشتیبان'},
+    {view:'accounts',title:'حساب‌ها و کمدها',text:'افزودن حساب، جابه‌جایی و پشتیبان'},
     {view:'security',title:'ورود و امنیت',text:'رمز عبور، بازیابی، گاوصندوق و تأیید دومرحله‌ای'},
     {view:'sessions',title:'مدیریت نشست‌ها',text:'دستگاه‌های واردشده و رویدادهای امنیتی'},
     {view:'access',title:'دسترسی و اشتراک‌گذاری',text:'کمدهای مشترک و سطح دسترسی افراد'},
@@ -122,7 +123,9 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
     const clearSecurityEvents = useClearSecurityEvents();
 
     const deleteProfilePhoto = useDeleteProfilePhoto();
-    const { data: workspaces = [] } = useWorkspaces(view==='access'||view==='accounts');
+    const [switchTab,setSwitchTab] = useState<'accounts'|'spaces'|null>(null);
+    const { data: workspaces = [], isLoading: spacesLoading, isError: spacesError, refetch: reloadSpaces } =
+        useWorkspaces(view==='access'||view==='accounts'||switchTab!==null);
     const { data: folderTree = [] } = useFolderTree(false,view==='access'||view==='files'||view==='appearance');
     const { data: grants = [] } = useWorkspaceGrants(view==='access');
     const { data: adminUsers = [], isLoading: adminUsersLoading, isError: adminUsersError, refetch: refetchAdminUsers } = useAdminUsers(Boolean(user?.is_admin&&view==='admin-users'));
@@ -161,7 +164,6 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
     const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(getStoredAppearanceMode);
     useEffect(()=>{if(view==='appearance'){setAppearanceMode(getStoredAppearanceMode());setTheme(getStoredTheme())}},[view]);
     const [appearanceTab, setAppearanceTab] = useState<'dark'|'light'>(()=>isLightAppearance(getStoredAppearanceMode())?'light':'dark');
-    const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('komod-force-offline') === '1');
     const [youtubeFolder, setYoutubeFolder] = useState(() => localStorage.getItem('komod-youtube-folder') || 'none');
     const [instagramFolder, setInstagramFolder] = useState(() => localStorage.getItem('komod-instagram-folder') || 'none');
     const [pinterestFolder, setPinterestFolder] = useState(() => localStorage.getItem('komod-pinterest-folder') || 'none');
@@ -275,11 +277,6 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
         localStorage.setItem('komod-appearance-mode', next);
         if (!isLightAppearance(next)) localStorage.setItem('komod-last-dark-appearance', next);
         applyAppearanceMode(next);
-    };
-    const changeConnectionMode = (offline: boolean) => {
-        setForceOffline(offline);
-        if (offline) localStorage.setItem('komod-force-offline', '1'); else localStorage.removeItem('komod-force-offline');
-        window.dispatchEvent(new Event('komod-connectivity-mode'));
     };
     const saveCredentials = async () => {
         setCredentialMessage(null);
@@ -444,10 +441,6 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
     };
     const inboxTitle=inboxCount ? `ورودی‌های ربات، ${inboxCount.toLocaleString('fa-IR')} مورد در انتظار تأیید` : 'ورودی‌های ربات';
     const accountActions=<div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        <button type="button" title="تغییر حساب و کمد" aria-label="تغییر حساب و کمد" data-contextual-tooltip
-            className="btn-icon !h-11 !w-11 text-primary-200" onClick={()=>{setActiveSubsection('accounts-overview');setView('accounts')}}>
-            <Users size={20}/>
-        </button>
         {ownCabinet&&<button type="button" title={inboxTitle} aria-label="ورودی‌های ربات" aria-haspopup="dialog" aria-expanded={inboxOpen}
             data-contextual-tooltip className="btn-icon relative !h-11 !w-11 text-primary-200" onClick={()=>setInboxOpen(true)}>
             <Inbox size={20}/>
@@ -455,9 +448,13 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                 {inboxCount>99?'۹۹+':inboxCount.toLocaleString('fa-IR')}
             </span>}
         </button>}
+        <button type="button" title="تغییر حساب و کمد" aria-label="تغییر حساب و کمد" data-contextual-tooltip
+            className="btn-icon !h-11 !w-11 text-primary-200" aria-haspopup="dialog" aria-expanded={switchTab!==null} onClick={()=>{setWorkspaceSearch('');setSwitchTab('spaces')}}>
+            <Users size={20}/>
+        </button>
     </div>;
     const groups = [
-        { title: "نمای کلی", text: "حساب و میان‌برها", icon: <Grid2X2/>, content: <>
+        { title: "نمای کلی", short: "کلیات", text: "حساب و میان‌برها", icon: <Grid2X2/>, content: <>
             <section className="settings-surface overflow-hidden">
                 <div className="grid min-w-0 divide-y bg-gradient-to-l from-primary-500/[.09] to-transparent divide-white/[.07] sm:grid-cols-2 sm:divide-x sm:divide-x-reverse sm:divide-y-0">
                     <ProfileSummaryCard user={user} title={displayName} edit={()=>setProfileOpen(true)}/>
@@ -481,33 +478,33 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                 })}
             </section>}
         </> },
-        { title: "حساب و امنیت", text: "ورود، دستگاه‌ها و دسترسی دیگران", icon: <Shield/>, content: <>
-                <SettingsButton layout={homeLayout} icon={<Users/>} title="حساب‌ها" text="افزودن حساب، جابه‌جایی و پشتیبان" onClick={() => setView('accounts')} />
+        { title: "حساب و امنیت", short: "حساب", text: "ورود، دستگاه‌ها و دسترسی دیگران", icon: <Shield/>, content: <>
+                <SettingsButton layout={homeLayout} icon={<Users/>} title="حساب‌ها و کمدها" text="جابه‌جایی، پروفایل و پشتیبان" onClick={() => setView('accounts')} />
                 <SettingsButton layout={homeLayout} icon={<KeyRound/>} title="ورود و امنیت" text="رمز عبور، بازیابی و گاوصندوق" onClick={() => setView('security')} />
                 <SettingsButton layout={homeLayout} icon={<MonitorSmartphone/>} title="مدیریت نشست‌ها" text="دستگاه‌های واردشده و رویدادهای امنیتی" onClick={() => setView('sessions')} />
                 <SettingsButton layout={homeLayout} icon={<Shield/>} title="دسترسی و اشتراک‌گذاری" text="کمدهای مشترک و سطح دسترسی افراد" onClick={() => setView('access')} />
             </> },
-        { title: "فایل‌ها و فضا", text: "محل نگهداری، نمایش و انتقال فایل‌ها", icon: <FolderPlus/>, content: <>
+        { title: "فایل‌ها و فضا", short: "فایل‌ها", text: "محل نگهداری، نمایش و انتقال فایل‌ها", icon: <FolderPlus/>, content: <>
                 <SettingsButton layout={homeLayout} icon={<Database/>} title="فضای ذخیره‌سازی" text="فضای شخصی، آمار مصرف و حذف فایل" onClick={() => setView('storage')} />
                 <SettingsButton layout={homeLayout} icon={<FolderPlus/>} title="فایل‌ها و مقصدها" text="نمایش کارت‌ها، مقصد فایل‌های تازه و لینک‌ها" onClick={() => setView('files')} />
                 <SettingsButton layout={homeLayout} icon={<Tags/>} title="مدیریت تگ‌ها" text="ساخت، دسته‌بندی، رنگ و شیوه نمایش" onClick={() => setView('tags')} />
                 <SettingsButton layout={homeLayout} icon={<ListRestart/>} title="مرکز انتقال‌ها" text="دانلود، آپلود، لینک‌ها و ذخیره آفلاین" onClick={() => setView('transfers')} />
             </> },
-        { title: "دریافت و خودکارسازی", text: "ورودی لینک‌ها و کارهای زمان‌بندی‌شده", icon: <Globe2/>, content: <>
+        { title: "دریافت و خودکارسازی", short: "دریافت", text: "ورودی لینک‌ها و کارهای زمان‌بندی‌شده", icon: <Globe2/>, content: <>
                 <SettingsButton layout={homeLayout} icon={<Globe2/>} title="لینک‌ها و پایش" text="توضیحات لینک و بررسی خودکار منابع" onClick={() => setView('links')} />
             </> },
-        { title: "ظاهر و مطالعه", text: "شخصی‌سازی شکل برنامه و متن‌ها", icon: <Palette/>, content: <>
+        { title: "ظاهر و مطالعه", short: "ظاهر", text: "شخصی‌سازی شکل برنامه و متن‌ها", icon: <Palette/>, content: <>
                 <SettingsButton layout={homeLayout} icon={<Palette/>} title="ظاهر برنامه" text="طراحی تخت، ظاهر کلاسیک و چیدمان فایل‌ها" onClick={() => setView('appearance')} />
                 <SettingsButton layout={homeLayout} icon={<FileText/>} title="مطالعه و Markdown" text="فونت، اندازه، ابزار مطالعه و تم متن" onClick={() => setView('markdown')} />
                 {desktopShortcuts&&<SettingsButton layout={homeLayout} icon={<Keyboard/>} title="میان‌برهای صفحه‌کلید" text="تعریف و تغییر کلیدهای کمد و ویرایش متن" onClick={() => setView('shortcuts')} />}
             </> },
-        { title: "ابزارها", text: "کارهای هوشمند و قابلیت‌های دستگاه", icon: <AudioLines/>, content: <>
+        { title: "ابزارها", short: "ابزارها", text: "کارهای هوشمند و قابلیت‌های دستگاه", icon: <AudioLines/>, content: <>
                 {roomsEnabled&&<SettingsButton layout={homeLayout} icon={<UsersRound/>} title="هم‌پخش" text="فیلم و موسیقی را هم‌زمان ببینید، بشنوید و گفت‌وگو کنید" onClick={openWatchTogether} />}
                 <SettingsButton layout={homeLayout} icon={<AudioLines/>} title="متن و صدا" text="ساخت صدا و استخراج متن از صوت یا ویدیو" onClick={() => setView('tts')} />
                 <SettingsButton layout={homeLayout} icon={<Sparkles/>} title="استودیوی رسانه" text="فشرده‌سازی، تبدیل، برش و ادغام فایل‌های رسانه‌ای" onClick={openMediaStudio} />
                 <SettingsButton layout={homeLayout} icon={<Download/>} title="نصب کمد" text="افزودن برنامه به صفحه اصلی این دستگاه" onClick={() => window.dispatchEvent(new Event('komod-install-request'))} />
             </> },
-        ...(user?.is_admin ? [{ title: "مدیریت", text: "تنظیمات فنی، کاربران، گروه‌ها و ربات", icon: <UserRoundCog/>, content: <>
+        ...(user?.is_admin ? [{ title: "مدیریت", short: "مدیریت", text: "تنظیمات فنی، کاربران، گروه‌ها و ربات", icon: <UserRoundCog/>, content: <>
                 <SettingsButton layout={homeLayout} icon={<UserRoundCog/>} title="کاربران" text="وضعیت حساب، مصرف و دانلودهای کاربران" onClick={() => setView('admin-users')} />
                 <SettingsButton layout={homeLayout} icon={<Users/>} title="گروه‌ها" text="تأیید گروه‌ها، محدودیت‌ها و میزان مصرف" onClick={() => setView('admin-groups')} />
                 <SettingsButton layout={homeLayout} icon={<MessageSquareText/>} title="پیام‌های ربات" text="ویرایش پاسخ دستورها، لینک‌ها و پردازش‌ها" onClick={() => setView('admin-messages')} />
@@ -520,8 +517,11 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
     const selectedGroup = groups[category] ?? groups[0];
 
     const [workspaceSearch, setWorkspaceSearch] = useState('');
-    const workspacePicker = <Card id={view==='accounts'?'accounts-overview-workspaces':'access-workspaces'}
-        icon={<ArrowRightLeft/>} title="کمدهای در دسترس" subtitle="کمد خودت و فضاهایی که دیگران با تو به اشتراک گذاشته‌اند.">
+    const workspaceList = <>
+        {!workspaces.length && <div role="status" className="mt-3 text-sm text-dark-300">
+            {spacesError ? <button className="btn-secondary" onClick={()=>void reloadSpaces()}>دریافت کمدها ناموفق بود، تلاش دوباره</button>
+                : spacesLoading ? 'در حال دریافت کمدها…' : 'کمدی در دسترس نیست.'}
+        </div>}
         {workspaces.length>6 && <input type="search" className="input mt-4 w-full" aria-label="جست‌وجوی کمد"
             placeholder="جست‌وجوی کمد" value={workspaceSearch} onChange={event=>setWorkspaceSearch(event.target.value)}/>}
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -539,6 +539,10 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                 </button>;
             })}
         </div>
+    </>;
+    const workspacePicker = <Card id={view==='accounts'?'accounts-spaces':'access-workspaces'}
+        icon={<ArrowRightLeft/>} title="کمدهای در دسترس" subtitle="کمد خودت و فضاهایی که دیگران با تو به اشتراک گذاشته‌اند.">
+        {workspaceList}
     </Card>;
     const guideId = view === 'home' ? 'category-' + category : 'settings-' + (selectedSubsection ?? view);
     useEffect(() => { setRequestedGuide(current => current?.id === guideId ? current : null); }, [guideId]);
@@ -580,20 +584,46 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                         .flatMap(item=>{
                             const tabs=settingsSectionLinks(item.view,Boolean(user?.is_admin||user?.can_use_monitors),Boolean(user?.is_admin),desktopLayout);
                             return tabs.length ? tabs.map(tab=>({
-                                title:tab.id==='accounts-overview'?'تغییر حساب و کمد':item.title+' / '+tab.label,
+                                title:item.title+' / '+tab.label,
                                 keywords:item.title, run:()=>replaySettings('settings-'+tab.id,item.view,tab.id),
                             })) : [{title:item.title,keywords:item.text,run:()=>replaySettings('settings-'+item.view,item.view)}];
                         }),
                 ]},
             ]}/>}
+        {switchTab && <ModalShell title="تغییر حساب و کمد" icon={<ArrowRightLeft/>} onClose={()=>setSwitchTab(null)}
+            footer={<button className="btn-secondary min-h-11 w-full" onClick={()=>{
+                setActiveSubsection(switchTab==='spaces'?'accounts-spaces':'accounts-overview');
+                setSwitchTab(null);
+                setView('accounts');
+            }}>مدیریت حساب‌ها و کمدها</button>}>
+            <div className="settings-segments mb-3 flex gap-1 rounded-xl bg-dark-950/50 p-1" role="group" aria-label="نوع جابه‌جایی">
+                {(['spaces','accounts'] as const).map(tab=><button type="button" key={tab} aria-pressed={switchTab===tab}
+                    onClick={()=>setSwitchTab(tab)} className={`min-h-11 flex-1 rounded-lg text-sm ${switchTab===tab?'app-control-selected':'text-dark-300'}`}>
+                    {tab==='spaces'?'کمدها':'حساب‌ها'}
+                </button>)}
+            </div>
+            {switchTab==='spaces' ? workspaceList : <div className="grid gap-2">
+                {accounts.map(account=>{
+                    const current = account.telegramId===(user?.telegram_id ?? Number(localStorage.getItem('komod-current-account')));
+                    const name = account.user.display_name||[account.user.first_name,account.user.last_name].filter(Boolean).join(' ')||account.user.username||String(account.telegramId);
+                    return <button key={account.telegramId} disabled={current} aria-current={current||undefined}
+                        className="flex min-h-14 items-center gap-3 rounded-xl bg-dark-800/50 p-3 text-right hover:bg-white/[.06]"
+                        onClick={()=>{if(account.accessToken)activateAccount(account);else window.location.assign('/login?add=1')}}>
+                        <Users size={18}/><span className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-right text-sm">{name}</strong>
+                        <small className="text-dark-400">{current?'حساب فعال':!account.accessToken?'ورود دوباره':<bdi dir="ltr">{account.user.username?'@'+account.user.username:account.telegramId}</bdi>}</small></span>
+                        {current&&<Check size={18}/>}
+                    </button>;
+                })}
+                <a className="btn-secondary flex min-h-11 items-center justify-center gap-2" href="/login?add=1"><Plus size={16}/>افزودن حساب</a>
+            </div>}
+        </ModalShell>}
         {ownCabinet&&inboxOpen&&<BotInbox close={()=>setInboxOpen(false)}/>}
         {profileOpen&&<ProfileEditor name={displayName} close={()=>setProfileOpen(false)}/>}
         <HeaderBreadcrumb target={headerTarget} root={view === 'tts' ? 'متن و صدا' : 'تنظیمات'} current={view === 'home' || view === 'tts' ? undefined : viewTitle(view)} onRootClick={goBack} />
-        {guideTarget && createPortal(guideButton, guideTarget)}
-        {view==='home'&&headerTarget&&createPortal(accountActions,headerTarget)}
+        {guideTarget && createPortal(<>{guideButton}{view==='home' && accountActions}</>, guideTarget)}
+        {view==='home'&&!guideTarget&&headerTarget&&createPortal(accountActions,headerTarget)}
         <div data-settings-view={view} data-guide-title={viewTitle(view)} data-guide-hint={settingsSearchIndex.find(item=>item.view===view)?.text} className={`app-section settings-page mx-auto min-w-0 w-full max-w-5xl pb-28 md:pb-8 ${view==='security'?'max-md:[&_input]:text-base':''}`}>
         <header className="settings-header mb-4 flex min-w-0 items-start gap-3">
-            {!guideTarget && guideButton}
             {view !== 'home' && <button className={`btn-icon mt-1 shrink-0 text-primary-300 ${view === 'tts' && sessionStorage.getItem('komod-settings-return-section') !== 'files' ? 'lg:hidden' : ''}`} onClick={goBack} aria-label={view==='tts'&&sessionStorage.getItem('komod-settings-return-section')==='files'?'برگشت به کمد من':'برگشت به تنظیمات'}><ArrowRight className="h-5 w-5"/></button>}
             {view!=='home'&&<div className={`min-w-0 flex-1 ${view === 'tts' ? 'lg:hidden' : ''}`}><h1 className="text-2xl font-bold sm:text-3xl">{viewTitle(view)}</h1>{viewSubtitle(view)&&<p className="mt-2 text-sm text-dark-400">{viewSubtitle(view)}</p>}</div>}
             {view === 'home' && <div className="flex min-h-14 w-full min-w-0 flex-nowrap items-center gap-1 rounded-2xl border border-white/[.08] bg-dark-900/70 p-1.5">
@@ -606,13 +636,12 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                         placeholder="جست‌وجو در تنظیمات" aria-label="جست‌وجو در تنظیمات"/>
                     <button type="button" aria-label="بستن جست‌وجو" className="btn-icon absolute inset-y-0 left-0 w-11" onClick={closeSearch}><X className="h-4 w-4"/></button>
                 </div> : <>
-                    <button type="button" ref={searchButton} onClick={()=>setSearchOpen(true)} aria-label="جست‌وجو در تنظیمات" title="جست‌وجو در تنظیمات" className="btn-icon h-11 w-11"><Search className="h-5 w-5"/></button>
-                    <button type="button" onClick={()=>changeConnectionMode(!forceOffline)} className={`btn-icon h-10 w-10 shrink-0 ${forceOffline?'bg-amber-500/10 text-amber-300':'text-emerald-300'}`} title={forceOffline?'حالت آفلاین فعال؛ رفتن به آنلاین':'حالت آنلاین؛ رفتن به آفلاین'} aria-label={forceOffline?'حالت آفلاین فعال؛ رفتن به آنلاین':'حالت آنلاین؛ رفتن به آفلاین'}>{forceOffline?<CloudOff className="h-4 w-4"/>:<Cloud className="h-4 w-4"/>}</button>
-                    <span className="flex-1"/>
-                    {!headerTarget&&accountActions}
+                    <button type="button" ref={searchButton} onClick={()=>setSearchOpen(true)} aria-label="جست‌وجو در تنظیمات" title="جست‌وجو در تنظیمات" className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-dark-950/50 px-3 text-sm text-dark-300 hover:bg-dark-800"><Search className="h-5 w-5 shrink-0"/><span className="truncate">جست‌وجو<span className="hidden sm:inline"> در تنظیمات</span></span></button>
+                    {!guideTarget&&!headerTarget&&accountActions}
                     {category!==0&&<SettingsLayoutPicker value={homeLayout} onChange={next=>{setHomeLayout(next);localStorage.setItem('komod-settings-home-layout',next)}}/>}
                 </>}
             </div>}
+            {!guideTarget && guideButton}
         </header>
 
         {sectionLinks.length>1&&<SectionJumpNav items={sectionLinks} active={selectedSubsection} onChange={setActiveSubsection} neutral={view==='access'}/>}
@@ -636,7 +665,7 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
             {!settingsQuery.trim() && <>
             <div className="grid min-w-0 items-start gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
                 <nav aria-label="دسته‌های تنظیمات" className="settings-categories settings-tabs sticky top-0 z-10 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-dark-900 p-1.5 md:top-3 md:flex-col">
-                    {groups.map(({title,icon},index)=><button type="button" key={title} aria-label={title} title={title}
+                    {groups.map(({title,short,icon},index)=><button type="button" key={title} aria-label={title} title={title}
                         aria-current={index===category?'page':undefined}
                         ref={category===index?revealSettingsTab:undefined}
                         onClick={event=>{
@@ -649,7 +678,7 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                             }
                         }}
                         className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px] ${index===category?'app-control-selected':'text-dark-300 hover:bg-white/[.05]'}`}>
-                        {icon}<span className="hidden md:inline">{title}</span>
+                        {icon}<span className="hidden md:inline">{title}</span><span className="md:hidden">{short}</span>
                     </button>)}
                 </nav>
                 <section className="min-w-0">
@@ -666,8 +695,8 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
         </div>}
 
         {view === 'accounts' && <div className="space-y-4">
-            <Card id="accounts-overview-current" icon={<Smartphone/>} title="حساب فعال"><div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" onClick={()=>setProfileOpen(true)} className="group relative shrink-0 rounded-2xl disabled:opacity-60" aria-label="انتخاب عکس پروفایل"><ProfileAvatar user={user} className="h-16 w-16"/><span className="absolute -bottom-1 -left-1 flex h-7 w-7 items-center justify-center rounded-xl border border-white/10 bg-primary-500 text-white shadow-lg transition group-hover:scale-105"><Camera className="h-3.5 w-3.5"/></span></button><div className="min-w-0 flex-1"><p dir="auto" className="truncate text-lg font-bold text-right">{displayName}</p><p className="mt-1 truncate text-right text-sm text-dark-400">{user?.username ? <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">@{user.username}</bdi> : 'بدون نام کاربری'}</p><p className="mt-1 text-xs text-dark-500">آیدی تلگرام: <bdi dir="ltr" className="inline-block">{user?.telegram_id || '…'}</bdi></p></div><div className="flex w-full gap-2 sm:w-auto sm:flex-col">{user?.has_profile_photo&&<button type="button" disabled={deleteProfilePhoto.isPending} onClick={()=>void removeProfilePhoto()} className="min-h-10 flex-1 rounded-xl border border-red-400/15 px-3 text-xs text-red-300 transition hover:bg-red-500/10 disabled:opacity-50 sm:flex-none">{deleteProfilePhoto.isPending?'در حال حذف…':'حذف عکس'}</button>}</div></div></Card>
-            <Card id="accounts-overview-device" icon={<Users/>} title="حساب‌های این دستگاه"><div className="mt-4 grid gap-2 sm:grid-cols-2">{accounts.map(account => {const telegramName=account.user.display_name||[account.user.first_name,account.user.last_name].filter(Boolean).join(' ')||account.user.username||String(account.telegramId);return <div key={account.telegramId} className={`flex items-center gap-3 rounded-xl border p-3 ${account.telegramId === user?.telegram_id ? 'border-primary-400/30 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[.06] font-bold">{avatarInitial(telegramName)}</div><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-right text-sm">{telegramName}</strong><small className="block truncate text-right text-dark-500">{account.telegramId === user?.telegram_id ? 'حساب فعال' : <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{account.user.username ? `@${account.user.username}` : account.telegramId}</bdi>}</small></div>{account.telegramId !== user?.telegram_id && <><button className="rounded-xl bg-primary-500/15 px-3 py-2 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/25" onClick={() => activateAccount(account)}>ورود</button><button className="btn-icon text-red-300" title="حذف از این دستگاه" onClick={() => { forgetAccount(account.telegramId); window.location.reload(); }}><Trash2 className="h-4 w-4"/></button></>}</div>})}</div><a href="/login?add=1" className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] text-sm font-semibold text-primary-100 transition hover:bg-primary-500/15"><Plus className="h-4 w-4"/> افزودن حساب دیگر</a></Card>
+            <Card id="accounts-profile" icon={<Smartphone/>} title="حساب فعال"><div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" onClick={()=>setProfileOpen(true)} className="group relative shrink-0 rounded-2xl disabled:opacity-60" aria-label="انتخاب عکس پروفایل"><ProfileAvatar user={user} className="h-16 w-16"/><span className="absolute -bottom-1 -left-1 flex h-7 w-7 items-center justify-center rounded-xl border border-white/10 bg-primary-500 text-white shadow-lg transition group-hover:scale-105"><Camera className="h-3.5 w-3.5"/></span></button><div className="min-w-0 flex-1"><p dir="auto" className="truncate text-lg font-bold text-right">{displayName}</p><p className="mt-1 truncate text-right text-sm text-dark-400">{user?.username ? <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">@{user.username}</bdi> : 'بدون نام کاربری'}</p><p className="mt-1 text-xs text-dark-500">آیدی تلگرام: <bdi dir="ltr" className="inline-block">{user?.telegram_id || '…'}</bdi></p></div><div className="flex w-full gap-2 sm:w-auto sm:flex-col">{user?.has_profile_photo&&<button type="button" disabled={deleteProfilePhoto.isPending} onClick={()=>void removeProfilePhoto()} className="min-h-10 flex-1 rounded-xl border border-red-400/15 px-3 text-xs text-red-300 transition hover:bg-red-500/10 disabled:opacity-50 sm:flex-none">{deleteProfilePhoto.isPending?'در حال حذف…':'حذف عکس'}</button>}</div></div></Card>
+            <Card id="accounts-overview-device" icon={<Users/>} title="حساب‌های این دستگاه"><div className="mt-4 grid gap-2 sm:grid-cols-2">{accounts.map(account => {const telegramName=account.user.display_name||[account.user.first_name,account.user.last_name].filter(Boolean).join(' ')||account.user.username||String(account.telegramId);return <div key={account.telegramId} className={`flex items-center gap-3 rounded-xl border p-3 ${account.telegramId === user?.telegram_id ? 'border-primary-400/30 bg-primary-500/10' : 'border-white/[.07] bg-dark-800/50'}`}><div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[.06] font-bold">{avatarInitial(telegramName)}</div><div className="min-w-0 flex-1"><strong dir="auto" className="block truncate text-right text-sm">{telegramName}</strong><small className="block truncate text-right text-dark-500">{account.telegramId === user?.telegram_id ? 'حساب فعال' : <bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{account.user.username ? `@${account.user.username}` : account.telegramId}</bdi>}</small></div>{account.telegramId !== user?.telegram_id && <><button className="rounded-xl bg-primary-500/15 px-3 py-2 text-xs font-semibold text-primary-100 transition hover:bg-primary-500/25" onClick={() => {if(account.accessToken)activateAccount(account);else window.location.assign('/login?add=1')}}>{account.accessToken?'ورود':'ورود دوباره'}</button><button className="btn-icon text-red-300" title="حذف از این دستگاه" onClick={() => { forgetAccount(account.telegramId); window.location.reload(); }}><Trash2 className="h-4 w-4"/></button></>}</div>})}</div><a href="/login?add=1" className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary-400/20 bg-primary-500/[.09] text-sm font-semibold text-primary-100 transition hover:bg-primary-500/15"><Plus className="h-4 w-4"/> افزودن حساب دیگر</a></Card>
             {workspacePicker}
 
             <Card id="accounts-backup" icon={<Database/>} title="پشتیبان حساب" subtitle="تنظیمات، کشوها، پلی‌لیست‌ها، تگ‌ها و اطلاعات فایل‌ها">
@@ -911,7 +940,7 @@ function VideoActionColorSettings() {
     </div>;
 }
 
-function viewTitle(view: SettingsView) { return ({ home:'تنظیمات', accounts:'حساب‌ها', security:'ورود و امنیت', sessions:'مدیریت نشست‌ها', access:'دسترسی و اشتراک‌گذاری', storage:'فضای ذخیره‌سازی', files:'فایل‌ها و مقصدها', links:'لینک‌ها و پایش', appearance:'ظاهر برنامه', markdown:'مطالعه و Markdown', shortcuts:'میان‌برهای صفحه‌کلید', admin:'گزارش و سلامت', 'admin-users':'مدیریت کاربران', 'admin-groups':'مدیریت گروه‌ها', 'admin-messages':'پیام‌های ربات', 'admin-captions':'متن خروجی فایل‌ها', 'admin-ai-models':'مدل‌های هوش مصنوعی', 'admin-instagram':'دریافت از اینستاگرام', tags:'مدیریت تگ‌ها', transfers:'مرکز انتقال‌ها', tts:'متن و صدا', studio:'استودیوی رسانه', help:'راهنمای کمد' })[view]; }
+function viewTitle(view: SettingsView) { return ({ home:'تنظیمات', accounts:'حساب‌ها و کمدها', security:'ورود و امنیت', sessions:'مدیریت نشست‌ها', access:'دسترسی و اشتراک‌گذاری', storage:'فضای ذخیره‌سازی', files:'فایل‌ها و مقصدها', links:'لینک‌ها و پایش', appearance:'ظاهر برنامه', markdown:'مطالعه و Markdown', shortcuts:'میان‌برهای صفحه‌کلید', admin:'گزارش و سلامت', 'admin-users':'مدیریت کاربران', 'admin-groups':'مدیریت گروه‌ها', 'admin-messages':'پیام‌های ربات', 'admin-captions':'متن خروجی فایل‌ها', 'admin-ai-models':'مدل‌های هوش مصنوعی', 'admin-instagram':'دریافت از اینستاگرام', tags:'مدیریت تگ‌ها', transfers:'مرکز انتقال‌ها', tts:'متن و صدا', studio:'استودیوی رسانه', help:'راهنمای کمد' })[view]; }
 function viewSubtitle(view: SettingsView) { return ({ home:'', accounts:'', security:'', sessions:'', access:'مشخص کن چه کسی کمدت را ببیند یا داخلش فایل ذخیره کند.', storage:'', files:'مقصد فایل‌های تازه و لینک‌ها را انتخاب کن.', links:'', appearance:'', markdown:'', shortcuts:'', admin:'', 'admin-users':'', 'admin-groups':'', 'admin-messages':'', 'admin-captions':'متن زیر فایل‌های خروجی را برای همه کاربران تنظیم کن.', 'admin-ai-models':'', 'admin-instagram':'', tags:'', transfers:'همه انتقال‌های فعال و اخیر را یکجا مدیریت کن.', tts:'', studio:'', help:'' })[view]; }
 function normalizeTwoFactorCode(value: string) {
     return value.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit)%10)).replace(/\D/g,'').slice(0,6);
@@ -929,7 +958,8 @@ function SettingsLayoutPicker({value,onChange}:{value:SettingsHomeLayout;onChang
         {value:'compact',label:'متوسط',icon:<LayoutGrid/>},
         {value:'list',label:'لیستی',icon:<List/>},
     ];
-    return <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-white/[.08] bg-dark-950/55 p-0.5" dir="rtl" role="radiogroup" aria-label="نوع نمایش تنظیمات">{options.map(option=><button key={option.value} type="button" role="radio" aria-checked={value===option.value} title={`نمای ${option.label}`} aria-label={`نمای ${option.label}`} onClick={()=>onChange(option.value)} className={`flex h-9 w-9 items-center justify-center rounded-lg transition ${value===option.value?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}><span className="[&>svg]:h-4 [&>svg]:w-4">{option.icon}</span></button>)}</div>;
+    return <CustomSelect ariaLabel="تنظیم نما" className="w-32 shrink-0 [&_svg]:h-4 [&_svg]:w-4"
+        value={value} onChange={onChange} options={options} menuMinWidth={150}/>;
 }
 function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.ReactElement;title:string;text?:string;onClick:()=>void;layout?:SettingsHomeLayout}) {
     const compact=layout==='compact';
@@ -987,7 +1017,7 @@ const storageDestinationSections = ['files-root','files-incoming','files-bot-dra
 
 function settingsSectionLinks(view:SettingsView,canUseMonitors=false,admin=false,desktop=false):Array<{id:string;label:string}>{
     const sections:Partial<Record<SettingsView,Array<{id:string;label:string}>>>={
-        accounts:[{id:'accounts-overview',label:'حساب‌ها'},{id:'accounts-backup',label:'پشتیبان'}],
+        accounts:[{id:'accounts-overview',label:'حساب‌ها'},{id:'accounts-spaces',label:'کمدها'},{id:'accounts-profile',label:'پروفایل'},{id:'accounts-backup',label:'پشتیبان'}],
         sessions:[{id:'sessions-active',label:'نشست‌ها'},{id:'sessions-events',label:'رویدادهای امنیتی'},{id:'sessions-shares',label:'پیوندهای عمومی'}],
         security:[{id:'security-login',label:'ورود'},{id:'security-2fa',label:'تأیید دومرحله‌ای'},{id:'security-vault',label:'گاوصندوق'},...(admin?[{id:'security-api',label:'کلید API'}]:[])],
         access:[{id:'access-workspaces',label:'کمدهای در دسترس'},{id:'access-sharing',label:'اشتراک‌گذاری'},{id:'sessions-shares',label:'پیوندهای عمومی'}],

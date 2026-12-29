@@ -616,6 +616,8 @@ async def get_audio_info(
     signed_in = getattr(request.state, "signed_in_user", current_user)
     if signed_in and settings.can_attach_kashoob_lyrics(signed_in.telegram_id):
         extras["can_attach_kashoob"] = True
+    if lookup and not file.is_hidden and getattr(settings, "acoustid_client_key", None):
+        extras["acoustid_configured"] = True
     if lyrics and source_url:
         extras["source_url"] = source_url
     response.headers["Cache-Control"] = "private, no-store"
@@ -640,27 +642,28 @@ async def get_audio_info(
     message_duration = getattr(audio, "duration", None)
     if (lookup and not lyrics and not file.is_hidden and file.user_id == current_user.id == signed_in.id
             and ((file.duration or 0) > 0 or (message_duration or 0) > 0)):
-        from ..lyrics_sources import filename_artist
-        lookup_artist = artist or filename_artist(file.file_name)
-        if not lookup_artist:
-            return {"artist": None, "lyrics": None, **extras}
+        from ..track_identity import identify, clean, useful
+        track = identify(file, audio, metadata)
+        lookup_artist = track.artist or None
         from ..lyrics_worker import backfill_one
         try:
             options = {"message_duration": message_duration} if (file.duration or 0) <= 0 else {}
-            await backfill_one(file, performer=lookup_artist, title=getattr(audio, "title", None), **options)
+            if lookup_artist and not useful(clean(artist)):
+                options["inferred"] = True
+            await backfill_one(file, performer=lookup_artist, title=track.title or None, **options)
         except Exception as exc:
             logger.debug("Foreground lyrics lookup deferred", exc_info=True)
             raise HTTPException(status_code=503, detail="Lyrics lookup temporarily unavailable") from exc
         # An edit or a background worker may have won the claim while metadata loaded.
-        row = (await db.execute(select(File.custom_lyrics, File.lyrics_source_url).where(
+        row = (await db.execute(select(File.custom_lyrics, File.lyrics_source_url, File.artist).where(
             File.id == file.id, File.user_id == current_user.id, File.is_hidden.is_(False),
             File.file_unique_id == file.file_unique_id,
         ))).first()
         if row and row.custom_lyrics:
             lyrics = row.custom_lyrics
             extras["custom"] = True
+            artist = getattr(row, "artist", None) or lookup_artist
             if row.lyrics_source_url:
-                artist = lookup_artist
                 extras["source_url"] = row.lyrics_source_url
     return {"artist": artist, "lyrics": lyrics, **extras}
 

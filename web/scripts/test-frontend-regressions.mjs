@@ -60,6 +60,14 @@ async function verifyCompactClasses() {
     assert.deepEqual(fields.read(fields.props), Array(4).fill('audio'));
     assert.equal(fields.write(fields.props),'video');
     assert.equal(fields.props.file_type,'video');
+
+    const vendor = plugin.renderChunk(`
+        export const options = {className:"items-center", longSettingName:5};
+        export const read = o=>[o?.longSettingName,o.longSettingName,o.longSettingName,o.longSettingName];
+    `,{fileName:'data.js',name:'data-vendor'});
+    const library = await import('data:text/javascript,' + encodeURIComponent(vendor.code));
+    assert.deepEqual(library.options,{className:'items-center',longSettingName:5});
+    assert.deepEqual(library.read(library.options),[5,5,5,5]);
 }
 
 async function verifyStyledStartup(indexSource, bootSource, bootStyles) {
@@ -81,10 +89,13 @@ async function verifyStyledStartup(indexSource, bootSource, bootStyles) {
         document.querySelector('link[href="/assets/index-test.css"]').dispatchEvent(new window.Event('error'));
         const retry = document.querySelector('link[href$="/assets/index-test.css?retry=1"]');
         assert.ok(retry, 'a failed stylesheet gets a fresh request');
+        retry.dispatchEvent(new window.Event('load'));
+        const secondRetry = document.querySelector('link[href$="/assets/index-test.css?retry=2"]');
+        assert.ok(secondRetry, 'a stylesheet without the readiness marker gets another attempt');
         const appliedStyles = document.createElement('style');
         appliedStyles.textContent = bootStyles;
         document.head.appendChild(appliedStyles);
-        retry.dispatchEvent(new window.Event('load'));
+        secondRetry.dispatchEvent(new window.Event('load'));
         assert.equal(ready, true, 'a successful stylesheet retry completes startup');
         assert.equal(window.getComputedStyle(root).visibility, 'visible');
     } finally {

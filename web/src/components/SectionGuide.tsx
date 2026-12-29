@@ -53,7 +53,9 @@ const sections: Record<string, Step[]> = {
     ],
     'settings-accounts-overview': [
         ['#accounts-overview-device h2, #accounts-overview-device a','حساب‌های این دستگاه','برای ورود با حساب ذخیره‌شده، «ورود» را کنار نامش بزن یا یک حساب دیگر اضافه کن.'],
-        ['#accounts-overview-workspaces h2, #accounts-overview-workspaces button','کمد فعال','برای دیدن فایل‌های یک کمد مشترک، نامش را انتخاب کن. با انتخاب کمد شخصی به فایل‌های خودت برمی‌گردی.'],
+    ],
+    'settings-accounts-spaces': [
+        ['#accounts-spaces h2, #accounts-spaces button','کمد فعال','برای دیدن فایل‌های یک کمد مشترک، نامش را انتخاب کن. با انتخاب کمد شخصی به فایل‌های خودت برمی‌گردی.'],
     ],
     'category-0': [
         ['[aria-label="تغییر حساب و کمد"]','تغییر حساب و کمد','از همین دکمه هم به حساب‌های ذخیره‌شده می‌رسی و هم به کمدهایی که با تو به اشتراک گذاشته‌اند.'],

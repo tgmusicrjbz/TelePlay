@@ -1,13 +1,18 @@
-"""Read text from a Kashoob track page or match a track against LRCLIB."""
+"""Bounded text-only provider requests and strict track matching."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from collections import OrderedDict
+from threading import Lock
+from time import monotonic
 from html.parser import HTMLParser
 import json
-from pathlib import PurePath
 import re
-import unicodedata
 from urllib.parse import quote, urlencode, urljoin, urlsplit
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .track_identity import clean, filename_artist, normalized, track_title, usable_lyrics, useful
 
 USER_AGENT = "TelePlay/1.0 (https://github.com/tgmusicrjbz/TelePlay)"
 MAX_LYRICS = 50_000
@@ -16,7 +21,8 @@ MAX_LYRICS = 50_000
 @dataclass(frozen=True)
 class SourceLyrics:
     text: str | None
-    url: str
+    url: str | None
+    artist: str | None = None
 
 
 def kashoob_url(raw_url: str) -> str:
@@ -28,23 +34,89 @@ def kashoob_url(raw_url: str) -> str:
     return "https://kashoob.com" + quote(parts.path, safe="/%")
 
 
+@dataclass
+class SearchBudget:
+    deadline: float
+    remaining: int = 4
+
+    def take(self):
+        timeout = self.deadline - monotonic()
+        if self.remaining <= 0 or timeout < .25:
+            raise TimeoutError("Lyrics search budget exhausted")
+        self.remaining -= 1
+        return min(5, timeout)
+
+
+_budget = ContextVar("lyrics_budget", default=None)
+
+
+@contextmanager
+def search_budget():
+    budget = SearchBudget(monotonic() + 12)
+    token = _budget.set(budget)
+    try:
+        yield budget
+    finally:
+        _budget.reset(token)
+
+
 class SourceRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, new_url):
         if urlsplit(request.full_url).hostname == "kashoob.com":
             new_url = kashoob_url(new_url)
-        elif urlsplit(new_url).netloc != "lrclib.net" or urlsplit(new_url).scheme != "https":
+        elif (urlsplit(request.full_url).hostname != "lrclib.net" or
+              urlsplit(new_url).netloc != "lrclib.net" or urlsplit(new_url).scheme != "https"):
             raise ValueError("Unexpected lyrics provider redirect")
+        if budget := _budget.get():
+            budget.take()
         return super().redirect_request(request, fp, code, msg, headers, new_url)
 
 
+# Cache only public search responses, never user-entered lyrics or audio.
+# The byte cap bounds memory even when upstream returns long timed texts.
+_search_cache = OrderedDict()
+_cache_lock = Lock()
+
+
+def _remember(url, content):
+    with _cache_lock:
+        _search_cache[url] = (monotonic() + 600, content)
+        while len(_search_cache) > 128 or sum(len(v[1]) for v in _search_cache.values()) > 4_000_000:
+            _search_cache.popitem(last=False)
+
+
 def read_source(url: str, content_type: str, limit: int) -> tuple[bytes, str]:
+    budget = _budget.get()
+    public_html = budget and content_type == "text/html" and url.startswith((
+        "https://musictag.ir/", "https://songday.ir/fa/song/", "https://kashoob.com/",
+    ))
+    cacheable = public_html or url.startswith("https://lrclib.net/api/search?")
+    if cacheable:
+        with _cache_lock:
+            hit = _search_cache.get(url)
+            if hit and hit[0] > monotonic() and len(hit[1]) <= limit:
+                _search_cache.move_to_end(url)
+                return hit[1], url
     request = Request(url, headers={"Accept": content_type, "User-Agent": USER_AGENT})
-    with build_opener(SourceRedirect()).open(request, timeout=6) as response:
+    try:
+        response_context = build_opener(SourceRedirect()).open(request, timeout=budget.take() if budget else 6)
+    except HTTPError as exc:
+        if not public_html or exc.code != 404:
+            raise
+        exc.close()
+        _remember(url, b"")
+        return b"", url
+    with response_context as response:
         if response.headers.get_content_type() != content_type:
             raise ValueError("Unexpected lyrics provider content type")
         content = response.read(limit + 1)
         if len(content) > limit:
             raise ValueError("Lyrics provider response is too large")
+        if cacheable and 0 < len(content) <= 256_000 and (
+            (public_html and response.url == url and b"</html" in content.lower())
+            or (not public_html and isinstance(json.loads(content), list))
+        ):
+            _remember(url, content)
         return content, response.url
 
 
@@ -94,49 +166,6 @@ def fetch_kashoob_lyrics(url: str) -> SourceLyrics:
     parser.feed(page.decode("utf-8", errors="replace"))
     parser.close()
     return SourceLyrics(parser.lyrics(), final_url)
-
-
-def normalized(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).casefold().translate(str.maketrans("كيى", "کیی"))
-    return " ".join("".join(c if c.isalnum() else " " for c in value if not unicodedata.combining(c)).split())
-
-
-def filename_artist(file_name: str) -> str | None:
-    """Prefer explicit pairs. For bitrate slugs try a two-part performer.
-    The provider must independently confirm artist, title and duration.
-    """
-    stem = PurePath(file_name).stem.replace("_", " ").strip()
-    stem = re.sub(r"^\d{1,3}[. -]+", "", stem)
-    slug = re.fullmatch(r"([^\W\d_]+)-([^\W\d_]+)-.+-(?:128|192|256|320)(?:kbps)?", stem, re.I)
-    if slug:
-        return " ".join(slug.groups())
-    parts = re.split(r"\s+[-–—]\s+", stem)
-    if len(parts) == 2 and all(normalized(part) for part in parts) and not parts[0].isdigit():
-        return parts[0].strip()
-    return None
-
-
-def track_title(file_name: str, artist: str) -> str:
-    path = PurePath(file_name)
-    title = (path.stem if path.suffix.lower() in {
-        ".mp3", ".flac", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".wma", ".aiff", ".m4b",
-    } else path.name).strip()
-    title = title.replace("_", " ")
-    title = re.sub(r"\s*[-(\[]?\s*(?:128|192|256|320)\s*kbps[)\]]?\s*$", "", title, flags=re.I)
-    title = re.sub(r"^\d{1,3}[. -]+(?=.+\s+[-–—]\s+|.+-(?:128|192|256|320)$)", "", title)
-    title = re.sub(r"-(?:128|192|256|320)$", "", title)
-    parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
-    if len(parts) == 2 and normalized(parts[1]) == normalized(artist):
-        return parts[0].strip()
-    if len(parts) == 2 and normalized(parts[0]) == normalized(artist):
-        return parts[1].strip()
-    if "-" in title:
-        words = normalized(title).split()
-        prefix = normalized(artist).split()
-        if prefix and words[:len(prefix)] == prefix and len(words) > len(prefix):
-            return " ".join(words[len(prefix):])
-        return title.replace("-", " ").strip()
-    return title
 
 
 class KashoobSearch(HTMLParser):
@@ -211,6 +240,23 @@ def find_kashoob_lyrics(links: list[str], title: str, performer: str) -> SourceL
     return fetch_kashoob_lyrics(next(iter(matches.values()))) if len(matches) == 1 else None
 
 
+def provider_text(row: dict) -> str | None:
+    for key in ("syncedLyrics", "plainLyrics"):
+        value = row.get(key)
+        if not isinstance(value, str) or len(value) > MAX_LYRICS:
+            continue
+        value = value.replace("\r\n", "\n").strip()
+        if key == "syncedLyrics" and not re.search(r"(?m)^\[\d+:[0-5]\d(?:\.\d+)?\].*\w", value):
+            continue
+        if value and usable_lyrics(value):
+            return value
+    return None
+
+
+def plain_key(value: str) -> str:
+    return " ".join(re.sub(r"(?m)^(?:\[\d+:\d+(?:[.:]\d+)?\])+", "", value).split())
+
+
 def match_lrclib(rows: list, title: str, artist: str, duration: int) -> SourceLyrics | None:
     matches: dict[str, SourceLyrics] = {}
     for row in rows:
@@ -223,26 +269,49 @@ def match_lrclib(rows: list, title: str, artist: str, duration: int) -> SourceLy
             continue
         if not abs(seconds - duration) <= 2:
             continue
-        lyrics = row.get("plainLyrics")
-        if not isinstance(lyrics, str) or not lyrics.strip():
-            synced = row.get("syncedLyrics")
-            lyrics = re.sub(r"(?m)^(?:\[\d+:\d+(?:[.:]\d+)?\])+", "", synced) if isinstance(synced, str) else ""
-        lyrics = lyrics.replace("\r\n", "\n").strip()
+        lyrics = provider_text(row)
         source_id = row.get("id")
-        if 0 < len(lyrics) <= MAX_LYRICS and type(source_id) is int and source_id > 0:
-            matches.setdefault(lyrics, SourceLyrics(lyrics, f"https://lrclib.net/api/get/{source_id}"))
+        if lyrics and type(source_id) is int and source_id > 0:
+            key = plain_key(lyrics)
+            if key and (key not in matches or lyrics.startswith("[")):
+                matches[key] = SourceLyrics(lyrics, f"https://lrclib.net/api/get/{source_id}")
     return next(iter(matches.values())) if len(matches) == 1 else None
 
 
-def lookup_lyrics(file_name: str, artist: str, duration: int, *, alternate_title: str | None = None) -> SourceLyrics | None:
-    title = track_title(file_name, artist)
-    if not normalized(title) or not normalized(artist):
-        return None
-    query = urlencode({"track_name": title, "artist_name": artist})
-    raw, _ = read_source(f"https://lrclib.net/api/search?{query}", "application/json", 2_000_000)
+def search_rows(**params) -> list:
+    raw, _ = read_source("https://lrclib.net/api/search?" + urlencode(params), "application/json", 2_000_000)
     rows = json.loads(raw)
     if not isinstance(rows, list):
         raise ValueError("Unexpected LRCLIB response")
+    return rows[:30]
+
+
+def match_full_name(rows, title: str, artist: str, duration: int) -> SourceLyrics | None:
+    """Recover reversed or misplaced separators only for an inferred artist."""
+    expected = normalized(artist + " " + title)
+    identities = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        performer, name = row.get("artistName"), row.get("trackName")
+        if not isinstance(performer, str) or not isinstance(name, str) or not useful(performer) or not useful(name):
+            continue
+        if expected not in (normalized(performer + " " + name), normalized(name + " " + performer)):
+            continue
+        item = match_lrclib([row], name, performer, duration)
+        if item:
+            identities[(normalized(performer), normalized(name), plain_key(item.text))] = SourceLyrics(
+                item.text, item.url, performer)
+    return next(iter(identities.values())) if len(identities) == 1 else None
+
+
+def lookup_lyrics(file_name: str, artist: str, duration: int, *, alternate_title: str | None = None,
+                  inferred: bool = False) -> SourceLyrics | None:
+    artist = clean(artist)
+    title = track_title(file_name, artist)
+    if not normalized(title) or not useful(artist):
+        return None
+    rows = search_rows(track_name=title, artist_name=artist)
     match = match_lrclib(rows, title, artist, duration)
     if match:
         return match
@@ -250,11 +319,11 @@ def lookup_lyrics(file_name: str, artist: str, duration: int, *, alternate_title
     # performer. Keep the same strict version checks on both result sets.
     if alternate_title and normalized(alternate_title) != normalized(title):
         title = alternate_title
-        query = urlencode({"track_name": title, "artist_name": artist})
+        candidates = search_rows(track_name=title, artist_name=artist)
     elif rows:
-        return None
+        return match_full_name(rows, title, artist, duration) if inferred else None
     else:
-        query = urlencode({"q": normalized(artist + " " + title)})
-    raw, _ = read_source(f"https://lrclib.net/api/search?{query}", "application/json", 2_000_000)
-    candidates = json.loads(raw)
-    return match_lrclib(candidates, title, artist, duration) if isinstance(candidates, list) else None
+        candidates = search_rows(q=normalized(artist + " " + title))
+    if inferred:
+        return match_full_name(candidates, title, artist, duration)
+    return match_lrclib(candidates, title, artist, duration)

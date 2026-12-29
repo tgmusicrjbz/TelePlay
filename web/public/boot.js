@@ -198,6 +198,7 @@
   const watchStyle = link => {
     link.addEventListener('load', () => {
       if (rootHasContent()) finishReady();
+      else if (link === stylesheet && !stylesReady()) retryStyle();
     }, { once: true });
     link.addEventListener('error', retryStyle, { once: true });
   };
@@ -205,10 +206,15 @@
     const initialStyle = stylesheet;
     watchStyle(initialStyle);
     const recheckInitialStyle = () => {
-      if (stylesheet === initialStyle) retryStyle();
+      if (document.readyState !== 'loading' && stylesheet === initialStyle) retryStyle();
     };
+    // The deferred entry waits for blocking CSS, but Telegram and other
+    // third-party resources can delay window.load long after a CSS failure.
     if (document.readyState === 'complete') recheckInitialStyle();
-    else window.addEventListener('load', recheckInitialStyle, { once: true });
+    else {
+      document.addEventListener('DOMContentLoaded', recheckInitialStyle, { once: true });
+      window.addEventListener('load', recheckInitialStyle, { once: true });
+    }
   }
   window.addEventListener('error', event => {
     const script = event.target;

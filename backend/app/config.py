@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     # Authorized Users (optional - comma separated IDs)
     auth_users_str: str = Field("", alias="AUTH_USERS")
     admin_users_str: str = Field("", alias="ADMIN_USERS")
+    acoustid_client_key: SecretStr = Field(default=SecretStr(""), alias="ACOUSTID_CLIENT_KEY")
     kashoob_lyrics_users_str: str = Field("", alias="KASHOOB_LYRICS_USERS")
 
     def can_attach_kashoob_lyrics(self, telegram_id: int) -> bool:

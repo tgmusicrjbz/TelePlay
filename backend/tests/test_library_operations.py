@@ -364,7 +364,8 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                  patch("app.lyrics_sources.read_source", side_effect=responses) as fetch:
                 result = await streaming.get_audio_info(song.id, Request({"type":"http","headers":[]}),
                                                         Response(), db, owner, lookup=True)
-            self.assertIn("track_name=havaye+eshgh", fetch.call_args.args[0])
+            self.assertIn("track_name=havaye+eshgh", fetch.call_args_list[0].args[0])
+            self.assertIn("q=ali+montazeri+havaye+eshgh", fetch.call_args_list[1].args[0])
             self.assertEqual(result["lyrics"], "sample")
             await db.refresh(song, ["custom_lyrics", "artist"])
             self.assertEqual((song.custom_lyrics, song.artist), ("sample", "Ali Montazeri"))
@@ -410,6 +411,23 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 lookup.assert_called_once_with("Havaye Eshgh", "Ali Montazeri", 150, alternate_title="havaye eshgh")
             await db.refresh(song, ["custom_lyrics", "artist"])
             self.assertEqual((song.custom_lyrics, song.artist), ("test", "Ali Montazeri"))
+
+    async def test_lyrics_reuses_only_an_identical_visible_file_and_keeps_manual_edits(self):
+        from app.lyrics_worker import backfill_one
+        async with async_session() as db:
+            original, copy, hidden = (self.make_file(self.user_id, self.folder_id, n) for n in (982, 983, 984))
+            for song in (original, copy, hidden):
+                song.file_type, song.duration, song.file_unique_id = "audio", 150, "same-audio"
+            original.custom_lyrics = "confirmed"
+            hidden.custom_lyrics, hidden.is_hidden = "private", True
+            db.add_all([original, copy, hidden])
+            await db.commit()
+            with patch("app.lyrics_worker.lookup_lyrics") as remote:
+                self.assertTrue(await backfill_one(copy, performer="artist", title="title"))
+                await db.refresh(copy, ["custom_lyrics"])
+                self.assertEqual(copy.custom_lyrics, "confirmed")
+                self.assertFalse(await backfill_one(original, performer="artist", title="title"))
+                remote.assert_not_called()
 
     async def test_foreground_lyrics_only_updates_the_requested_track(self):
         from app.lyrics_sources import SourceLyrics
@@ -707,6 +725,9 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(metadata["tags"], ["تبلیغ", "دستی"])
 
     async def asyncSetUp(self):
+        # Another test module may have imported app.database before our environment override.
+        self.assertEqual(engine.dialect.name, "sqlite")
+        self.assertEqual(Path(engine.url.database).resolve(), (Path(_temp.name) / "library.sqlite").resolve())
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.drop_all)
             await connection.run_sync(Base.metadata.create_all)

@@ -636,6 +636,7 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
 };
 
 export interface AudioInfo {
+    acoustid_configured?:boolean;
     custom?: boolean;
     source_url?: string;
     can_attach_kashoob?: boolean;
@@ -2047,7 +2048,7 @@ export const useSTTJobs = (enabled=true) => useQuery<STTJobStatus[]>({
     refetchInterval:query=>(query.state.data||[]).some(job=>!['done','error','cancelled'].includes(job.state))?1500:false,
 });
 export const useCreateSTTJob = () => { const queryClient=useQueryClient(); return useMutation({
-    mutationFn:async(payload:{file_id:number;title:string;prompt?:string;post_prompts?:string[];folder_id?:number|null;output_mode:'temporary'|'save'})=>(await api.post<{job_id:string;queue_position:number;message:string}>('/stt/jobs',payload)).data,
+    mutationFn:async(payload:{file_id:number;title:string;lyrics_mode?:boolean;prompt?:string;post_prompts?:string[];folder_id?:number|null;output_mode:'temporary'|'save'})=>(await api.post<{job_id:string;queue_position:number;message:string}>('/stt/jobs',payload)).data,
     onSuccess:(result,payload)=>{queryClient.setQueryData<STTJobStatus[]>(['stt-jobs'],current=>{if(current?.some(job=>job.id===result.job_id))return current;const queued={id:result.job_id,title:payload.title,state:'queued',message:'منتظر نوبت',progress:0,created_at:new Date().toISOString(),source_file_id:payload.file_id,output_mode:payload.output_mode} as STTJobStatus;return[queued,...(current||[])]});queryClient.invalidateQueries({queryKey:['stt-jobs']});queryClient.invalidateQueries({queryKey:['tts-settings']});},
 }); };
 export const useCancelSTTJob = () => { const queryClient=useQueryClient(); return useMutation({

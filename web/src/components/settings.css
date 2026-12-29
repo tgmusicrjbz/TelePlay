@@ -76,7 +76,7 @@ body:has(.modal-surface .speech-editor) .komod-side-rail { visibility: hidden; }
 :root .settings-page .settings-tabs.sticky {
     top: 0;
     background-color: var(--ny-bg-color, rgb(var(--dark-950)));
-    box-shadow: 0 -1rem 0 1rem var(--ny-bg-color, rgb(var(--dark-950)));
+    box-shadow: none;
     isolation: isolate;
 }
 .settings-page .settings-tabs button { white-space: nowrap; }

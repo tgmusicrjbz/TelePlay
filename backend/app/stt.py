@@ -92,6 +92,10 @@ def normalize_transcript(markdown: str, *, keep_timestamps: bool = False) -> str
         prose.clear()
 
     for line in lines:
+        if keep_timestamps and TIMESTAMP_PREFIX.match(line):
+            flush_prose()
+            blocks.append(line)
+            continue
         if not line:
             flush_prose()
             continue
@@ -121,6 +125,22 @@ def probe_media_duration(path: Path) -> int:
         return max(0, int(float(result.stdout.strip() or 0)))
     except (OSError, ValueError, subprocess.SubprocessError):
         return 0
+
+
+def enhance_singing(path: Path, destination: Path) -> bool:
+    """Lightweight center-channel emphasis. Never alter the stored original."""
+    if not shutil.which("ffmpeg"):
+        return False
+    try:
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-y", "-v", "error", "-threads", "1", "-filter_threads", "1",
+            "-protocol_whitelist", "file", "-i", str(path), "-vn", "-t", "481",
+            "-af", "aformat=channel_layouts=stereo,dialoguenhance,pan=mono|c0=FC,highpass=f=90,lowpass=f=7500",
+            "-ar", "16000", "-b:a", "64k", str(destination),
+        ], timeout=35, check=True, capture_output=True)
+        return destination.stat().st_size > 1024
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def split_long_media(path: Path, directory: Path, duration: int, segment_seconds: int = STT_SEGMENT_SECONDS, force: bool = False) -> list[Path]:
@@ -594,6 +614,7 @@ class STTJob:
     id: str = ""
     output_metadata: dict | None = None
     private_message_id: int | None = None
+    lyrics_mode: bool = False
 
 
 class STTQueue:
@@ -646,7 +667,7 @@ class STTQueue:
                 delete_telegram_source=bool(payload.get("delete_telegram_source", True)),
                 stt_model=str(payload.get("stt_model") or settings.gemini_stt_model),
                 text_model=str(payload.get("text_model") or "gemini-3.8-flash"),
-                stt_mode=str(payload.get("stt_mode") or "verbatim"),
+                stt_mode=str(payload.get("stt_mode") or "verbatim"), lyrics_mode=bool(payload.get("lyrics_mode")),
                 private_message_id=payload.get("private_message_id"),
                 output_metadata=payload.get("output_metadata"),
                 output_caption=payload.get("output_caption"), status_chat_id=payload.get("status_chat_id"),
@@ -690,7 +711,7 @@ class STTQueue:
             "output_metadata": job.output_metadata,
             "stt_model": job.stt_model,
             "text_model": job.text_model,
-            "stt_mode": job.stt_mode,
+            "stt_mode": job.stt_mode, "lyrics_mode": job.lyrics_mode,
         }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         for existing_id, status in self.statuses.items():
             if status.get("user_id") == job.user_id and status.get("fingerprint") == fingerprint and status.get("state") not in TERMINAL_STATES:
@@ -708,7 +729,7 @@ class STTQueue:
                      "private_message_id": job.private_message_id,
                      "cleanup_source": job.cleanup_source, "stt_model": job.stt_model,
                      "delete_telegram_source": job.delete_telegram_source,
-                     "text_model": job.text_model, "stt_mode": job.stt_mode,
+                     "text_model": job.text_model, "stt_mode": job.stt_mode, "lyrics_mode": job.lyrics_mode,
                      "output_metadata": job.output_metadata, "output_caption": job.output_caption, "status_chat_id": job.status_chat_id,
                      "status_message_id": job.status_message_id,
                      "request_message_id": job.request_message_id, "fingerprint": fingerprint},
@@ -855,6 +876,12 @@ class STTQueue:
                     raise RuntimeError("دریافت فایل از فضای ذخیره‌سازی انجام نشد.")
                 media_path = Path(downloaded)
                 mime_type = "audio/mp4" if has_audio_variant else source.mime_type or mimetypes.guess_type(media_path.name)[0] or "audio/ogg"
+                if job.lyrics_mode:
+                    self.statuses[job.id].update(message="تقویت صدای خواننده", progress=25)
+                    await self._persist_status(job.id)
+                    focused = Path(directory) / "voice.mp3"
+                    if await asyncio.to_thread(enhance_singing, media_path, focused):
+                        media_path, mime_type = focused, "audio/mpeg"
                 media_size = media_path.stat().st_size
                 use_worker = worker_can_transcribe and (media_size <= MAX_FILE_BYTES or not provider.api_keys)
                 if use_worker and mime_type == "application/octet-stream":
@@ -897,7 +924,7 @@ class STTQueue:
                 hydrogen = provider.stt_model == "gemini-4-hydrogen"
                 segment_seconds = 8 * 60 if hydrogen else STT_SEGMENT_SECONDS
                 segments = []
-                if not use_worker and (not hydrogen or source_duration > segment_seconds):
+                if not use_worker and not job.lyrics_mode and (not hydrogen or source_duration > segment_seconds):
                     segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration, segment_seconds)
                 needs_compression = (
                     (media_size > MAX_FILE_BYTES or (async_worker and needs_audio_extraction))
@@ -989,6 +1016,8 @@ class STTQueue:
                 markdown = await provider.refine_text(markdown, instruction)
             timestamp_prompt = "\n".join([job.prompt, *(job.post_prompts or [])])
             markdown = normalize_transcript(markdown, keep_timestamps=prompt_requests_timestamps(timestamp_prompt))
+            if job.lyrics_mode:
+                markdown = re.sub(r"\n+(?=\[\d+:)", "\n", markdown)
             if job.output_mode == "temporary":
                 if job.telegram_id:
                     with tempfile.TemporaryDirectory(prefix="komod-stt-preview-") as directory:

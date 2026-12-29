@@ -222,9 +222,9 @@ function CaptionEditor({file,close}:{file:TelegramFile;close:()=>void}){
     </form>;
 }
 
-export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCaption, onEditCaption, onEditLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCaption, onEditCaption, onEditLyrics, onSearchLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
     editingCaption?:boolean; onEditCaption?:(editing:boolean)=>void;
-    editor?:React.ReactNode; captionFile?:TelegramFile; onEditLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
+    editor?:React.ReactNode; captionFile?:TelegramFile; onEditLyrics?:()=>void; onSearchLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
     time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
     const [showLyrics, setShowLyrics] = useState(Boolean(lyricsFirst||lyrics||!text));
@@ -252,6 +252,7 @@ export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCap
                 {onEditLyrics&&<button type="button" className="btn-secondary min-h-11 flex-1" onClick={onEditLyrics}>
                     {lyrics?'ویرایش متن':'افزودن متن'} و همگام‌سازی
                 </button>}
+                {!lyrics&&!loading&&onSearchLyrics&&<button type="button" className="btn-secondary min-h-11" onClick={onSearchLyrics}>جست‌وجوی بیشتر</button>}
                 {!lyrics&&!loading&&onRetry&&<button type="button" className="min-h-11 px-2 text-primary-200" onClick={onRetry}>تلاش دوباره</button>}
             </div>}
             {displayingLyrics&&lyrics&&onSeek?<SyncedText text={lyrics} time={time} seek={onSeek}/>:

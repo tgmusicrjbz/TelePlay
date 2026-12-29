@@ -183,15 +183,29 @@ await previous.put('/boot.js', new Response('stale', { headers: { 'Content-Type'
 stores.clear();
 stores.set('komod-shell-previous', previous);
 stores.set(shellNames[0], current);
-const requestResource = (path, destination) => new Promise(resolve => {
+const requestResource = (path, destination, referrer = '') => new Promise(resolve => {
     listeners.get('fetch')({
-        request: { method: 'GET', mode: destination === 'document' ? 'navigate' : 'cors', destination, url: origin + path },
+        request: { method: 'GET', mode: destination === 'document' ? 'navigate' : 'cors', destination, referrer, url: origin + path },
         respondWith: resolve, waitUntil() {},
     });
 });
 if ((await (await requestResource('/boot.js', 'script')).text()) === 'stale') throw new Error('Stale boot script');
 if (!(await requestResource('/?recover=1', 'document')).ok) throw new Error('Recovery lost offline navigation');
 networkOnline = true;
+for (const type of ['style', 'script']) {
+    const asset = coreAssets.find(name => name.endsWith(type === 'style' ? '.css' : '.js'));
+    const expected = await (await current.match(asset)).text();
+    await current.put(asset, new Response('broken', { headers: { 'Content-Type': type === 'style' ? 'text/css' : 'text/javascript' } }));
+    const retry = type === 'style' ? asset + '?retry=1' : asset;
+    const referrer = type === 'style' ? origin : origin + '/?recover=1';
+    const fresh = await requestResource(retry, type, referrer);
+    if (await fresh.text() !== expected) throw new Error('Recovery reused broken ' + type);
+    networkOnline = false;
+    for (const url of [origin, origin + '/?recover=2']) {
+        if (await (await requestResource(asset, type, url)).text() !== expected) throw new Error('Offline repair failed for ' + type);
+    }
+    networkOnline = true;
+}
 const originalOpen = cacheStorage.open;
 cacheStorage.open = async () => { throw new Error('Storage disabled'); };
 try {

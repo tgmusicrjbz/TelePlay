@@ -30,6 +30,7 @@ class STTCreate(BaseModel):
     post_prompts: list[str] = Field(default_factory=list, max_length=5)
     folder_id: int | None = None
     output_mode: Literal["temporary", "save"] = "save"
+    lyrics_mode: bool = False
 
 
 class STTRefine(BaseModel):
@@ -106,6 +107,17 @@ async def enqueue_stt_job(
     source = (await db.execute(select(File).where(File.id == payload.file_id, File.user_id == current_user.id))).scalar_one_or_none()
     if source is None or source.file_type not in {"audio", "video"}:
         raise HTTPException(status_code=404, detail="فایل صوتی یا ویدیویی پیدا نشد.")
+    if payload.lyrics_mode:
+        if source.file_type != "audio" or source.is_hidden or source.pending_review:
+            raise HTTPException(status_code=404, detail="آهنگ در دسترس نیست.")
+        if not (0 < (source.duration or 0) <= 480) or payload.output_mode != "temporary":
+            raise HTTPException(status_code=422, detail="تقویت صدای خواننده برای آهنگ‌های تا ۸ دقیقه با مدت مشخص فعال است.")
+        if personal_keys or stt_queue.provider.api_keys:
+            payload = payload.model_copy(update={"prompt": (
+                "زبان اجرا را از صدا تشخیص بده. فقط کلام شنیده‌شده را به زبان اصلی بنویس. "
+                "هر سطر را جداگانه با زمان‌بندی LRC و ارقام لاتین مثل [00:12.34] شروع کن. "
+                "سطر نامفهوم را حدس نزن، تکرارهای شنیده‌شده را حفظ کن و توضیح اضافه نده."
+            )})
     folder_id = payload.folder_id if payload.output_mode == "save" else None
     if folder_id is not None and (await db.execute(select(Folder.id).where(Folder.id == folder_id, Folder.user_id == current_user.id))).scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="کشوی مقصد پیدا نشد.")
@@ -136,7 +148,7 @@ async def enqueue_stt_job(
         folder_id=folder_id, prompt=payload.prompt.strip(), post_prompts=post_prompts,
         output_mode=payload.output_mode, api_keys=personal_keys, telegram_id=output_chat_id,
         stt_model=stt_model, text_model=text_model,
-        stt_mode=preferences["stt_mode"],
+        stt_mode=preferences["stt_mode"], lyrics_mode=payload.lyrics_mode,
     )
     position = await stt_queue.enqueue(job)
     remaining = max(0, usage.stt_daily_limit-usage.stt_used_today) if usage.stt_daily_limit else None

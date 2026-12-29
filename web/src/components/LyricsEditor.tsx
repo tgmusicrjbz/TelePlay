@@ -1,11 +1,13 @@
 import { toPersianDigits } from '../lib/uiText';
 import { AutoTextarea } from './AutoTextarea';
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, Mic2, Pause, Play, Timer } from 'lucide-react';
 import { api, formatDuration, useCreateSTTJob, useSTTJobs, type AudioInfo, type TelegramFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { parseLines, stamp } from '../lib/timedText';
+
+const LyricsSearch=lazy(()=>import('./LyricsSearch'));
 
 type Playback={
     time:number; duration:number; playing:boolean;
@@ -14,6 +16,7 @@ type Playback={
 
 function Transcript({file,insert}:{file:TelegramFile;insert:(text:string)=>void}){
     const create=useCreateSTTJob();
+    const [lyricsMode,setLyricsMode]=useState(false);
     const jobs=useSTTJobs();
     const job=jobs.data?.find(entry=>entry.source_file_id===file.id&&entry.output_mode!=='save'&&
         (!create.data||entry.id===create.data.job_id));
@@ -24,10 +27,12 @@ function Transcript({file,insert}:{file:TelegramFile;insert:(text:string)=>void}
             <strong className="flex items-center gap-2 text-sm"><Mic2 size={17}/>رونوشت صدا</strong>
             {running?<span role="status">{toPersianDigits(job.message||'')} · {job.progress.toLocaleString('fa-IR')}٪</span>:
                 <button type="button" className="btn-secondary min-h-11" disabled={create.isPending||jobs.isLoading}
-                    onClick={()=>create.mutate({file_id:file.id,title:('رونوشت '+file.file_name).slice(0,180),output_mode:'temporary'})}>
+                    onClick={()=>create.mutate({file_id:file.id,lyrics_mode:lyricsMode,title:('رونوشت '+file.file_name).slice(0,180),output_mode:'temporary'})}>
                     {create.isPending?'در حال ثبت…':'تبدیل گفتار به متن'}
                 </button>}
         </div>
+        {!file.is_hidden&&!!file.duration&&file.duration<=480&&<label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={lyricsMode} disabled={!!running||create.isPending}
+            onChange={event=>setLyricsMode(event.target.checked)} className="h-5 w-5 accent-primary-500"/>تقویت صدای خواننده و درخواست زمان‌بندی سطرها</label>}
         {jobs.isError&&<button type="button" className="text-primary-200" onClick={()=>void jobs.refetch()}>دریافت وضعیت انجام نشد. تلاش دوباره</button>}
         {create.isError&&<p role="alert" className="text-red-300">{typeof detail==='string'?detail:'ثبت درخواست انجام نشد. دوباره تلاش کن.'}</p>}
         {job?.state==='error'&&<p role="alert" className="text-red-300">{toPersianDigits(job.message||'')}</p>}
@@ -72,10 +77,11 @@ function TimingEditor({playback,text,change}:{playback:Playback;text:string;chan
     </div>;
 }
 
-export default function LyricsEditor({file,info,onSaved,onCancel,playback,caption=file.description}:{file:TelegramFile;caption?:string|null;info?:AudioInfo;onSaved?:()=>void;onCancel?:()=>void;playback?:Playback}){
+export default function LyricsEditor({file,info,onSaved,onCancel,playback,caption=file.description,startSearch=false}:{file:TelegramFile;startSearch?:boolean;caption?:string|null;info?:AudioInfo;onSaved?:()=>void;onCancel?:()=>void;playback?:Playback}){
     const [edited,setDraft]=useState<string|null>(null);
     const draft=edited??(playback?info?.lyrics||'':null);
     const [timing,setTiming]=useState(false);
+    const [searching,setSearching]=useState(startSearch);
     const [transcribing,setTranscribing]=useState(false);
     const client=useQueryClient();
     const toast=useAppStore(state=>state.addToast);
@@ -112,7 +118,13 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
         </button>
     </div>;
     const tooLong=draft.trim().length>50000;
-    return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!tooLong)save.mutate(draft.trim()||null)}}>
+    return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!searching&&!tooLong)save.mutate(draft.trim()||null)}}>
+        {!timing&&!file.is_hidden&&file.id>0&&<button type="button" className="btn-secondary min-h-11 w-full text-sm"
+            aria-expanded={searching} onClick={()=>{setSearching(!searching);setTranscribing(false)}}>
+            {searching?'بازگشت به ویرایش':'جست‌وجوی متن و تشخیص آهنگ'}</button>}
+        {searching?<Suspense fallback={<p role="status">در حال آماده‌سازی جست‌وجو…</p>}>
+            <LyricsSearch id={file.id} info={info} choose={text=>{setDraft(text);setSearching(false)}}/>
+        </Suspense>:<>
         {!timing&&<div className="flex flex-wrap gap-2 text-sm">
             <button type="button" aria-expanded={transcribing} className={`btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap ${transcribing?'app-control-selected':''}`}
                 onClick={()=>setTranscribing(value=>!value)}><Mic2 size={16}/>رونوشت صدا</button>
@@ -142,5 +154,6 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
             <button type="submit" className="btn-primary flex-1" disabled={reading||save.isPending||tooLong||(!draft.trim()&&!info?.custom)}>{draft.trim()||!info?.custom?'ذخیره متن':'حذف متن دستی'}</button>
             <button type="button" className="btn-secondary" disabled={save.isPending} onClick={()=>{setDraft(null);onCancel?.()}}>انصراف</button>
         </div>
+        </>}
     </form>;
 }

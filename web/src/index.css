@@ -240,7 +240,16 @@ body {
   .settings-tabs { scrollbar-width: none; }
   .settings-tabs::-webkit-scrollbar { display: none; }
   :root .settings-tabs.settings-categories { gap: 0; padding: 4px; }
-  .settings-categories button { flex: 1 0 40px; justify-content: center; padding-inline: 0; }
+  .settings-tabs.settings-categories button {
+    flex: 1 0 46px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 54px;
+    padding-inline: 0;
+    font-size: 11px;
+    line-height: 1.5;
+  }
   .settings-categories button > svg { width: 20px; height: 20px; }
 }
 .komod-dock-item[data-section="files"] .komod-dock-label { display: none; }

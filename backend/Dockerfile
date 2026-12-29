@@ -13,7 +13,7 @@ WORKDIR /app
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
+    ffmpeg libchromaprint-tools \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels

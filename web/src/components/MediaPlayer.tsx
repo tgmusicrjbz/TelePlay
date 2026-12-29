@@ -693,7 +693,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
     const { data: audioInfo, isFetching: fetchingArtist, isError: textError, refetch: retryAudio } = useAudioInfo(file,showCaption&&!isVideo);
-    const [editingText,setEditingText]=useState<'lyrics'|'caption'|null>(null);
+    const [editingText,setEditingText]=useState<'lyrics'|'search'|'caption'|null>(null);
     useEffect(()=>setEditingText(null),[playbackEntryKey,isMinimized,showCaption]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
     const artistPlaceholder=!artist&&fetchingArtist?<span aria-label="دریافت نام خواننده" role="status"
@@ -2158,9 +2158,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
                 onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>setEditingText('lyrics'):undefined}
+                onSearchLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0&&!file.is_hidden?()=>setEditingText('search'):undefined}
                 editingCaption={editingText==='caption'}
                 onEditCaption={editing=>setEditingText(editing?'caption':null)}
-                editor={editingText==='lyrics'&&<LyricsEditor key={file.id} file={file} caption={caption} info={audioInfo}
+                editor={(editingText==='lyrics'||editingText==='search')&&<LyricsEditor key={file.id} startSearch={editingText==='search'} file={file} caption={caption} info={audioInfo}
                     onSaved={()=>setEditingText(null)} onCancel={()=>setEditingText(null)}
                     playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>}
                 captionFile={!isVideo&&!readOnlyWorkspace&&file.id>0?(extendedFile?.id===file.id?extendedFile:file):undefined}

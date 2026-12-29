@@ -74,7 +74,7 @@ export function compactClasses(sourceFiles) {
             }
         },
         renderChunk(code,chunk) {
-            if (!code.includes('className') || !aliases.size) return
+            if (!aliases.size) return
             const file = ts.createSourceFile(chunk.fileName,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS)
             const literals = new Map()
             const propNames = new Map()
@@ -117,9 +117,9 @@ export function compactClasses(sourceFiles) {
                     }
                 }
             }
-            // Share frequent property names within application chunks. Keep
-            // vendor initialization and public object shapes unchanged.
-            const application = !chunk.name?.endsWith('-vendor') && chunk.name!=='markdown-parser'
+            // Intern repeated property names in each chunk, including dependencies.
+            // Keep the original public keys and leave dependency class names alone.
+            const vendor = chunk.name?.endsWith('-vendor') || chunk.name==='markdown-parser'
             function property(key,start,end) {
                 if(key.length<5 || key==='__proto__')return
                 if(!propNames.has(key))propNames.set(key,[])
@@ -128,17 +128,16 @@ export function compactClasses(sourceFiles) {
             function visit(node){
                 if(ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name)||ts.isStringLiteral(node.name))){
                     const key=node.name.text
-                    if(application || ['className','children','onClick','disabled','onChange'].includes(key))
-                        property(key,node.name.getStart(file),node.name.end)
+                    property(key,node.name.getStart(file),node.name.end)
                 }
-                if(application && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)){
+                if(ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)){
                     // obj.key -> obj[k], obj?.key -> obj?.[k]. Leave comments,
                     // numeric receivers and nonstandard punctuation alone.
                     const start=node.name.getStart(file)-(node.questionDotToken?0:1)
                     if(!ts.isNumericLiteral(node.expression) && (node.questionDotToken || code[start]==='.'))
                         property(node.name.text,start,node.name.end)
                 }
-                if(ts.isPropertyAssignment(node) && node.name.text==='className') return expression(node.initializer)
+                if(!vendor && ts.isPropertyAssignment(node) && node.name.text==='className') return expression(node.initializer)
                 if(ts.isStringLiteral(node) && node.text.length>=3){
                     const parent=node.parent
                     const property = ts.isPropertyAssignment(parent) && parent.initializer===node

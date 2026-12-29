@@ -58,7 +58,8 @@ async function fetchShellResource(input, consume, timeout = 12000, alternate = f
           mode:'cors', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
           integrity:digest, signal:controller.signal,
         })
-      : await fetch(input, { cache: digest ? 'default' : 'no-store', signal: controller.signal });
+      : await fetch(input, { cache: digest && !url.searchParams.has('retry') && input.cache !== 'reload' ? 'default' : 'no-store',
+          ...(digest && input.mode !== 'no-cors' ? { integrity: digest } : {}), signal: controller.signal });
     return await consume(response);
   } catch (error) {
     if (!mirror || alternate || error?.name === 'QuotaExceededError') throw error;
@@ -288,27 +289,39 @@ self.addEventListener('fetch', event => {
     || url.pathname === '/manifest.webmanifest';
   if (!isStaticAsset) return;
 
+  const critical = request.destination === 'script' || request.destination === 'style';
+  const repairing = critical && (url.searchParams.has('retry')
+    || (request.referrer && new URL(request.referrer).searchParams.has('recover')));
+  // Repair the original key so the next normal launch also gets the fresh CSS.
+  const cacheKey = repairing && url.pathname.startsWith('/assets/') && url.searchParams.has('retry')
+    ? url.pathname : request;
   const response = (async () => {
+    let fallback;
     try {
       // Global CacheStorage.match searches oldest first, which can return
       // the previous release's unversioned boot.js after an update.
-      const current = await (await caches.open(CACHE_NAME)).match(request);
-      if (validAsset(url.pathname, current)) return { result: current };
-      if (url.pathname.startsWith('/assets/') || (url.pathname === '/boot.js' && url.searchParams.has('v'))) {
-        const previous = await caches.match(request);
-        if (validAsset(url.pathname, previous)) return { result: previous };
+      const current = await (await caches.open(CACHE_NAME)).match(cacheKey);
+      if (validAsset(url.pathname, current)) fallback = current;
+      else if (url.pathname.startsWith('/assets/') || (url.pathname === '/boot.js' && url.searchParams.has('v'))) {
+        const previous = await caches.match(cacheKey);
+        if (validAsset(url.pathname, previous)) fallback = previous;
       }
     } catch { /* Serve from the network even when cache access fails. */ }
 
-    const critical = request.destination === 'script' || request.destination === 'style';
-    const result = critical ? await fetchShellResource(request, async resource => {
+    if (fallback && !repairing) return { result: fallback };
+    const input = repairing ? new Request(request, { cache: 'reload' }) : request;
+    const result = critical ? await fetchShellResource(input, async resource => {
       if (!validAsset(url.pathname, resource)) throw new Error('Invalid application resource');
       await resource.clone().arrayBuffer();
       return resource;
-    }, 18000) : await fetch(request);
+    }, repairing ? 8000 : 18000).catch(error => {
+      if (fallback) return fallback;
+      throw error;
+    }) : await fetch(request);
+    if (result === fallback) return { result };
     if (!validAsset(url.pathname, result)) return { result };
     const copy = result.clone();
-    const saved = caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => undefined);
+    const saved = caches.open(CACHE_NAME).then(cache => cache.put(cacheKey, copy)).catch(() => undefined);
     return { result, saved };
   })();
   event.respondWith(response.then(({ result }) => result));
