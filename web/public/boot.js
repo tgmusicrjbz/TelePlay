@@ -102,10 +102,10 @@
     if (spinner) spinner.style.display = loading ? 'block' : 'none';
     bootStatus.style.display = 'flex';
   };
-  const rootHasContent = () => {
-    const root = document.getElementById('root');
-    return Boolean(root?.childElementCount && !root.querySelector('[data-komod-boot]'));
-  };
+  const root = document.getElementById('root');
+  const stylesReady = () => Boolean(root && getComputedStyle(root).getPropertyValue('--komod-shell-styles').trim() === 'ready');
+  const rootHasContent = () => Boolean(root?.childElementCount
+    && !root.querySelector('[data-komod-boot]') && stylesReady());
   const finishReady = () => {
     if (ready) return;
     ready = true;
@@ -114,29 +114,9 @@
     if (recovery) recovery.style.display = 'none';
     window.dispatchEvent(new Event('komod-app-ready'));
   };
-  const root = document.getElementById('root');
   if (root && 'MutationObserver' in window) {
     rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
     rootObserver.observe(root, { childList: true, subtree: true });
-  }
-  // A stalled render-blocking stylesheet can also hold back module
-  // execution. Retry it independently and release the parser's original link.
-  const stylesheet = document.querySelector('link[rel="stylesheet"][href^="/assets/index-"]');
-  if (stylesheet) {
-    const retryStyle = () => {
-      if (!stylesheet.isConnected || !navigator.onLine) return;
-      // Chromium can expose an empty CSSStyleSheet for a failed request.
-      try { if (stylesheet.sheet?.cssRules.length) return; }
-      catch { /* An unreadable same-origin stylesheet should also be retried. */ }
-      const replacement = stylesheet.cloneNode();
-      const url = new URL(stylesheet.href);
-      url.searchParams.set('retry', '1');
-      replacement.href = url.href;
-      stylesheet.replaceWith(replacement);
-    };
-    stylesheet.addEventListener('error', retryStyle, { once: true });
-    if (document.readyState === 'complete') retryStyle();
-    else window.addEventListener('load', retryStyle, { once: true });
   }
   if (rootHasContent()) { finishReady(); return; }
   const recoverApplication = async (silent = false) => {
@@ -196,6 +176,40 @@
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
+
+  // The stylesheet itself reveals the app. A React mount alone can happen
+  // even when Chromium has dropped the stylesheet and shows unstyled HTML.
+  let stylesheet = document.querySelector('link[rel="stylesheet"][href^="/assets/index-"]');
+  let styleAttempts = 0;
+  const retryStyle = () => {
+    if (!stylesheet?.isConnected || stylesReady() || !navigator.onLine) return;
+    if (styleAttempts >= 2) {
+      void recoverApplication(true);
+      return;
+    }
+    const replacement = stylesheet.cloneNode();
+    const url = new URL(stylesheet.href);
+    url.searchParams.set('retry', String(++styleAttempts));
+    replacement.href = url.href;
+    watchStyle(replacement);
+    stylesheet.replaceWith(replacement);
+    stylesheet = replacement;
+  };
+  const watchStyle = link => {
+    link.addEventListener('load', () => {
+      if (rootHasContent()) finishReady();
+    }, { once: true });
+    link.addEventListener('error', retryStyle, { once: true });
+  };
+  if (stylesheet) {
+    const initialStyle = stylesheet;
+    watchStyle(initialStyle);
+    const recheckInitialStyle = () => {
+      if (stylesheet === initialStyle) retryStyle();
+    };
+    if (document.readyState === 'complete') recheckInitialStyle();
+    else window.addEventListener('load', recheckInitialStyle, { once: true });
+  }
   window.addEventListener('error', event => {
     const script = event.target;
     if (script instanceof HTMLScriptElement && script.type === 'module' && !ready && !storageBlocked) {

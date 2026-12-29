@@ -23,6 +23,7 @@
     <!-- Keep recovery usable even when the hashed application stylesheet is the broken asset. -->
     <style>
       html,body{min-height:100%;background:#070b16;color:#f8fafc}body{margin:0;font-family:Vazirmatn,Tahoma,system-ui,-apple-system,sans-serif}
+      #root{visibility:hidden}
       .komod-startup-status{display:none;position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom,0px));z-index:2147483646;transform:translateX(-50%);align-items:center;gap:9px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:11px 14px;border:1px solid #a855f733;border-radius:14px;color:#e2e8f0;background:#0f172af2;box-shadow:0 18px 45px #0009;font-size:12px;line-height:1.7;text-align:center;white-space:normal;backdrop-filter:blur(18px)}
       .komod-boot-spinner{width:16px;height:16px;flex:0 0 auto;border:2px solid #d8b4fe;border-top-color:transparent;border-radius:999px;animation:komod-spin .8s linear infinite}
       #komod-recovery:disabled{cursor:wait;opacity:.82}#komod-recovery .komod-boot-spinner{width:17px;height:17px}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'vite';
+import { JSDOM } from 'jsdom';
 import { compactClasses } from './compact-classes.mjs';
 
 async function verifyCompactClasses() {
@@ -61,6 +62,36 @@ async function verifyCompactClasses() {
     assert.equal(fields.props.file_type,'video');
 }
 
+async function verifyStyledStartup(indexSource, bootSource, bootStyles) {
+    const html = indexSource.replace('/src/boot.css', '/assets/index-test.css');
+    const { window } = new JSDOM(html, { runScripts: 'outside-only', url: 'https://komod.test/' });
+    try {
+        const { document } = window;
+        Object.defineProperty(document, 'readyState', { configurable: true, value: 'loading' });
+        let ready = false;
+        window.addEventListener('komod-app-ready', () => { ready = true; });
+        window.eval(bootSource);
+
+        const root = document.querySelector('#root');
+        root.appendChild(document.createElement('main'));
+        await Promise.resolve();
+        assert.equal(ready, false, 'a rendered root without the main stylesheet is not ready');
+        assert.equal(window.getComputedStyle(root).visibility, 'hidden');
+
+        document.querySelector('link[href="/assets/index-test.css"]').dispatchEvent(new window.Event('error'));
+        const retry = document.querySelector('link[href$="/assets/index-test.css?retry=1"]');
+        assert.ok(retry, 'a failed stylesheet gets a fresh request');
+        const appliedStyles = document.createElement('style');
+        appliedStyles.textContent = bootStyles;
+        document.head.appendChild(appliedStyles);
+        retry.dispatchEvent(new window.Event('load'));
+        assert.equal(ready, true, 'a successful stylesheet retry completes startup');
+        assert.equal(window.getComputedStyle(root).visibility, 'visible');
+    } finally {
+        window.close();
+    }
+}
+
 await verifyCompactClasses();
 
 const vite = await createServer({
@@ -72,6 +103,7 @@ const vite = await createServer({
 try {
     const indexSource = await readFile(path.resolve(process.cwd(), 'index.html'), 'utf8');
     const bootSource = await readFile(path.resolve(process.cwd(), 'public/boot.js'), 'utf8');
+    const bootStyles = await readFile(path.resolve(process.cwd(), 'src/boot.css'), 'utf8');
     const workerSource = await readFile(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
     const contextMenuSource = await readFile(path.resolve(process.cwd(), 'src/components/GlobalContextMenu.tsx'), 'utf8');
     const contentPreviewSource = await readFile(path.resolve(process.cwd(), 'src/components/ContentPreview.tsx'), 'utf8');
@@ -95,6 +127,7 @@ try {
     assert.equal(workerSource.includes("url.searchParams.has('recover')"), true, 'manual recovery navigation must get a chance to bypass a stale cached shell');
     assert.equal(bootSource.includes('new MutationObserver(() => { if (rootHasContent()) finishReady(); })'), true, 'startup status must disappear as soon as React renders');
     assert.equal(workerSource.includes('}).then(() => self.skipWaiting())'), false, 'an update must not activate and reload an active player without confirmation');
+    await verifyStyledStartup(indexSource, bootSource, bootStyles);
     const downloadActionIndex = contextMenuSource.indexOf('<ActionTile icon={<Download/>} label="دانلود"');
     const moreActionsIndex = contextMenuSource.indexOf("{showMore?'بستن گزینه‌های بیشتر':'گزینه‌های بیشتر'}");
     assert.ok(downloadActionIndex >= 0 && downloadActionIndex < moreActionsIndex, 'file download must stay in the immediately visible action group');

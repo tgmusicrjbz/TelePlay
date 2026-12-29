@@ -24,3 +24,8 @@ select {
 }
 
 body { margin: 0; background: #070b16; }
+
+html #root {
+  --komod-shell-styles: ready;
+  visibility: visible;
+}
