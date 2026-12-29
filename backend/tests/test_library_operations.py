@@ -369,6 +369,25 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             await db.refresh(song, ["custom_lyrics", "artist"])
             self.assertEqual((song.custom_lyrics, song.artist), ("sample", "Ali Montazeri"))
 
+    async def test_lyrics_foreground_recovers_from_stale_worker_claim_but_respects_opt_out(self):
+        from app.lyrics_worker import backfill_one
+        async with async_session() as db:
+            song = self.make_file(self.user_id, self.folder_id, 996)
+            song.file_type, song.duration, song.artist = "audio", 150, "Ali Montazeri"
+            song.lyrics_lookup_after = datetime.utcnow() + timedelta(hours=4)
+            db.add(song)
+            await db.commit()
+            with patch("app.lyrics_worker.lookup_lyrics", side_effect=TimeoutError) as lookup:
+                with self.assertRaises(TimeoutError):
+                    await backfill_one(song)
+                await db.refresh(song, ["lyrics_lookup_after"])
+                self.assertLessEqual(song.lyrics_lookup_after, datetime.utcnow() + timedelta(minutes=2))
+                self.assertFalse(await backfill_one(song))
+                song.lyrics_lookup_after = datetime.max
+                await db.commit()
+                self.assertFalse(await backfill_one(song))
+                lookup.assert_called_once()
+
     async def test_foreground_lyrics_only_updates_the_requested_track(self):
         from app.lyrics_sources import SourceLyrics
         from app.lyrics_worker import backfill_one

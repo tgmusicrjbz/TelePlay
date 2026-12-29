@@ -23,11 +23,14 @@ eligible = (
 async def backfill_one(target: File | None = None, *, performer: str | None = None, title: str | None = None,
                        message_duration: int | None = None) -> bool:
     now = datetime.utcnow()
-    lease = now + timedelta(minutes=5 if target is not None else 360)
+    # Bound the in-flight claim to the lookup timeouts. A failed worker must
+    # not suppress a user's retry for hours.
+    lease = now + timedelta(minutes=2)
     due = or_(File.lyrics_lookup_after.is_(None), File.lyrics_lookup_after <= now)
     if target is not None:
-        # Old misses were deferred for 30 days. Respect active leases and explicit opt-outs.
-        due = or_(due, and_(File.lyrics_lookup_after > now + timedelta(hours=6),
+        # Bypass old six-hour failure leases and 30-day misses, but preserve
+        # active requests, recent misses and explicit opt-outs.
+        due = or_(due, and_(File.lyrics_lookup_after > now + timedelta(minutes=10),
                             File.lyrics_lookup_after <= now + timedelta(days=30)))
         # Keep a foreground lookup tied to the exact record authorized by the caller.
         due = due & (File.id == target.id) & (File.user_id == target.user_id) & (
@@ -38,7 +41,7 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
     async with async_session() as db:
         file = await db.scalar(
             select(File).where(*eligible, due)
-            .order_by(File.lyrics_lookup_after.desc().nulls_first(), File.id.desc()).limit(1)
+            .order_by(File.lyrics_lookup_after.asc().nulls_first(), File.id.desc()).limit(1)
         )
         if file is None:
             return False
@@ -111,7 +114,11 @@ async def run_lyrics_backfill():
         if getattr(telegram.tg_client, "is_connected", False):
             try:
                 delay = 20 if await backfill_one() else 120
-            except Exception:
-                logger.debug("Automatic lyrics lookup deferred", exc_info=True)
-                delay = 300
+            except Exception as exc:
+                # Provider exceptions can contain a private search URL. Only log
+                # the error class, nested cause and HTTP status.
+                cause = getattr(exc, "reason", None) or exc.__cause__
+                logger.warning("Automatic lyrics lookup deferred: %s cause=%s http=%s",
+                               type(exc).__name__, type(cause).__name__, getattr(exc, "code", None))
+                delay = 60
         await asyncio.sleep(delay)
