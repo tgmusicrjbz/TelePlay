@@ -39,14 +39,21 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
     if target is None or not message_duration or message_duration <= 0:
         due = due & (File.duration > 0)
     async with async_session() as db:
-        file = await db.scalar(
-            select(File).where(*eligible, due)
+        # Only keep immutable column values across the claim transaction.
+        # ORM attributes can expire when a bulk update commits. The Telegram
+        # metadata read runs after the connection has been returned to the pool.
+        file = (await db.execute(
+            select(File.id, File.user_id, File.file_name, File.artist, File.duration,
+                   File.file_unique_id, File.file_size, File.is_hidden,
+                   File.storage_channel_id, File.channel_message_id)
+            .where(*eligible, due)
             .order_by(File.lyrics_lookup_after.asc().nulls_first(), File.id.desc()).limit(1)
-        )
+        )).first()
         if file is None:
             return False
         same_track = (
             File.id == file.id,
+            File.user_id == file.user_id,
             File.file_name == file.file_name,
             File.artist == file.artist,
             File.duration == file.duration,
@@ -119,6 +126,6 @@ async def run_lyrics_backfill():
                 # the error class, nested cause and HTTP status.
                 cause = getattr(exc, "reason", None) or exc.__cause__
                 logger.warning("Automatic lyrics lookup deferred: %s cause=%s http=%s",
-                               type(exc).__name__, type(cause).__name__, getattr(exc, "code", None))
+                               type(exc).__name__, type(cause).__name__, getattr(exc, "status", None))
                 delay = 60
         await asyncio.sleep(delay)

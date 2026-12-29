@@ -388,6 +388,29 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await backfill_one(song))
                 lookup.assert_called_once()
 
+    async def test_lyrics_worker_uses_snapshot_after_session_closes(self):
+        from app import lyrics_worker
+        from app.lyrics_sources import SourceLyrics
+        async with async_session() as db:
+            song = self.make_file(self.user_id, self.folder_id, 997)
+            song.file_type, song.duration = "audio", 150
+            song.file_name = "Ali-Montazeri-Havaye-Eshgh-128.mp3"
+            db.add(song)
+            await db.commit()
+            message = SimpleNamespace(audio=SimpleNamespace(performer="Ali Montazeri", title="Havaye Eshgh"))
+            source = SourceLyrics("test", "https://lrclib.net/api/get/1")
+            def expiring_session():
+                return async_session(expire_on_commit=True)
+
+            with patch.object(lyrics_worker, "async_session", expiring_session), \
+                 patch.object(lyrics_worker, "storage_message", AsyncMock(return_value=message)), \
+                 patch.object(lyrics_worker, "_audio_metadata", AsyncMock(return_value=SimpleNamespace(lyrics=None))), \
+                 patch.object(lyrics_worker, "lookup_lyrics", return_value=source) as lookup:
+                self.assertTrue(await lyrics_worker.backfill_one())
+                lookup.assert_called_once_with("Havaye Eshgh", "Ali Montazeri", 150, alternate_title="havaye eshgh")
+            await db.refresh(song, ["custom_lyrics", "artist"])
+            self.assertEqual((song.custom_lyrics, song.artist), ("test", "Ali Montazeri"))
+
     async def test_foreground_lyrics_only_updates_the_requested_track(self):
         from app.lyrics_sources import SourceLyrics
         from app.lyrics_worker import backfill_one
