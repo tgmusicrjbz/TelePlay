@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { webcrypto } from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
 
@@ -76,6 +77,9 @@ async function mockFetch(input) {
 
 const context = vm.createContext({
     AbortController,
+    Headers,
+    btoa,
+    crypto: webcrypto,
     Request: ServiceWorkerRequest,
     Response,
     URL,
@@ -183,8 +187,9 @@ await previous.put('/boot.js', new Response('stale', { headers: { 'Content-Type'
 stores.clear();
 stores.set('komod-shell-previous', previous);
 stores.set(shellNames[0], current);
-const requestResource = (path, destination, referrer = '') => new Promise(resolve => {
+const requestResource = (path, destination, referrer = '', clientId = '') => new Promise(resolve => {
     listeners.get('fetch')({
+        clientId,
         request: { method: 'GET', mode: destination === 'document' ? 'navigate' : 'cors', destination, referrer, url: origin + path },
         respondWith: resolve, waitUntil() {},
     });
@@ -204,6 +209,15 @@ networkOnline = true;
 if (!(await (await requestResource('/', 'document')).text()).includes('</html>')) throw new Error('No fallback to network after cache corruption');
 await current.put('/index.html',complete);
 await current.put('/',complete);
+// With no Referrer header only the tab doing recovery should bypass cache.
+context.self.clients.get = async id => ({url: origin + (id === 'retry' ? '/?recover=1' : '/')});
+let requests = 0;
+context.fetch = async input => { requests++; return mockFetch(input); };
+await requestResource(versionedBoot, 'script', '', 'normal');
+if (requests !== 0) throw new Error('A normal tab bypassed its installed boot script');
+await requestResource(versionedBoot, 'script', '', 'retry');
+if (requests !== 1) throw new Error('Recovery relied on a suppressed referrer');
+context.fetch = mockFetch;
 for (const type of ['style', 'script']) {
     const asset = coreAssets.find(name => name.endsWith(type === 'style' ? '.css' : '.js'));
     const expected = await (await current.match(asset)).text();

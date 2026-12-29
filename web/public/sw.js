@@ -43,6 +43,34 @@ function validAsset(path, response) {
   return !type.includes('text/html');
 }
 
+// Returning a mirror's Response directly propagates its URL to the browser.
+// CSP then blocks scripts and relative imports resolve against the mirror.
+// Only rewrap integrity-verified bytes. The body is already decompressed.
+function localAsset(response) {
+  const headers = new Headers();
+  for (const name of ['content-type', 'cache-control']) {
+    if (response.headers.has(name)) headers.set(name, response.headers.get(name));
+  }
+  headers.set('X-Content-Type-Options', 'nosniff');
+  return new Response(response.body, { status: response.status, headers });
+}
+
+async function cachedAsset(path, response) {
+  if (!validAsset(path, response)) return;
+  const mirrored = response.url && new URL(response.url).origin !== self.location.origin;
+  const digest = INTEGRITY[path];
+  if (mirrored && !digest) return;
+  // CacheStorage does not recheck fetch integrity. Never carry a damaged
+  // module into a new installation or execute it on the next cold start.
+  if (digest && (mirrored || /\.(js|css)$/.test(path))) {
+    try {
+      const hash = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+      if ('sha256-' + btoa(String.fromCharCode(...new Uint8Array(hash))) !== digest) return;
+    } catch { return; }
+  }
+  return mirrored ? localAsset(response) : response;
+}
+
 // Keep the deadline active through body consumption, including stalled
 // connections that return headers but never finish sending the script.
 async function fetchShellResource(input, consume, timeout = 12000, alternate = false) {
@@ -60,7 +88,7 @@ async function fetchShellResource(input, consume, timeout = 12000, alternate = f
         })
       : await fetch(input, { cache: digest && !url.searchParams.has('retry') && input.cache !== 'reload' ? 'default' : 'no-store',
           ...(digest && input.mode !== 'no-cors' ? { integrity: digest } : {}), signal: controller.signal });
-    return await consume(response);
+    return await consume(alternate || cdn ? localAsset(response) : response);
   } catch (error) {
     if (!mirror || alternate || error?.name === 'QuotaExceededError') throw error;
     if (cdn) {
@@ -98,8 +126,8 @@ async function installedShell(name) {
 
 async function cacheRequiredAsset(cache, asset) {
   if (INTEGRITY[asset]) {
-    const existing = await caches.match(asset).catch(() => undefined);
-    if (validAsset(asset, existing)) {
+    const existing = await cachedAsset(asset, await caches.match(asset).catch(() => undefined));
+    if (existing) {
       await cache.put(asset, existing);
       return;
     }
@@ -164,8 +192,8 @@ function warmOptionalAssets(slow) {
         const asset = OPTIONAL_BUILD_ASSETS[cursor++];
         if (await cache.match(asset)) continue;
         try {
-          const existing = await caches.match(asset);
-          if (validAsset(asset, existing)) await cache.put(asset, existing);
+          const existing = await cachedAsset(asset, await caches.match(asset));
+          if (existing) await cache.put(asset, existing);
           else await fetchShellResource(asset, response => {
             if (!validAsset(asset, response)) throw new Error('Invalid optional asset');
             return cache.put(asset, response);
@@ -203,6 +231,17 @@ self.addEventListener('message', event => {
     event.waitUntil(warmOptionalAssets(event.data.slow));
   }
 });
+
+async function isRecoveryRequest(event, url) {
+  if (url.searchParams.has('retry')) return true;
+  const {referrer} = event.request;
+  if (referrer && new URL(referrer).searchParams.has('recover')) return true;
+  // Production sends Referrer-Policy: no-referrer. Use the requesting tab
+  // without relaxing that policy or affecting other tabs during recovery.
+  if (!event.clientId) return false;
+  const client = await self.clients.get(event.clientId).catch(() => undefined);
+  return !!client && new URL(client.url).searchParams.has('recover');
+}
 
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -300,11 +339,10 @@ self.addEventListener('fetch', event => {
   if (!isStaticAsset) return;
 
   const critical = request.destination === 'script' || request.destination === 'style';
-  const repairing = critical && (url.searchParams.has('retry')
-    || (request.referrer && new URL(request.referrer).searchParams.has('recover')));
+  const recovery = critical && isRecoveryRequest(event, url);
   // Repair the original key so the next normal launch also gets the fresh CSS.
   let cacheKey = request;
-  if (repairing && url.searchParams.has('retry') && (url.pathname.startsWith('/assets/') || url.pathname === '/boot.js')) {
+  if (critical && url.searchParams.has('retry') && (url.pathname.startsWith('/assets/') || url.pathname === '/boot.js')) {
     const original = new URL(url);
     original.searchParams.delete('retry');
     cacheKey = original.href;
@@ -315,13 +353,13 @@ self.addEventListener('fetch', event => {
       // Global CacheStorage.match searches oldest first, which can return
       // the previous release's unversioned boot.js after an update.
       const current = await (await caches.open(CACHE_NAME)).match(cacheKey);
-      if (validAsset(url.pathname, current)) fallback = current;
-      else if (url.pathname.startsWith('/assets/') || (url.pathname === '/boot.js' && url.searchParams.has('v'))) {
-        const previous = await caches.match(cacheKey);
-        if (validAsset(url.pathname, previous)) fallback = previous;
+      fallback = await cachedAsset(url.pathname, current);
+      if (!fallback && (url.pathname.startsWith('/assets/') || (url.pathname === '/boot.js' && url.searchParams.has('v')))) {
+        fallback = await cachedAsset(url.pathname, await caches.match(cacheKey));
       }
     } catch { /* Serve from the network even when cache access fails. */ }
 
+    const repairing = await recovery;
     if (fallback && !repairing) return { result: fallback };
     const input = repairing ? new Request(request, { cache: 'reload' }) : request;
     const result = critical ? await fetchShellResource(input, async resource => {
