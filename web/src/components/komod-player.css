@@ -1588,6 +1588,39 @@
 }
 
 
+.komod-skip-feedback {
+  --skip-inset: max(25%, 88px);
+  position: absolute;
+  z-index: 40;
+  top: 50%;
+  left: var(--skip-inset);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  width: clamp(68px, 20cqw, 84px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgb(0 0 0 / .62);
+  color: white;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.komod-skip-feedback[data-direction="forward"] { left: calc(100% - var(--skip-inset)); }
+.komod-skip-feedback svg { width: 26px; height: 26px; fill: currentColor; stroke-width: 1.5; }
+@media (prefers-reduced-motion: no-preference) {
+  .komod-skip-feedback { animation: komod-skip 650ms ease-out both; }
+  @keyframes komod-skip {
+    from { opacity: .5; transform: translate(-50%, -50%) scale(.86); }
+    20%, 72% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    to { opacity: 0; }
+  }
+}
+
 /* The portrait viewport uses the same gesture surface for all video ratios. */
 .komod-player[data-portrait] { overscroll-behavior: contain; }
 .komod-player[data-portrait] .komod-media-plane { touch-action: none; }

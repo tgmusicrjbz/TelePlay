@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import BotInbox from './BotInbox';
 import DeliveryTargetPicker from './DeliveryTargetPicker';
+import * as sheetPresence from './SheetPresence';
+
+afterEach(()=>{vi.unstubAllGlobals()});
 
 async function openQueue() {
     const data = {
@@ -104,6 +107,86 @@ it('previews a note and hides row actions while selecting',async()=>{
     fireEvent.click(screen.getByLabelText('1.txt'));
     expect(screen.queryByLabelText('ذخیره 2.txt')).toBeNull();
     expect(screen.getByLabelText('حذف انتخاب‌شده‌ها')).toBeTruthy();
+});
+
+it('animates late preview content from its visible height and holds the closing frame until unmount',async()=>{
+    await openQueue();
+    let measure!:()=>void;
+    let inner!:HTMLElement;
+    const disconnect=vi.fn();
+    vi.stubGlobal('ResizeObserver',class {
+        constructor(callback:()=>void){measure=callback}
+        observe(element:HTMLElement){inner=element}
+        disconnect=disconnect;
+    });
+    const toggle=screen.getByLabelText('پیش‌نمایش 1.txt');
+    fireEvent.click(toggle);
+    const panel=inner.parentElement!;
+    const animate=vi.fn(()=>({cancel:vi.fn(),onfinish:null as (()=>void)|null}));
+    Object.assign(panel,{animate});
+    let visible=48;
+    vi.spyOn(panel,'getBoundingClientRect').mockImplementation(()=>new DOMRect(0,0,320,visible));
+    vi.spyOn(inner,'offsetHeight','get').mockReturnValue(304);
+    measure();
+    expect(animate).toHaveBeenCalledWith([{height:'48px'},{height:'304px'}],expect.anything());
+    visible=180;
+    fireEvent.click(toggle);
+    expect(disconnect).toHaveBeenCalled();
+    expect(animate).toHaveBeenLastCalledWith([{height:'180px'},{height:'0px'}],expect.anything());
+    const close=animate.mock.results[1].value;
+    act(()=>{
+        close.onfinish();
+        expect(panel.style.height).toBe('0px');
+        expect(inner.firstElementChild).toBeTruthy();
+    });
+    expect(inner.firstElementChild).toBeNull();
+    expect(panel.style.height).toBe('');
+});
+
+it('reserves the previous preview height until the next image loads',async()=>{
+    const items=['text','image'].map((file_type,i)=>({
+        id:i+1,file_type,file_name:'file'+i,file_size:200,description:'caption',tags:[],folder_id:null,
+    }));
+    vi.spyOn(api,'get').mockResolvedValue({data:{items,folders:[],per_type:{}}});
+    render(<QueryClientProvider client={new QueryClient()}><BotInbox close={vi.fn()}/></QueryClientProvider>);
+    const first=await screen.findByLabelText('پیش‌نمایش file0');
+    fireEvent.click(first);
+    vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockReturnValue(304);
+    fireEvent.click(screen.getByLabelText('پیش‌نمایش file1'));
+    const image=screen.getByAltText('file1');
+    expect(first).toHaveAttribute('aria-expanded','false');
+    expect(image.parentElement!.style.height).toBe('304px');
+    fireEvent.load(image);
+    expect(image.parentElement!.style.height).toBe('');
+});
+
+it('keeps the next row in place when the previous preview collapses with reduced motion',async()=>{
+    await openQueue();
+    vi.stubGlobal('matchMedia',()=>({matches:true}));
+    fireEvent.click(screen.getByLabelText('پیش‌نمایش 1.txt'));
+    const next=screen.getByLabelText('پیش‌نمایش 2.txt');
+    const row=next.closest<HTMLElement>('[aria-busy]')!;
+    const body=row.closest<HTMLElement>('.modal-scroll-body')!;
+    body.scrollTop=500;
+    vi.spyOn(body,'getBoundingClientRect').mockReturnValue(new DOMRect(0,100,390,700));
+    vi.spyOn(row,'getBoundingClientRect')
+        .mockReturnValueOnce(new DOMRect(0,350,360,140))
+        .mockReturnValue(new DOMRect(0,50,360,240));
+    fireEvent.click(next);
+    await waitFor(()=>expect(body.scrollTop).toBe(200));
+    expect(next).toHaveAttribute('aria-expanded','true');
+});
+
+it('closes the preview without sliding the mobile inbox out of view',async()=>{
+    vi.stubGlobal('innerWidth',390);
+    const slide=vi.spyOn(sheetPresence,'slideSheet').mockReturnValue({cancel:vi.fn()} as unknown as Animation);
+    await openQueue();
+    const toggle=screen.getByLabelText('پیش‌نمایش 1.txt');
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByLabelText('بستن پنجره'));
+    expect(toggle).toHaveAttribute('aria-expanded','false');
+    expect(slide).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog').inert).toBeFalsy();
 });
 
 it('keeps the queue interactive during deletion',async()=>{

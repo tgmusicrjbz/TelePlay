@@ -9,6 +9,7 @@ type ModalShellProps = {
     title: ReactNode;
     children: ReactNode;
     onClose: () => void;
+    onDismissChild?: () => void;
     icon?: ReactNode;
     subtitle?: ReactNode;
     footer?: ReactNode;
@@ -23,10 +24,11 @@ type ModalShellProps = {
 
 const widths = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-4xl', fullscreen: 'h-dvh max-h-dvh max-w-none' };
 
-export default function ModalShell({ title, children, onClose, icon, subtitle, footer, width = 'md', danger = false, bodyClassName = '', zIndex = 180, fitVisualViewport = false, back = false, headerActions }: ModalShellProps) {
+export default function ModalShell({ title, children, onClose, onDismissChild, icon, subtitle, footer, width = 'md', danger = false, bodyClassName = '', zIndex = 180, fitVisualViewport = false, back = false, headerActions }: ModalShellProps) {
     const viewport = useVisualViewport(fitVisualViewport);
     const dialogRef = useRef<HTMLElement>(null);
     const closeRef = useRef(onClose);
+    const dismissChildRef = useRef(onDismissChild);
     const slide = useRef<Animation>();
     const fullscreen = width === 'fullscreen';
     useLayoutEffect(() => {
@@ -41,6 +43,11 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
 
     const dismiss = () => {
         const dialog = dialogRef.current;
+        if (dismissChildRef.current) {
+            if (dialog?.hasAttribute('data-sheet-dragging')) slide.current = slideSheet(dialog, true, slide.current);
+            dismissChildRef.current();
+            return;
+        }
         if (!dialog || !slide.current) { closeRef.current(); return; }
         if (dialog.inert) return;
         slide.current = slideSheet(dialog, false, slide.current);
@@ -53,7 +60,10 @@ export default function ModalShell({ title, children, onClose, icon, subtitle, f
     useSheetDrag(dialogRef, !fullscreen && window.innerWidth < 640, dismiss, undefined, true);
     const titleId = useId();
     const subtitleId = useId();
-    useEffect(() => { closeRef.current = onClose; }, [onClose]);
+    useLayoutEffect(() => {
+        closeRef.current = onClose;
+        dismissChildRef.current = onDismissChild;
+    }, [onClose, onDismissChild]);
     useEffect(() => {
         const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const dialog = dialogRef.current;

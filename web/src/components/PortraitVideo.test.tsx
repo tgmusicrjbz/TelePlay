@@ -9,10 +9,11 @@ function mount(available?: () => boolean) {
     const media = document.createElement('video');
     media.playbackRate = 1.25;
     const toggle = vi.fn();
+    const onSkip = vi.fn();
     const quickMenu = vi.fn();
     const navigate = vi.fn();
     const view = render(<PortraitGestures video={{ current: media }} playing loading={false}
-        available={available} onQuickMenu={quickMenu} speed={1.25} blocked={false} navigate={navigate} toggle={toggle}/>);
+        available={available} onQuickMenu={quickMenu} speed={1.25} blocked={false} navigate={navigate} toggle={toggle} onSkip={onSkip}/>);
     const surface = view.getByLabelText('مکث');
     surface.setPointerCapture = vi.fn();
     surface.getBoundingClientRect = () => new DOMRect(0, 0, 360, 740);
@@ -22,8 +23,55 @@ function mount(available?: () => boolean) {
         fireEvent(surface, event);
     }
     const hold = () => act(() => { vi.advanceTimersByTime(400); });
-    return { media, pointer, hold, toggle, navigate, quickMenu, view };
+    const tap = (x: number) => {
+        pointer('pointerdown', x, 350);
+        pointer('pointerup', x, 350);
+    };
+    return { media, pointer, tap, hold, toggle, onSkip, navigate, quickMenu, view };
 }
+
+it('only pairs taps on the same side and keeps single taps usable', () => {
+    const { tap, hold, toggle, onSkip } = mount();
+    tap(90);
+    expect(toggle).not.toHaveBeenCalled();
+    hold();
+    expect(toggle).toHaveBeenCalledOnce();
+    tap(90);
+    tap(270);
+    expect(onSkip).not.toHaveBeenCalled();
+    hold();
+    expect(toggle).toHaveBeenCalledTimes(2);
+    tap(270);
+    act(() => vi.advanceTimersByTime(220));
+    tap(280);
+    tap(80);
+    tap(75);
+    hold();
+    expect(onSkip.mock.calls).toEqual([[10], [-10]]);
+    expect(toggle).toHaveBeenCalledTimes(2);
+});
+
+it('cancels pending taps on holds, swipes, pointer cancellation and unmount', () => {
+    const { pointer, tap, hold, toggle, onSkip, media, navigate, view } = mount();
+    tap(20);
+    pointer('pointerdown', 20, 350);
+    hold();
+    expect(media.playbackRate).toBe(2);
+    pointer('pointerup', 20, 350);
+    tap(20);
+    pointer('pointerdown', 20, 350);
+    pointer('pointerup', 20, 150);
+    expect(navigate).toHaveBeenCalledWith(1);
+    tap(20);
+    pointer('pointerdown', 20, 350);
+    pointer('pointercancel', 20, 350);
+    hold();
+    tap(20);
+    view.unmount();
+    hold();
+    expect(onSkip).not.toHaveBeenCalled();
+    expect(toggle).not.toHaveBeenCalled();
+});
 
 it('distinguishes a tap from vertical navigation and cancels the edge hold after movement', () => {
     const { pointer, hold, toggle, navigate, media } = mount();

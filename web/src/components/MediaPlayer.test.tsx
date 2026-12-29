@@ -417,6 +417,46 @@ it('shows only relevant queue controls, and never labels the off repeat icon', (
     player.unmount();
 });
 
+it('seeks by ten seconds on portrait double taps without changing playback state', () => {
+    vi.useFakeTimers();
+    const player = renderPortraitPlayer();
+    const media = player.container.querySelector('video')!;
+    Object.defineProperty(media, 'duration', { value: 60 });
+    fireEvent.loadedMetadata(media);
+    const touch = player.container.querySelector<HTMLElement>('.portrait-touch')!;
+    touch.getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
+    touch.setPointerCapture = vi.fn();
+    const doubleTap = (x: number) => {
+        for (const pointerId of [1, 2]) {
+            for (const type of ['pointerdown', 'pointerup']) {
+                const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 400 });
+                fireEvent(touch, Object.assign(event, { pointerType: 'touch', pointerId }));
+            }
+            fireEvent.click(touch, { detail: pointerId });
+        }
+    };
+    media.currentTime = 25;
+    doubleTap(300);
+    expect(media.currentTime).toBe(35);
+    expect(player.getByText('۱۰ ثانیه').parentElement).toHaveTextContent('۱۰ ثانیه جلو');
+    doubleTap(90);
+    expect(media.currentTime).toBe(25);
+    expect(player.getByText('۱۰ ثانیه').parentElement).toHaveTextContent('۱۰ ثانیه عقب');
+    act(() => vi.advanceTimersByTime(700));
+    expect(player.queryByText('۱۰ ثانیه')).toBeNull();
+    expect(touch).toHaveAttribute('aria-label', 'مکث');
+    fireEvent.click(touch);
+    media.currentTime = 5;
+    doubleTap(90);
+    expect(media.currentTime).toBe(0);
+    media.currentTime = 56;
+    doubleTap(300);
+    expect(media.currentTime).toBe(60);
+    act(() => vi.advanceTimersByTime(700));
+    expect(touch).toHaveAttribute('aria-label', 'پخش');
+    player.unmount();
+});
+
 it('commits a portrait scrub once, ignores stale playback ticks and cancels interrupted drags', () => {
     const player = renderPortraitPlayer();
     const media = player.container.querySelector('video')!;

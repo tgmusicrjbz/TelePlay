@@ -36,7 +36,8 @@ const related = ['bot-inbox','bot-inbox-count','files','folders','folderTree','a
 export default function BotInbox({close}:{close:()=>void}) {
     const cache = useQueryClient();
     const [details,setDetails] = useState<number|null>(null);
-    const [preview,setPreview] = useState<number|null>(null);
+    const [preview,setPreview] = useState<{id:number; loadingHeight:number}|null>(null);
+    const previewContent=useRef<HTMLDivElement>(null);
     const [ids,setIds] = useState<number[]>([]);
     const [screen,setScreen] = useState<'list' | 'edit' | 'delete' | 'clear-chat'>('list');
     const [busy,setBusy] = useState(false);
@@ -85,7 +86,8 @@ export default function BotInbox({close}:{close:()=>void}) {
     const all = selected.length === available.length && available.length > 0;
     const paths = new Map(data?.folders.map(folder=>[folder.id,folder.name]));
     const navigate = (next:typeof screen) => { setDetails(null); setPreview(null); setError(''); setScreen(next); };
-    const back = () => { if (!busy) { if(details!==null||preview!==null){setDetails(null);setPreview(null);return;} if(screen==='list')close(); else navigate('list'); } };
+    const back = () => { if (!busy) { if(screen==='list')close(); else navigate('list'); } };
+    const dismissRow = details!==null||preview!==null ? ()=>{setDetails(null);setPreview(null)} : undefined;
     const setDestination = async (folder_id:number|null) => {
         setBusy(true); setError('');
         try {
@@ -129,7 +131,7 @@ export default function BotInbox({close}:{close:()=>void}) {
     const title = {list:'ورودی‌های ربات', edit:selected.length===1?'ویرایش فایل':'ویرایش '+n+' مورد',
         delete:'حذف '+n+' مورد از صف', 'clear-chat':'پاک‌سازی گفت‌وگو'}[screen];
     const disabled = busy || !data;
-    return <ModalShell key={screen} title={title} onClose={back} width="lg" fitVisualViewport back={screen!=='list'}
+    return <ModalShell key={screen} title={title} onClose={back} onDismissChild={dismissRow} width="lg" fitVisualViewport back={screen!=='list'}
         icon={screen==='list'?<Inbox/>:undefined}
         subtitle={screen==='list'&&data?count(visible.length)+' مورد در انتظار تأیید':undefined}
         headerActions={screen==='list'&&<button className="btn-icon" aria-label="تازه‌سازی صف" disabled={busy||isFetching}
@@ -190,14 +192,19 @@ export default function BotInbox({close}:{close:()=>void}) {
                     const expanded=details===item.id&&!selected.length&&!saving;
                     const destination=item.folder_id?paths.get(item.folder_id)||'مقصد در دسترس نیست':'ریشهٔ کمد';
                     const {stem,extension}=item.file_type==='text'&&item.text!=null?{stem:item.file_name,extension:''}:splitName(item.file_name);
-                    const togglePreview=()=>{setDetails(null);setPreview(preview===item.id?null:item.id)};
+                    const showing=preview?.id===item.id;
+                    const togglePreview=()=>{
+                        setDetails(null);
+                        const loadingHeight=previewContent.current?.offsetHeight ?? 0;
+                        setPreview(showing?null:{id:item.id,loadingHeight});
+                    };
                     const tile=<InboxThumbnail item={item}/>;
                     const toggleItem=()=>{setDetails(null);setIds(checked?ids.filter(id=>id!==item.id):[...ids,item.id])};
-                    return <div key={item.id} aria-busy={saving} className={'rounded-2xl border px-3 pt-3 transition-colors '+(checked?'border-primary-400/50 bg-primary-500/10':'border-white/[.08] bg-white/[.025]')}>
+                    return <div key={item.id} data-preview-active={showing||undefined} aria-busy={saving} className={'rounded-2xl border px-3 pt-3 transition-colors '+(checked?'border-primary-400/50 bg-primary-500/10':'border-white/[.08] bg-white/[.025]')}>
                         <div className="flex min-w-0 items-center gap-2">
                             <input type="checkbox" disabled={busy||saving} aria-label={item.file_name} className={checkbox+' !rounded-[.55rem]'} checked={checked}
                                 onChange={toggleItem}/>
-                            {previewType(item)?<button type="button" className="shrink-0 rounded-xl" aria-expanded={preview===item.id}
+                            {previewType(item)?<button type="button" className="shrink-0 rounded-xl" aria-expanded={showing}
                                 aria-label={'پیش‌نمایش '+item.file_name} onClick={togglePreview}>{tile}</button>:tile}
                             <button type="button" disabled={busy||saving} aria-label={'انتخاب '+item.file_name} aria-pressed={checked}
                                 onClick={toggleItem}
@@ -221,8 +228,10 @@ export default function BotInbox({close}:{close:()=>void}) {
                                 {previewType(item)&&<button className="btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2" onClick={togglePreview}><Eye size={16}/>پیش‌نمایش</button>}
                             </div>
                         </ReviewDisclosure>
-                        <ReviewDisclosure open={preview===item.id}>
-                            <div className="pt-3"><InboxPreview item={item}/></div>
+                        <ReviewDisclosure open={showing} switching={!!preview&&!showing}>
+                            <div ref={showing?previewContent:null}>
+                                <InboxPreview item={item} loadingHeight={showing?preview.loadingHeight:0}/>
+                            </div>
                         </ReviewDisclosure>
                         <div className="mt-2 flex min-h-11 items-center gap-1 border-t border-white/[.06]">
                             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-dark-300">
@@ -326,38 +335,91 @@ function previewType(item:Item){
     return item.mime_type?.match(/^(image|video|audio)\//)?.[1];
 }
 
+// Keep the clicked row in place while the preceding preview folds away.
+// Only move it up as far as needed to reveal the new content.
+function anchorPreviewSwitch(from:HTMLElement){
+    const body=from.closest<HTMLElement>('.modal-scroll-body');
+    const to=body?.querySelector<HTMLElement>('[data-preview-active]');
+    if(!body||!to)return;
+    const start=to.getBoundingClientRect().top;
+    const align=()=>{
+        if(!to.hasAttribute('data-preview-active'))return;
+        const row=to.getBoundingClientRect();
+        const viewport=body.getBoundingClientRect();
+        const target=Math.max(viewport.top,Math.min(start,viewport.bottom-row.height));
+        body.scrollTop+=row.top-target;
+    };
+    if(!motionEnabled()||!from.animate||typeof ResizeObserver==='undefined'){
+        queueMicrotask(align);
+        return;
+    }
+    const observer=new ResizeObserver(align);
+    const stop=()=>{
+        observer.disconnect();
+        body.removeEventListener('wheel',stop);
+        body.removeEventListener('touchstart',stop);
+    };
+    body.addEventListener('wheel',stop,{passive:true});
+    body.addEventListener('touchstart',stop,{passive:true});
+    observer.observe(from);
+    return stop;
+}
+
 // Keep the outgoing panel mounted until its closing animation finishes.
-function ReviewDisclosure({open,caption,children}:{open:boolean;caption?:string;children:ReactNode}) {
+function ReviewDisclosure({open,caption,children,switching=false}:{open:boolean;caption?:string;children:ReactNode;switching?:boolean}) {
     const panel=useRef<HTMLDivElement>(null);
     const [mounted,setMounted]=useState(open);
     const motion=useRef<Animation>();
     useLayoutEffect(()=>{
         const node=panel.current!;
-        if(!open&&!mounted)return;
-        const height=node.getBoundingClientRect().height;
-        motion.current?.cancel();
+        if(!mounted){
+            node.style.height='';
+            if(open){
+                node.style.height=node.getBoundingClientRect().height+'px';
+                setMounted(true);
+            }
+            return;
+        }
         const inner=node.firstElementChild as HTMLElement;
-        if(!open)inner.querySelectorAll<HTMLMediaElement>('audio,video').forEach(media=>{if(!media.paused)media.pause()});
-        if(open&&!mounted){
-            node.style.height=height+'px';
-            setMounted(true);
-            return;
-        }
-        node.style.height='';
-        const copy=inner.querySelector<HTMLElement>('[data-caption]');
-        const target=open ? inner.offsetHeight : copy ? copy.offsetTop + Math.min(copy.offsetHeight,2*parseFloat(getComputedStyle(copy).lineHeight)) : 0;
-        if(!motionEnabled()||!node.animate||height===target){
-            if(!open)setMounted(false);
-            return;
-        }
-        const animation=node.animate([{height:height+'px'},{height:target+'px'}],{duration:open?220:170,easing:'cubic-bezier(.22,.75,.25,1)',fill:'both'});
-        motion.current=animation;
-        animation.onfinish=()=>{
-            if(motion.current!==animation)return;
-            if(!open)setMounted(false);
-            animation.cancel();
+        let lastTarget:number|undefined;
+        const resize=(target:number)=>{
+            if(target===lastTarget)return;
+            lastTarget=target;
+            const height=node.getBoundingClientRect().height;
+            motion.current?.cancel();
+            motion.current=undefined;
+            // Hold the final height until React removes the outgoing content.
+            node.style.height=target+'px';
+            if(!motionEnabled()||!node.animate||height===target){
+                if(!open)setMounted(false);
+                return;
+            }
+            const animation=node.animate([{height:height+'px'},{height:target+'px'}],{
+                duration:open||switching?220:170,easing:'cubic-bezier(.22,.75,.25,1)',fill:'backwards',
+            });
+            motion.current=animation;
+            if(!open)animation.onfinish=()=>{
+                if(motion.current===animation)setMounted(false);
+            };
         };
-    },[open,mounted]);
+        if(!open){
+            inner.querySelectorAll<HTMLMediaElement>('audio,video').forEach(media=>{if(!media.paused)media.pause()});
+            const copy=inner.querySelector<HTMLElement>('[data-caption]');
+            const stop=switching?anchorPreviewSwitch(node):undefined;
+            resize(copy ? copy.offsetTop + Math.min(copy.offsetHeight,2*parseFloat(getComputedStyle(copy).lineHeight)) : 0);
+            return stop;
+        }
+        // Images, video metadata and fetched text can arrive after the first measurement.
+        const measure=()=>resize(inner.offsetHeight);
+        measure();
+        if(typeof ResizeObserver==='undefined'){
+            node.style.height='';
+            return;
+        }
+        const observer=new ResizeObserver(measure);
+        observer.observe(inner);
+        return ()=>observer.disconnect();
+    },[open,mounted,switching]);
     useLayoutEffect(()=>()=>motion.current?.cancel(),[]);
     return <div ref={panel} className="overflow-hidden">
         <div className="relative flow-root">
@@ -381,8 +443,9 @@ function InboxThumbnail({item}:{item:Item}) {
     </span>;
 }
 
-function InboxPreview({item}:{item:Item}){
+function InboxPreview({item,loadingHeight}:{item:Item;loadingHeight:number}){
     const [failed,setFailed]=useState(false);
+    const [ready,setReady]=useState(false);
     const type=previewType(item);
     const src=resolveServerUrl('/api/stream/'+item.id+'?inbox=1&token='+encodeURIComponent(localStorage.getItem('access_token')||''));
     const plain=useQuery({
@@ -394,12 +457,13 @@ function InboxPreview({item}:{item:Item}){
         },
     });
     const media={src,onError:()=>setFailed(true),className:'w-full max-h-[45dvh] rounded-xl object-contain'};
-    return <div className="w-full min-w-0 pb-3">
+    const loading=type==='plain'?plain.isPending:(type==='image'||type==='video')&&!ready&&!failed;
+    return <div className="w-full min-w-0 py-3" style={{height:loading&&loadingHeight?loadingHeight:undefined}}>
         {failed||plain.isError?<p role="alert" className="text-sm text-red-300">پیش‌نمایش باز نشد. دوباره تلاش کن.</p>
         :type==='plain'&&plain.isPending?<Loader2 className="mx-auto animate-spin"/>
         :type==='text'||type==='plain'?<p dir="auto" className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-dark-950/50 p-3 text-sm leading-7">{type==='plain'?plain.data:item.text||item.description||item.file_name}{type==='plain'&&item.file_size>65536?'…':''}</p>
-        :type==='image'?<img {...media} alt={item.file_name}/>
-        :type==='video'?<video {...media} controls playsInline preload="metadata"/>
+        :type==='image'?<img {...media} alt={item.file_name} onLoad={()=>setReady(true)}/>
+        :type==='video'?<video {...media} controls playsInline preload="metadata" onLoadedMetadata={()=>setReady(true)}/>
         :<audio {...media} controls preload="metadata"/>}
     </div>;
 }

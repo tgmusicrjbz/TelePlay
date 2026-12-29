@@ -5,7 +5,7 @@ import LyricsEditor from './LyricsEditor';
 import {collapsePlayer,playerFrame} from '../lib/playerMotion';
 import { createPortal } from 'react-dom';
 import { useChatMedia, stepChatMedia, openChatMedia } from '../lib/chatMedia';
-import { Loader2, Pencil } from 'lucide-react';
+import { Loader2, Pencil, Rewind } from 'lucide-react';
 import { useUpdateFile } from '../lib/api';
 import './player-viewport.css';
 import SheetPresence, { motionEnabled } from './SheetPresence';
@@ -204,7 +204,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [streamRetry, setStreamRetry] = useState(0);
     const hideControlsTimeout = useRef<ReturnType<typeof setTimeout>>();
     const singleTapTimeout = useRef<ReturnType<typeof setTimeout>>();
-    const feedbackTimeout = useRef<ReturnType<typeof setTimeout>>();
     const backgroundPlaybackRequested = useRef(false);
     const playRequestVersion = useRef(0);
     const userPausedEntryRef = useRef<string|null>(null);
@@ -235,7 +234,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const audioVariantFailed = useRef(false);
     const audioSwitch = useRef<{ position: number; playing: boolean } | null>(null);
     const [controlsLocked, setControlsLocked] = useState(false);
-    const [skipFeedback, setSkipFeedback] = useState<'backward' | 'forward' | null>(null);
+    const [skipFeedback, setSkipFeedback] = useState<{ forward: boolean; id: number } | null>(null);
     const [thumbnailFailed, setThumbnailFailed] = useState(false);
     const [showQueue, setShowQueue] = useState(false);
     const [playlistTarget, setPlaylistTarget] = useState<TelegramFile | null>(null);
@@ -1238,11 +1237,16 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         });
     }, []);
 
-    const showSkipFeedback = (direction: 'backward' | 'forward') => {
-        setSkipFeedback(direction);
-        if (feedbackTimeout.current) clearTimeout(feedbackTimeout.current);
-        feedbackTimeout.current = setTimeout(() => setSkipFeedback(null), 650);
+    const skipByDoubleTap = (seconds: -10 | 10) => {
+        handleSkip(seconds);
+        setSkipFeedback(previous => ({ forward: seconds > 0, id: (previous?.id ?? 0) + 1 }));
     };
+
+    useEffect(() => {
+        if (!skipFeedback) return;
+        const timer = window.setTimeout(() => setSkipFeedback(null), 650);
+        return () => window.clearTimeout(timer);
+    }, [skipFeedback]);
 
     const handlePlayerPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
         lastPointerType.current = event.pointerType;
@@ -1274,8 +1278,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
         if (previousTap && previousTap.side === side && now - previousTap.at <= 320) {
             if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
-            handleSkip(side === 'right' ? 10 : -10);
-            showSkipFeedback(side === 'right' ? 'forward' : 'backward');
+            skipByDoubleTap(side === 'right' ? 10 : -10);
             lastTap.current = null;
             return;
         }
@@ -1295,9 +1298,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const bounds = event.currentTarget.getBoundingClientRect();
         const position = rotateStage ? (event.clientY - bounds.top) / bounds.height : (event.clientX - bounds.left) / bounds.width;
         if (position < 0.4 || position > 0.6) {
-            const forward = position > 0.6;
-            handleSkip(forward ? 10 : -10);
-            showSkipFeedback(forward ? 'forward' : 'backward');
+            skipByDoubleTap(position > 0.6 ? 10 : -10);
         } else {
             void toggleFullscreen();
         }
@@ -1308,7 +1309,6 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         return () => {
             if (hideControlsTimeout.current) clearTimeout(hideControlsTimeout.current);
             if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
-            if (feedbackTimeout.current) clearTimeout(feedbackTimeout.current);
         };
     }, [isPlaying, isMinimized, revealControls]);
 
@@ -1347,6 +1347,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     useLayoutEffect(() => {
         seekDrag.current = null;
         setScrubTime(null);
+        setSkipFeedback(null);
     }, [playbackEntryKey, portrait]);
 
     const safeDuration = Number.isFinite(duration) ? Math.max(0, duration) : 0;
@@ -1950,8 +1951,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                             </div>
                         )}
                         {skipFeedback && !isMinimized && (
-                            <div className={`pointer-events-none absolute top-1/2 z-40 -translate-y-1/2 rounded-xl border border-white/10 dark-media-overlay bg-black/70 px-3 py-2 text-sm font-bold text-white shadow-xl backdrop-blur-md ${skipFeedback === 'forward' ? 'right-[18%]' : 'left-[18%]'}`}>
-                                {skipFeedback === 'forward' ? '+۱۰ ثانیه' : '−۱۰ ثانیه'}
+                            <div key={skipFeedback.id} className="komod-skip-feedback dark-media-overlay" dir="rtl"
+                                data-direction={skipFeedback.forward ? 'forward' : 'backward'} role="status">
+                                {skipFeedback.forward ? <FastForward aria-hidden="true"/> : <Rewind aria-hidden="true"/>}
+                                <span>۱۰ ثانیه<span className="sr-only">{skipFeedback.forward ? ' جلو' : ' عقب'}</span></span>
                             </div>
                         )}
                     </>
@@ -2038,7 +2041,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                         {!controlsLocked && <>
                             <PortraitGestures key={playbackEntryKey} video={videoRef} speed={playbackSpeed}
                                 playing={isPlaying} loading={isLoading} blocked={Boolean(openPanel)}
-                                toggle={togglePlay} onQuickMenu={() => { ignoreHoldClick.current = true; setQuickMenu(true); }} navigate={navigateVideo} available={step=>neighbors[step]>=0}/>
+                                toggle={togglePlay} onSkip={skipByDoubleTap} onQuickMenu={() => { ignoreHoldClick.current = true; setQuickMenu(true); }} navigate={navigateVideo} available={step=>neighbors[step]>=0}/>
                             {!isPlaying && !isLoading && <button type="button" className="portrait-mute" onClick={toggleMute}
                                 aria-label={isMuted||!volume?'وصل صدا':'قطع صدا'}>{volumeIcon}</button>}
                             <header>

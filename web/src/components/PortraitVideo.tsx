@@ -9,6 +9,8 @@ import { ChevronsUpDown, LockKeyhole, Play, UnlockKeyhole, X } from 'lucide-reac
 
 interface Gesture {
     id: number;
+    skipSeconds: -10 | 0 | 10;
+    doubleTap: boolean;
     x: number;
     y: number;
     timer?: number;
@@ -28,13 +30,19 @@ interface Props {
     blocked: boolean;
     speed: number;
     toggle: () => void;
+    onSkip: (seconds: -10 | 10) => void;
     onQuickMenu?: () => void;
     available?: (direction: 1 | -1) => boolean;
     navigate: (direction: 1 | -1) => void;
 }
 
-export function PortraitGestures({ video, playing, loading, blocked, speed, toggle, navigate, available, onQuickMenu }: Props) {
+export function PortraitGestures({ video, playing, loading, blocked, speed, toggle, onSkip, navigate, available, onQuickMenu }: Props) {
     const gesture = useRef<Gesture | null>(null);
+    const pendingTap = useRef<{ seconds: -10 | 10; timer: number }>();
+    const cancelTap = () => {
+        window.clearTimeout(pendingTap.current?.timer);
+        pendingTap.current = undefined;
+    };
     const [boost, setBoost] = useState<'off' | 'held' | 'locked'>('off');
 
     const [notice, setNotice] = useState<'held'|'locked'|'unlocked'|null>(null);
@@ -68,6 +76,7 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
 
     useEffect(() => {
         const cancel = () => {
+            cancelTap();
             window.clearTimeout(gesture.current?.timer);
             gesture.current = null;
             resetMotion();
@@ -78,6 +87,7 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
         window.addEventListener('blur', cancel);
         document.addEventListener('visibilitychange', cancel);
         return () => {
+            cancelTap();
             window.clearTimeout(gesture.current?.timer);
             window.clearTimeout(noticeTimer.current);
             window.removeEventListener('blur', cancel);
@@ -95,7 +105,17 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
         event.currentTarget.setPointerCapture(event.pointerId);
         const rect = event.currentTarget.getBoundingClientRect();
         const position = (event.clientX - rect.left) / rect.width;
-        const press: Gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, initialOffset, moved: false, holding: false, changed: false, wasLocked: boost === 'locked', height: rect.height, started: event.timeStamp };
+        // Reserve the centre for immediate play/pause, including the whole play button.
+        const centre = Math.abs(event.clientX - rect.left - rect.width / 2) <= Math.max(34, rect.width * .1);
+        const skipSeconds = centre ? 0 : position < .5 ? -10 : 10;
+        const press: Gesture = {
+            id: event.pointerId, x: event.clientX, y: event.clientY, initialOffset,
+            skipSeconds, doubleTap: pendingTap.current?.seconds === skipSeconds,
+            moved: false, holding: false, changed: false,
+            wasLocked: boost === 'locked', height: rect.height, started: event.timeStamp,
+        };
+        // Suspend the single tap before a second press can become a hold or swipe.
+        cancelTap();
         gesture.current = press;
         if (!initialOffset && (position < .26 || position > .74)) {
             press.timer = window.setTimeout(() => {
@@ -157,7 +177,18 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
         const swipe = !cancelled && Math.abs(delta)>Math.abs(dx)*1.2 &&
             (Math.abs(delta)>Math.min(100,press.height*.14) || (Math.abs(delta)>38 && velocity>.5));
         const target = planeRef.current;
-        if (!press.initialOffset && !swipe && !cancelled && !press.moved && Math.hypot(dx,dy)<=12) toggle();
+        if (!press.initialOffset && !swipe && !cancelled && !press.moved && Math.hypot(dx,dy)<=12) {
+            const seconds = press.skipSeconds;
+            if (!seconds) toggle();
+            else if (press.doubleTap) onSkip(seconds);
+            else {
+                const timer = window.setTimeout(() => {
+                    pendingTap.current = undefined;
+                    toggle();
+                }, 320);
+                pendingTap.current = { seconds, timer };
+            }
+        }
         const edge = available && !available(step);
         const commit = swipe && !edge;
         if (!target?.style.transform || !target.animate) {
@@ -182,7 +213,7 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
             onContextMenu={event => event.preventDefault()}
             onPointerDown={start} onPointerMove={move} onPointerUp={finish}
             onPointerCancel={finish} onLostPointerCapture={finish}
-            onClick={event => { if (!blocked && event.detail === 0) toggle(); }}>
+            onClick={event => { if (!blocked && event.detail === 0) { cancelTap(); toggle(); } }}>
             {!playing && !loading && <span><Play aria-hidden="true" fill="currentColor"/></span>}
         </button>
         {notice && <button type="button" className="portrait-boost" onClick={unlock}
