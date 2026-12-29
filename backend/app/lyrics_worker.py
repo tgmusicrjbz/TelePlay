@@ -7,7 +7,7 @@ from sqlalchemy import and_, or_, select, update
 
 from . import telegram
 from .database import async_session
-from .lyrics_sources import filename_artist, lookup_lyrics
+from .lyrics_sources import filename_artist, lookup_lyrics, normalized, track_title
 from .models import File
 from .routers.streaming import _audio_metadata, storage_message
 
@@ -17,11 +17,11 @@ eligible = (
     File.file_type == "audio",
     File.is_hidden.is_(False),
     File.custom_lyrics.is_(None),
-    File.duration > 0,
 )
 
 
-async def backfill_one(target: File | None = None, *, performer: str | None = None, title: str | None = None) -> bool:
+async def backfill_one(target: File | None = None, *, performer: str | None = None, title: str | None = None,
+                       message_duration: int | None = None) -> bool:
     now = datetime.utcnow()
     lease = now + timedelta(minutes=5 if target is not None else 360)
     due = or_(File.lyrics_lookup_after.is_(None), File.lyrics_lookup_after <= now)
@@ -33,6 +33,8 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
         due = due & (File.id == target.id) & (File.user_id == target.user_id) & (
             File.file_unique_id == target.file_unique_id
         ) & (File.file_name == target.file_name) & (File.artist == target.artist)
+    if target is None or not message_duration or message_duration <= 0:
+        due = due & (File.duration > 0)
     async with async_session() as db:
         file = await db.scalar(
             select(File).where(*eligible, due)
@@ -72,8 +74,12 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
         name = getattr(audio, "title", None) or name
     match = None
     if artist:
+        options = {}
+        if name != file.file_name and normalized(filename_artist(file.file_name) or "") == normalized(artist):
+            options["alternate_title"] = track_title(file.file_name, artist)
+        duration = file.duration if (file.duration or 0) > 0 else message_duration
         match = await asyncio.wait_for(
-            asyncio.to_thread(lookup_lyrics, name, artist, file.duration), timeout=14
+            asyncio.to_thread(lookup_lyrics, name, artist, duration, **options), timeout=14
         )
     if match and match.text:
         # A foreground lookup already read the tags for this exact track.

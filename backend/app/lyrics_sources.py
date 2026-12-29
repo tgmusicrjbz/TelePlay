@@ -123,19 +123,19 @@ def track_title(file_name: str, artist: str) -> str:
     } else path.name).strip()
     title = title.replace("_", " ")
     title = re.sub(r"\s*[-(\[]?\s*(?:128|192|256|320)\s*kbps[)\]]?\s*$", "", title, flags=re.I)
-    title = re.sub(r"^\d{1,3}[. -]+(?=.+\s+[-–—]\s+)", "", title)
+    title = re.sub(r"^\d{1,3}[. -]+(?=.+\s+[-–—]\s+|.+-(?:128|192|256|320)$)", "", title)
+    title = re.sub(r"-(?:128|192|256|320)$", "", title)
     parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
     if len(parts) == 2 and normalized(parts[1]) == normalized(artist):
         return parts[0].strip()
     if len(parts) == 2 and normalized(parts[0]) == normalized(artist):
         return parts[1].strip()
     if "-" in title:
-        clean = re.sub(r"-(?:128|192|256|320)$", "", title)
-        words = normalized(clean).split()
+        words = normalized(title).split()
         prefix = normalized(artist).split()
         if prefix and words[:len(prefix)] == prefix and len(words) > len(prefix):
             return " ".join(words[len(prefix):])
-        return clean.replace("-", " ").strip()
+        return title.replace("-", " ").strip()
     return title
 
 
@@ -234,7 +234,7 @@ def match_lrclib(rows: list, title: str, artist: str, duration: int) -> SourceLy
     return next(iter(matches.values())) if len(matches) == 1 else None
 
 
-def lookup_lyrics(file_name: str, artist: str, duration: int) -> SourceLyrics | None:
+def lookup_lyrics(file_name: str, artist: str, duration: int, *, alternate_title: str | None = None) -> SourceLyrics | None:
     title = track_title(file_name, artist)
     if not normalized(title) or not normalized(artist):
         return None
@@ -244,10 +244,17 @@ def lookup_lyrics(file_name: str, artist: str, duration: int) -> SourceLyrics | 
     if not isinstance(rows, list):
         raise ValueError("Unexpected LRCLIB response")
     match = match_lrclib(rows, title, artist, duration)
-    if match or rows:
+    if match:
         return match
-    # A free-text search also handles providers indexing punctuation differently.
-    query = urlencode({"q": normalized(artist + " " + title)})
+    # Keep a two-request budget. Only try a filename that agrees with the
+    # performer. Keep the same strict version checks on both result sets.
+    if alternate_title and normalized(alternate_title) != normalized(title):
+        title = alternate_title
+        query = urlencode({"track_name": title, "artist_name": artist})
+    elif rows:
+        return None
+    else:
+        query = urlencode({"q": normalized(artist + " " + title)})
     raw, _ = read_source(f"https://lrclib.net/api/search?{query}", "application/json", 2_000_000)
     candidates = json.loads(raw)
     return match_lrclib(candidates, title, artist, duration) if isinstance(candidates, list) else None

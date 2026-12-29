@@ -1,3 +1,4 @@
+import SectionJumpNav, { revealSettingsTab } from './SectionJumpNav';
 import { roomsEnabled } from '../lib/features';
 import SectionGuide from './SectionGuide';
 import GuidePicker from './GuidePicker';
@@ -734,15 +735,15 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
 
         {view === 'storage' && selectedSubsection==='storage-overview' && storage && <StorageOverview storage={storage}/>}
 
-        {view === 'storage' && <div className="space-y-4"><Card id="storage-channel" icon={<Database/>} title="فضای شخصی" subtitle="چند کانال خصوصی وصل کن و کانال فعال فایل‌های تازه را انتخاب کن.">
-            <div className="mt-4 space-y-2">{storageChannel?.channels?.length ? storageChannel.channels.map(channel => <div key={channel.channel_id} className={`flex items-center gap-3 rounded-2xl border p-3 ${channel.active?'border-primary-400/30 bg-primary-500/10':'border-white/[.07] bg-dark-800/45'}`}><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${channel.active?'bg-primary-500/20 text-primary-200':'bg-white/[.05] text-dark-400'}`}>{channel.active?<Check className="h-5 w-5"/>:<Database className="h-5 w-5"/>}</span><button className="min-w-0 flex-1 text-right" disabled={channel.active||setStorageChannel.isPending} onClick={()=>void setStorageChannel.mutateAsync(channel.channel_id)}><strong className="block truncate text-sm">{channel.title||'کانال تنظیم‌شده'}</strong><small className="block truncate text-right font-player text-dark-500"><bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{channel.channel_id}</bdi></small></button>{channel.active&&<span className="rounded-lg bg-primary-500/15 px-2 py-1 text-[10px] text-primary-200">فعال</span>}<button className="btn-icon h-9 w-9 text-red-300" title="قطع اتصال کانال" aria-label="قطع اتصال کانال" disabled={removeStorageChannel.isPending} onClick={()=>void removeStorageChannel.mutateAsync(channel.channel_id)}><Trash2 className="h-4 w-4"/></button></div>) : <div className="rounded-2xl border border-white/[.07] bg-dark-800/45 p-4 text-center text-sm text-dark-500">هنوز کانال اختصاصی وصل نشده است.</div>}</div>
+        {view === 'storage' && selectedSubsection==='storage-channel' && <div className="space-y-4"><Card id="storage-channel" icon={<Database/>} title="فضای شخصی" subtitle="چند کانال خصوصی وصل کن و کانال فعال فایل‌های تازه را انتخاب کن.">
+            <div className="mt-4 space-y-2">{storageChannel?.channels?.length ? storageChannel.channels.map(channel => <div key={channel.channel_id} data-active={channel.active} className={`flex items-center gap-3 rounded-2xl border p-3 ${channel.active?'border-primary-400/30 bg-primary-500/10':'border-white/[.07] bg-dark-800/45'}`}><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${channel.active?'bg-primary-500/20 text-primary-200':'bg-white/[.05] text-dark-400'}`}>{channel.active?<Check className="h-5 w-5"/>:<Database className="h-5 w-5"/>}</span><button className="min-w-0 flex-1 text-right" disabled={channel.active||setStorageChannel.isPending} onClick={()=>void setStorageChannel.mutateAsync(channel.channel_id)}><strong className="block truncate text-sm">{channel.title||'کانال تنظیم‌شده'}</strong><small className="block truncate text-right font-player text-dark-500"><bdi dir="ltr" className="inline-block max-w-full truncate align-bottom">{channel.channel_id}</bdi></small></button>{channel.active&&<span className="rounded-lg bg-primary-500/15 px-2 py-1 text-[10px] text-primary-200">فعال</span>}<button className="btn-icon h-9 w-9 text-red-300" title="قطع اتصال کانال" aria-label="قطع اتصال کانال" disabled={removeStorageChannel.isPending} onClick={()=>void removeStorageChannel.mutateAsync(channel.channel_id)}><Trash2 className="h-4 w-4"/></button></div>) : <div className="rounded-2xl border border-white/[.07] bg-dark-800/45 p-4 text-center text-sm text-dark-500">هنوز کانال اختصاصی وصل نشده است.</div>}</div>
             <details className="my-4 border-y border-white/10 py-3 text-sm"><summary className="cursor-pointer font-semibold text-primary-200">راهنمای اتصال کانال خصوصی</summary><ol className="mt-3 list-decimal space-y-2 pr-5 leading-7 text-dark-300"><li>کانال خصوصی را بساز و ربات را با اجازه ارسال و حذف پیام مدیر کن.</li><li>آیدی عددی کانال را که با <span dir="ltr" className="inline-block font-player text-primary-200">-100</span> شروع می‌شود وارد کن.</li><li>با انتخاب هر کانال، همان کانال مقصد فایل‌های تازه می‌شود.</li></ol></details>
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"><label className="block min-w-0 flex-1 text-xs text-dark-300">اتصال کانال جدید با آیدی عددی<input dir="ltr" inputMode="numeric" value={storageChannelInput} onChange={event=>setStorageChannelInput(event.target.value)} className="input mt-1.5 min-h-11 w-full text-left" placeholder="-1001234567890"/></label><button disabled={setStorageChannel.isPending||!storageChannelInput.trim()} onClick={()=>void saveStorageChannel()} className="btn-primary min-h-11 px-5 disabled:opacity-50">افزودن و فعال‌کردن</button></div>
             {(storageChannel?.channels?.length??0)>1&&<button disabled={resetStorageChannel.isPending} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-400/20 bg-red-500/[.08] px-4 text-sm font-semibold text-red-200 transition hover:bg-red-500/[.14] disabled:opacity-50" onClick={async()=>{try{await resetStorageChannel.mutateAsync();setStorageChannelMessage({kind:'ok',text:'همه کانال‌های اختصاصی قطع شدند.'});}catch(error:any){setStorageChannelMessage({kind:'error',text:error?.response?.data?.detail||'قطع اتصال کانال‌ها انجام نشد.'});}}}><Trash2 className="h-4 w-4"/>قطع اتصال همه کانال‌ها</button>}
             {storageChannelMessage&&<p className={`mt-3 rounded-xl px-3 py-2 text-sm ${storageChannelMessage.kind==='ok'?'bg-emerald-500/10 text-emerald-300':'bg-red-500/10 text-red-300'}`}>{storageChannelMessage.text}</p>}
         </Card></div>}
 
-        {view === 'storage' && <Card id="storage-delete" group={desktopLayout?'storage-overview':undefined} className="mt-4" icon={<Trash2/>} title="حذف فایل‌ها" subtitle="مشخص کن حذف از کمد با نسخه اصلی فایل چه رفتاری داشته باشد."><div className="mt-4 grid gap-2 sm:grid-cols-2" role="group" aria-label="رفتار حذف فایل">
+        {view === 'storage' && <Card id="storage-delete" group={desktopLayout?'storage-overview':undefined} className={desktopLayout?'mt-4':''} icon={<Trash2/>} title="حذف فایل‌ها" subtitle="مشخص کن حذف از کمد با نسخه اصلی فایل چه رفتاری داشته باشد."><div className="mt-4 grid gap-2 sm:grid-cols-2" role="group" aria-label="رفتار حذف فایل">
             {[false,true].map(remove=>{
                 const selected=(accountPreferences?.delete_storage_files!==false)===remove;
                 return <button key={String(remove)} disabled={!accountPreferences||updateAccountPreferences.isPending}
@@ -1049,36 +1050,6 @@ function PublicSharesPanel(){
 function ServiceHealthCard({service}:{service:{label:string;status:'healthy'|'warning'|'error'|'disabled';message:string;queued:number;active:number;latency_ms?:number|null}}){
     const palette=service.status==='healthy'?'bg-emerald-400':service.status==='warning'?'bg-amber-400':service.status==='error'?'bg-red-400':'bg-dark-600';
     return <div className="rounded-2xl border border-white/[.06] bg-dark-800/45 p-4"><div className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${palette}`}/><strong className="text-sm">{service.label}</strong></div><p className="mt-2 min-h-10 text-xs leading-5 text-dark-400">{toPersianDigits(service.message)}</p>{(service.queued>0||service.active>0)&&<div className="mt-2 flex gap-2 text-[11px]"><span className="rounded-lg bg-dark-950/55 px-2 py-1">فعال: {service.active.toLocaleString('fa-IR')}</span><span className="rounded-lg bg-dark-950/55 px-2 py-1">در صف: {service.queued.toLocaleString('fa-IR')}</span></div>}</div>;
-}
-function revealSettingsTab(tab:HTMLElement|null) {
-    if(!tab)return;
-    const row=tab.parentElement;
-    if(!row || row.scrollWidth<=row.clientWidth) return;
-    const box=tab.getBoundingClientRect();
-    const bounds=row.getBoundingClientRect();
-    if(box.right>bounds.right || box.left<bounds.left)
-        row.scrollLeft+=box.left+box.width/2-bounds.left-bounds.width/2;
-}
-function SectionJumpNav({items,active,onChange,neutral=false}:{items:Array<{id:string;label:string}>;active:string|null;onChange:(id:string)=>void;neutral?:boolean}){
-    const nav = useRef<HTMLElement>(null);
-    useLayoutEffect(()=>{
-        const row = nav.current;
-        const tab = row?.querySelector<HTMLElement>('[aria-current]');
-        if (!row || !tab) return;
-        revealSettingsTab(tab);
-        if (typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(() => revealSettingsTab(tab));
-        observer.observe(row);
-        observer.observe(tab);
-        return () => observer.disconnect();
-    },[active]);
-    return <nav ref={nav} className="settings-tabs sticky top-0 z-10 mb-5 flex gap-1 overflow-x-auto border-b border-white/10 bg-dark-950" aria-label="بخش‌های همین صفحه">
-        {items.map(item=><button data-guide-tab={item.id} key={item.id} type="button" aria-current={active===item.id?'page':undefined}
-            onClick={()=>onChange(item.id)}
-            className={`min-h-12 shrink-0 border-b-2 px-4 text-sm font-semibold transition-colors ${active===item.id?(neutral?'border-dark-100 text-dark-100':'border-primary-400 text-primary-200'):'border-transparent text-dark-300 hover:bg-white/[.05]'}`}>
-            {item.label}
-        </button>)}
-    </nav>;
 }
 function ThemeColorControl(){
     const notionYar = useAppearance(state => state.prefs.design === 'notionyar');

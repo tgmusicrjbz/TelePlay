@@ -345,6 +345,30 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             await accounts.reset_visual_defaults(user, db)
             self.assertIsNone(await accounts.get_visual_defaults(user, db))
 
+    async def test_lyrics_use_bitrate_filename_and_telegram_duration_when_tags_are_incomplete(self):
+        from fastapi import Response
+        from app.routers import streaming
+        async with async_session() as db:
+            song = self.make_file(self.user_id, self.folder_id, 995)
+            song.file_type = "audio"
+            song.file_name = "Ali-Montazeri-Havaye-Eshgh-128.mp3"
+            db.add(song)
+            await db.commit()
+            owner = await db.get(User, self.user_id)
+            message = SimpleNamespace(audio=SimpleNamespace(performer=None, title="Track 01", duration=150))
+            source = dict(id=1, artistName="Ali Montazeri", trackName="Havaye Eshgh", duration=150,
+                          instrumental=False, plainLyrics="sample")
+            responses = [(b"[]", ""), (json.dumps([source]).encode(), "")]
+            with patch.object(streaming, "storage_message", AsyncMock(return_value=message)), \
+                 patch.object(streaming, "_audio_metadata", AsyncMock(return_value=streaming.AudioMetadata())), \
+                 patch("app.lyrics_sources.read_source", side_effect=responses) as fetch:
+                result = await streaming.get_audio_info(song.id, Request({"type":"http","headers":[]}),
+                                                        Response(), db, owner, lookup=True)
+            self.assertIn("track_name=havaye+eshgh", fetch.call_args.args[0])
+            self.assertEqual(result["lyrics"], "sample")
+            await db.refresh(song, ["custom_lyrics", "artist"])
+            self.assertEqual((song.custom_lyrics, song.artist), ("sample", "Ali Montazeri"))
+
     async def test_foreground_lyrics_only_updates_the_requested_track(self):
         from app.lyrics_sources import SourceLyrics
         from app.lyrics_worker import backfill_one

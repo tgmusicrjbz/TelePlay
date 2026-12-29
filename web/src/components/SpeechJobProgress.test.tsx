@@ -8,6 +8,7 @@ describe('SpeechJobProgress', () => {
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
         expect(screen.getByRole('progressbar').firstElementChild).toHaveStyle({ width: '100%' });
 
+        expect(screen.getByText('۱۰۰٪')).toBeInTheDocument();
         rerender(<SpeechJobProgress progress={-5} state="error" />);
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
         expect(screen.getByRole('progressbar').firstElementChild).toHaveClass('bg-red-500');

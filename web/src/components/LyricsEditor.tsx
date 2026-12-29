@@ -113,17 +113,17 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
     </div>;
     const tooLong=draft.trim().length>50000;
     return <form className="space-y-3 py-3" onSubmit={e=>{e.preventDefault();if(!tooLong)save.mutate(draft.trim()||null)}}>
-        {!timing&&<div className="grid grid-cols-2 gap-2 text-xs">
-            <button type="button" aria-expanded={transcribing} className="btn-secondary min-h-11"
-                onClick={()=>setTranscribing(value=>!value)}>رونوشت صدا</button>
+        {!timing&&<div className="flex flex-wrap gap-2 text-sm">
+            <button type="button" aria-expanded={transcribing} className={`btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap ${transcribing?'app-control-selected':''}`}
+                onClick={()=>setTranscribing(value=>!value)}><Mic2 size={16}/>رونوشت صدا</button>
             <input hidden ref={picker} type="file" accept=".txt,.lrc,text/plain" onChange={event=>{
                 const source=event.target.files?.[0];
                 event.target.value='';
                 if(source)void importText(source);
             }}/>
-            <button type="button" disabled={reading||save.isPending} className="btn-secondary min-h-11" onClick={()=>picker.current?.click()}>ورود فایل TXT یا LRC</button>
-            {caption?.trim()&&<button type="button" className="btn-secondary min-h-11" disabled={reading||save.isPending} onClick={()=>setDraft(caption.trim())}>استفاده از کپشن</button>}
-            {edited!==null&&<button type="button" className="min-h-11 text-primary-200" onClick={()=>setDraft(info?.lyrics||'')}>بازگشت به متن اصلی</button>}
+            <button type="button" disabled={reading||save.isPending} className="btn-secondary min-h-11 flex-1 whitespace-nowrap" onClick={()=>picker.current?.click()}>ورود فایل TXT یا LRC</button>
+            {caption?.trim()&&<button type="button" className="btn-secondary min-h-11 flex-1 whitespace-nowrap" disabled={reading||save.isPending} onClick={()=>setDraft(caption.trim())}>استفاده از کپشن</button>}
+            {edited!==null&&<button type="button" className="min-h-11 flex-1 whitespace-nowrap text-primary-200" disabled={reading||save.isPending} onClick={()=>setDraft(info?.lyrics||'')}>بازگشت به متن اصلی</button>}
         </div>}
         {!timing&&transcribing&&<Transcript file={file} insert={setDraft}/>}
         {playback&&<button type="button" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary-500/10 text-sm text-primary-200 disabled:opacity-50"
@@ -132,7 +132,7 @@ export default function LyricsEditor({file,info,onSaved,onCancel,playback,captio
         </button>}
         {timing&&playback?<TimingEditor playback={playback} text={draft} change={setDraft}/>:
             <label className="block text-sm">متن آهنگ
-                <AutoTextarea dir="auto" className="input mt-2 block max-h-[32dvh] w-full text-right text-sm leading-7" rows={6}
+                <AutoTextarea dir="auto" className="input mt-2 block !min-h-[min(9rem,30dvh)] !max-h-[32dvh] w-full text-right text-base leading-8" rows={6}
                     disabled={reading||save.isPending} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="هر بند را در یک خط بنویس…"/>
             </label>}
         {tooLong&&<p role="alert" className="text-xs text-red-300">متن با زمان‌ها باید حداکثر ۵۰٬۰۰۰ نویسه باشد.</p>}

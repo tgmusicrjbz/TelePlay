@@ -94,23 +94,33 @@ body:has(.modal-surface .speech-editor) .komod-side-rail { visibility: hidden; }
     line-height: 1.7;
     overflow-wrap: anywhere;
 }
-.settings-page :is(#delivery-monitors,#admin-groups) :is(.btn-icon,button:not(.btn-icon)) { min-height: 42px; }
+.settings-page :is(#delivery-monitors,#admin-groups) button { min-height: 42px; }
 .settings-page .monitor-list .btn-icon { width: 44px; }
 .settings-page .monitor-list button svg { width: 19px; height: 19px; }
-.settings-page .monitor-list article { min-width: 0; }
+#delivery-monitors .monitor-list article {
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+}
+#delivery-monitors .monitor-list article + article { border-top: 1px solid var(--surface-border); }
+@media (max-width: 480px) {
+    .settings-page .settings-tabs:not(.settings-categories) button { padding-inline: .55rem; }
+}
+[data-main-scroll]:has(.settings-tabs.sticky) { scroll-padding-top: 76px; }
 .settings-page #monitor-editor .input { min-height: 46px; }
-.settings-page #storage-channel > div:nth-child(2) > div,
+.settings-page #storage-channel [data-active],
 .settings-page #admin-groups article {
     border-radius: var(--ny-panel,1rem);
     border-color: var(--surface-border);
     background-color: var(--ny-card-bg,rgb(var(--dark-800) / .45));
 }
-.settings-page #storage-channel > div:nth-child(2) > div:has(button:disabled + span) {
+.settings-page #storage-channel [data-active=true] {
     background: var(--ny-soft,rgb(var(--primary-500) / .1));
     border-color: rgb(var(--primary-400) / .5);
 }
 .settings-page #delivery-captions textarea { line-height: 2; padding: 1rem; }
-.settings-page[data-settings-view=admin] :is(#admin-summary + section, #admin-summary ~ div) :is(small,p,button) {
+.settings-page #admin-summary + section :is(small,p,button) {
     font-size: .875rem;
     line-height: 1.75;
 }

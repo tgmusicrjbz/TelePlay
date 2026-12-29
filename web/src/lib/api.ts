@@ -718,7 +718,7 @@ export const useUpdateFile = () => {
         onError: (_error,variables,context) => {queryClient.setQueryData(['file',variables.id],context?.detail);context?.lists.forEach(([key,value])=>queryClient.setQueryData(key,value));},
         onSuccess: (updated,variables) => {
             queryClient.setQueryData(['file',variables.id],updated);
-            if('artist' in variables){
+            if('artist' in variables||'file_name' in variables){
                 queryClient.invalidateQueries({queryKey:['audio-info',localStorage.getItem('komod-current-account'),updated.user_id,updated.id]});
             }
             queryClient.setQueriesData<FileListResponse>({queryKey:['files']},current=>current?{

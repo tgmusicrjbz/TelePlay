@@ -693,14 +693,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
     const { data: audioInfo, isFetching: fetchingArtist, isError: textError, refetch: retryAudio } = useAudioInfo(file,showCaption&&!isVideo);
-    const [editingLyrics,setEditingLyrics]=useState(false);
-    useEffect(()=>setEditingLyrics(false),[playbackEntryKey,isMinimized,showCaption]);
+    const [editingText,setEditingText]=useState<'lyrics'|'caption'|null>(null);
+    useEffect(()=>setEditingText(null),[playbackEntryKey,isMinimized,showCaption]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
     const artistPlaceholder=!artist&&fetchingArtist?<span aria-label="دریافت نام خواننده" role="status"
         className="mx-auto mt-1 block h-3 w-24 max-w-full rounded-full bg-current opacity-20 motion-safe:animate-pulse"/>:null;
-    const changeArtist=useUpdateFile();
+    const updateTrack=useUpdateFile();
     const [nameDraft,setNameDraft]=useState('');
-    const [artistDraft,setArtistDraft]=useState<string|null>(null);
+    const [artistDraft,setArtistDraft]=useState<{initial:string;value:string}|null>(null);
     useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
 
     const lyrics = audioInfo?.lyrics?.trim();
@@ -955,7 +955,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             void videoRef.current.play();
             return;
         }
-        if (editingLyrics || !autoAdvance || !playNext()) {
+        if (editingText || !autoAdvance || !playNext()) {
             backgroundPlaybackRequested.current = false;
             setIsPlaying(false);
         } else {
@@ -1358,6 +1358,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     const currentName = extendedFile?.id===file.id && extendedFile.file_unique_id===file.file_unique_id ? extendedFile.file_name : file.file_name;
     const normalizedFileName = (currentName || file.file_name).replace(/^[a-f\d]{24,}[-_. ]+/i, '').trim() || file.file_name;
+    const audioExtension=currentName?.match(/\.(?:mp3|flac|m4a|aac|wav|ogg|opus|wma|aiff|m4b)$/i)?.[0]||'';
+    const typedName=nameDraft.trim();
+    const nextName=typedName.toLowerCase().endsWith(audioExtension.toLowerCase())?typedName:typedName+audioExtension;
+    const artistChanged=artistDraft!==null && artistDraft.value.trim()!==artistDraft.initial;
+    const canRename=typedName.length>0 && nextName.length>audioExtension.length && (artistChanged||nextName!==currentName);
     const cleanFileName = useMemo(()=>withoutFileExtension(normalizedFileName),[normalizedFileName]);
     const playlistName = file._playlistId && queueSource === 'playlist'
         ? queryClient.getQueryData<PlaylistSummary>(['playlists', file._playlistId])?.name
@@ -1742,12 +1747,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         </div>
         <div className="komod-menu-group" role="group" aria-label="فایل و نمایش">
             {!isVideo&&!readOnlyWorkspace&&file.id>0&&(artistDraft===null?
-                <button onClick={()=>{changeArtist.reset();setNameDraft(currentName);setArtistDraft(artist||'')}}><Pencil/>ویرایش نام فایل و خواننده</button>:
+                <button onClick={()=>{updateTrack.reset();setNameDraft(currentName);setArtistDraft({initial:artist||'',value:artist||''})}}><Pencil/>ویرایش نام فایل و خواننده</button>:
                 <form className="p-2" onSubmit={e=>{
                     e.preventDefault();
-                    if(!nameDraft.trim())return;
-                    changeArtist.mutate({id:file.id,artist:artistDraft.trim()||null,
-                        ...(nameDraft.trim()!==currentName?{file_name:nameDraft.trim()}:{})},{
+                    if(!canRename||updateTrack.isPending)return;
+                    updateTrack.mutate({id:file.id,
+                        ...(artistChanged?{artist:artistDraft.value.trim()||null}:{}),
+                        ...(nextName!==currentName?{file_name:nextName}:{})},{
                         onSuccess:()=>{setArtistDraft(null);setShowMoreMenu(false);addToast('مشخصات آهنگ ذخیره شد.')},
                     });
                 }}>
@@ -1756,10 +1762,10 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                             value={nameDraft} onChange={e=>setNameDraft(e.target.value)}/>
                     </label>
                     <label className="text-sm">نام خواننده
-                        <input className="input mt-2 w-full focus:!outline-none" maxLength={512} value={artistDraft} onChange={e=>setArtistDraft(e.target.value)} placeholder="تشخیص خودکار"/>
+                        <input className="input mt-2 w-full focus:!outline-none" maxLength={512} value={artistDraft.value} onChange={e=>setArtistDraft({...artistDraft,value:e.target.value})} placeholder="تشخیص خودکار"/>
                     </label>
-                    {changeArtist.isError&&<p role="alert" className="text-sm text-red-300">نام ذخیره نشد. دوباره تلاش کن.</p>}
-                    <button type="submit" className="btn-primary mt-2 w-full" disabled={changeArtist.isPending||!nameDraft.trim()}>ذخیره</button>
+                    {updateTrack.isError&&<p role="alert" className="text-sm text-red-300">نام ذخیره نشد. دوباره تلاش کن.</p>}
+                    <button type="submit" className="btn-primary mt-2 w-full" disabled={updateTrack.isPending||!canRename}>ذخیره</button>
                 </form>)}
             {!isVideo && <button onClick={() => {setShowMoreMenu(false); void toggleFullscreen();}}>
                 <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
@@ -2105,7 +2111,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                             const thumb = step ? thumbnailFor(track.thumbnail_url) : authorizedThumbnailUrl;
                                             return <div key={track.id + ':' + idx + (next === previous && step ? ':' + step : '')}
                                                 data-player-cover-art={step === 0 ? '' : undefined} className="komod-cover-art"
-                                                aria-hidden="true" style={{transform:'translateX(' + step * 100 + '%)'}}>
+                                                aria-hidden="true" data-cover-step={step}>
                                                 <span className="audio-vinyl"/>
                                                 {thumb && (step !== 0 || !thumbnailFailed) && <CoverImage draggable={false}
                                                     src={thumb} alt="" onError={() => { if (!step) setThumbnailFailed(true); }}
@@ -2151,9 +2157,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             )}
 
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
-                onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>setEditingLyrics(true):undefined}
-                editor={editingLyrics&&<LyricsEditor key={file.id} file={file} caption={caption} info={audioInfo}
-                    onSaved={()=>setEditingLyrics(false)} onCancel={()=>setEditingLyrics(false)}
+                onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>setEditingText('lyrics'):undefined}
+                editingCaption={editingText==='caption'}
+                onEditCaption={editing=>setEditingText(editing?'caption':null)}
+                editor={editingText==='lyrics'&&<LyricsEditor key={file.id} file={file} caption={caption} info={audioInfo}
+                    onSaved={()=>setEditingText(null)} onCancel={()=>setEditingText(null)}
                     playback={{time:safeCurrentTime,playing:isPlaying,duration:safeDuration,toggle:togglePlay,seek:commitSeek,now:()=>videoRef.current?.currentTime??safeCurrentTime}}/>}
                 captionFile={!isVideo&&!readOnlyWorkspace&&file.id>0?(extendedFile?.id===file.id?extendedFile:file):undefined}
                 onRetry={file.id>0?()=>void retryAudio():undefined}

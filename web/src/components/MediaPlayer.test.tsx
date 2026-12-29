@@ -372,9 +372,13 @@ it('follows a horizontal drag, resists a queue boundary and cancels without swit
     };
     point('pointerdown',120);
     point('pointermove',200);
-    expect(rail.style.transform).toContain('16px');
+    const resistance=Number(rail.style.transform.split('(')[1].split('px')[0]);
+    expect(resistance).toBeGreaterThan(0);
+    expect(resistance).toBeLessThan(16);
     point('pointermove',50);
-    expect(rail.style.transform).toContain('-70px');
+    expect(rail.style.transform).toContain('-17.5px');
+    expect(Number(rail.querySelector<HTMLElement>('[data-cover-step="1"]')!.style.opacity)).toBeCloseTo(70/260);
+    expect(Number(rail.querySelector<HTMLElement>('[data-cover-step="0"]')!.style.opacity)).toBeCloseTo(1-70/260);
     expect(rail.style.transition).toBe('none');
     point('pointercancel',50);
     expect(rail.style.transform).toBe('translate3d(0px,0,0)');
@@ -511,7 +515,7 @@ it('renames a file and artist in one request and has one lyrics entry',async()=>
     fireEvent.click(view.getAllByTitle('گزینه‌های بیشتر')[0]);
     expect(view.queryByText('متن و همگام‌سازی')).toBeNull();
     fireEvent.click(view.getByText('ویرایش نام فایل و خواننده'));
-    fireEvent.change(view.getByLabelText('نام فایل'),{target:{value:'تازه.mp3'}});
+    fireEvent.change(view.getByLabelText('نام فایل'),{target:{value:'تازه'}});
     fireEvent.change(view.getByPlaceholderText('تشخیص خودکار'),{target:{value:'هنرمند'}});
     fireEvent.click(view.getByText('ذخیره'));
     await view.findByText('هنرمند');
@@ -528,5 +532,17 @@ it('edits the caption inside the audio sheet',async()=>{
     fireEvent.click(view.getByText('ذخیره کپشن'));
     await view.findByText('کپشن تازه');
     expect(put).toHaveBeenCalledWith('/files/1/description',{description:'کپشن تازه'});
+    view.unmount();
+});
+
+it('releases the shuffle highlight even when the button keeps focus',()=>{
+    vi.useFakeTimers();
+    const view=renderPortraitPlayer(null,'audio');
+    const shuffle=view.getByRole('button',{name:'پخش تصادفی'});
+    shuffle.focus();
+    fireEvent.click(shuffle);
+    expect(shuffle).toHaveClass('active');
+    act(()=>vi.advanceTimersByTime(350));
+    expect(shuffle).not.toHaveClass('active');
     view.unmount();
 });

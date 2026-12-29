@@ -625,17 +625,21 @@ async def get_audio_info(
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=503, detail="Audio metadata temporarily unavailable") from exc
-    performer = getattr(message.audio, "performer", None)
+    audio = getattr(message, "audio", None)
+    performer = getattr(audio, "performer", None)
     artist = artist or metadata.artist or (performer or "").strip() or None
     lyrics = lyrics or metadata.lyrics
-    if lookup and not lyrics and not file.is_hidden and file.duration and file.user_id == current_user.id == signed_in.id:
+    message_duration = getattr(audio, "duration", None)
+    if (lookup and not lyrics and not file.is_hidden and file.user_id == current_user.id == signed_in.id
+            and ((file.duration or 0) > 0 or (message_duration or 0) > 0)):
         from ..lyrics_sources import filename_artist
-        artist = artist or filename_artist(file.file_name)
-        if not artist:
+        lookup_artist = artist or filename_artist(file.file_name)
+        if not lookup_artist:
             return {"artist": None, "lyrics": None, **extras}
         from ..lyrics_worker import backfill_one
         try:
-            await backfill_one(file, performer=artist, title=getattr(message.audio, "title", None))
+            options = {"message_duration": message_duration} if (file.duration or 0) <= 0 else {}
+            await backfill_one(file, performer=lookup_artist, title=getattr(audio, "title", None), **options)
         except Exception as exc:
             logger.debug("Foreground lyrics lookup deferred", exc_info=True)
             raise HTTPException(status_code=503, detail="Lyrics lookup temporarily unavailable") from exc
@@ -648,6 +652,7 @@ async def get_audio_info(
             lyrics = row.custom_lyrics
             extras["custom"] = True
             if row.lyrics_source_url:
+                artist = lookup_artist
                 extras["source_url"] = row.lyrics_source_url
     return {"artist": artist, "lyrics": lyrics, **extras}
 

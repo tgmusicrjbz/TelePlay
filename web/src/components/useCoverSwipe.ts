@@ -1,3 +1,4 @@
+import { motionEnabled } from './SheetPresence';
 import { useLayoutEffect, useRef, type PointerEvent } from 'react';
 
 type Drag = { id: number; x: number; y: number; time: number; origin: number; width: number; lastX: number; lastTime: number; velocity: number };
@@ -7,12 +8,23 @@ export function useCoverSwipe(entry: string, enabled: boolean, previous: boolean
     const rail = useRef<HTMLDivElement>(null);
     const drag = useRef<Drag>();
     const landing = useRef(0);
+    const travel = useRef(.25);
+    const width = useRef(1);
 
-    function move(x: number, immediate = false) {
+    function move(x: number, immediate = false, blend = true) {
         const node = rail.current;
         if (!node) return;
         node.style.transition = immediate ? 'none' : '';
-        node.style.transform = `translate3d(${x}px,0,0)`;
+        node.style.transform = `translate3d(${x * travel.current}px,0,0)`;
+        // Blend the neighboring covers over a short distance. The track
+        // change still uses the full gesture distance, independent of motion.
+        for (let i=0; i<node.children.length; i++) {
+            const art = node.children[i] as HTMLElement;
+            const step = Number(art.dataset.coverStep);
+            art.style.transition = immediate ? 'none' : '';
+            art.style.opacity = String(Math.max(0, 1 - Math.abs(step + (blend ? x / width.current : 0))));
+            art.style.transform = `translate3d(${step * travel.current * 100}%,0,0)`;
+        }
     }
 
     useLayoutEffect(() => {
@@ -33,7 +45,8 @@ export function useCoverSwipe(entry: string, enabled: boolean, previous: boolean
 
     function offset(dx: number, width: number) {
         const available = dx < 0 ? next : previous;
-        return available ? Math.max(-width, Math.min(width, dx)) : Math.sign(dx) * (Math.abs(dx)<=80?Math.abs(dx)*.2:16+14*Math.tanh((Math.abs(dx)-80)/90));
+        if (available) return Math.max(-width, Math.min(width, dx));
+        return Math.sign(dx) * Math.min(width * .18, 54 * Math.tanh(Math.abs(dx) / 100));
     }
 
     return { rail, handlers: {
@@ -41,8 +54,11 @@ export function useCoverSwipe(entry: string, enabled: boolean, previous: boolean
             if (!enabled || !event.isPrimary || event.button !== 0 || !rail.current) return;
             const node = event.currentTarget;
             node.setPointerCapture(event.pointerId);
-            const origin = rail.current.getBoundingClientRect().left - node.getBoundingClientRect().left;
-            drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, origin, width:node.clientWidth, lastX:event.clientX, lastTime:event.timeStamp, velocity:0 };
+            travel.current = motionEnabled() ? .25 : 0;
+            width.current = node.clientWidth || 1;
+            const shift = rail.current.getBoundingClientRect().left - node.getBoundingClientRect().left - node.clientLeft;
+            const origin = travel.current ? shift / travel.current : 0;
+            drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, origin, width:width.current, lastX:event.clientX, lastTime:event.timeStamp, velocity:0 };
             move(origin, true);
         },
         onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -56,7 +72,7 @@ export function useCoverSwipe(entry: string, enabled: boolean, previous: boolean
                 start.lastX=event.clientX;
                 start.lastTime=event.timeStamp;
             }
-            move(offset(dx + start.origin, start.width), true);
+            move(offset(dx + start.origin, start.width), true, dx + start.origin < 0 ? next : previous);
         },
         onPointerUp(event: PointerEvent<HTMLDivElement>) {
             const start = drag.current;

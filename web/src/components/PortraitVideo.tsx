@@ -222,11 +222,11 @@ function CaptionEditor({file,close}:{file:TelegramFile;close:()=>void}){
     </form>;
 }
 
-export function VideoCaptionSheet({ audio=false, editor, captionFile, onEditLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCaption, onEditCaption, onEditLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+    editingCaption?:boolean; onEditCaption?:(editing:boolean)=>void;
     editor?:React.ReactNode; captionFile?:TelegramFile; onEditLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
     time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
 }) {
-    const [editingCaption,setEditingCaption]=useState(false);
     const [showLyrics, setShowLyrics] = useState(Boolean(lyricsFirst||lyrics||!text));
     const panel = useRef<HTMLElement>(null);
     const tabSlide = useFilterSlide();
@@ -241,13 +241,13 @@ export function VideoCaptionSheet({ audio=false, editor, captionFile, onEditLyri
                 <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>
             </header>
             {editor?<div className="min-h-0 overflow-y-auto overscroll-contain">{editor}</div>:
-            editingCaption&&captionFile?<CaptionEditor file={captionFile} close={()=>setEditingCaption(false)}/>:<>
+            editingCaption&&captionFile?<CaptionEditor file={captionFile} close={()=>onEditCaption?.(false)}/>:<>
             {audio && <div {...tabSlide} className="audio-text-tabs" role="group" aria-label="محتوای آهنگ">
                 <button type="button" aria-pressed={showLyrics} onClick={() => setShowLyrics(true)}>متن آهنگ</button>
                 <button type="button" aria-pressed={!showLyrics} onClick={() => setShowLyrics(false)}>کپشن</button>
             </div>}
             {!displayingLyrics&&captionFile&&<button type="button" className="btn-secondary mb-3 min-h-11 shrink-0 text-sm"
-                onClick={()=>setEditingCaption(true)}>ویرایش کپشن فایل</button>}
+                onClick={()=>onEditCaption?.(true)}>ویرایش کپشن فایل</button>}
             {displayingLyrics&&<div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 text-xs">
                 {onEditLyrics&&<button type="button" className="btn-secondary min-h-11 flex-1" onClick={onEditLyrics}>
                     {lyrics?'ویرایش متن':'افزودن متن'} و همگام‌سازی
