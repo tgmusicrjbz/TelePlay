@@ -1742,28 +1742,11 @@ async def set_text_first_mode(
     return {"enabled": payload.enabled, "media_file": add_urls_to_file(media)}
 
 
-@router.get("", response_model=FileListResponse)
-async def list_files(
-    folder_id: Optional[int] = Query(None, description="Filter by folder ID (null for root)"),
-    file_type: Optional[str] = Query(None, description="Comma-separated file types"),
-    search: Optional[str] = Query(None, description="Search by filename"),
-    page: int = Query(1, ge=1),
-    per_page: int = Query(20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-    sort: Optional[str] = None,
-    favorite_only: bool = False,
-    include_playlist_covers: bool = False,
-    include_hidden: bool = False,
-    request: Request = None,
-    hidden_only: bool = False,
-    all_levels: bool = Query(False, description="List files from every folder level"),
-    root_only: bool = False,
-    selected_ids: Optional[str] = None,
-    after_id: Optional[int] = None,
-    exact_tag: Optional[str] = None,
+async def _library_queries(
+    db, current_user, request, *, folder_id, file_type, search, favorite_only,
+    include_hidden, hidden_only, all_levels, root_only=False, selected_ids=None, exact_tag=None,
 ):
-    """List user's files with optional filtering."""
+    """Share the full visibility and filtering rules with bulk selection."""
     query = select(File).where(File.user_id == current_user.id, File.is_embedded.is_(False)).options(defer(File.search_text), selectinload(File.watch_progress))
     scope = workspace_scope(request)
     if scope and (scope["folder_ids"] or scope["file_ids"]):
@@ -1861,7 +1844,81 @@ async def list_files(
                 or_groups.append(and_(*and_terms))
         if or_groups:
             query = query.where(or_(*or_groups))
-    
+    return query, base_query
+
+
+async def _fuzzy_matches(db, base_query, search):
+    if not search or re.search(r"[#;؛,،]", search):
+        return []
+    needle = normalize_fuzzy_text(search)
+    if len(needle) < 3:
+        return []
+    threshold = 0.72 if len(needle) <= 5 else 0.64
+    candidates = (await db.execute(base_query.with_only_columns(
+        File.id, File.file_name, File.tags_json, File.description, File.search_text,
+    ).limit(2000))).all()
+    await db.commit()
+    async with _search_slots:
+        return await asyncio.to_thread(rank_candidates, candidates, needle, threshold)
+
+
+class FileIdPage(BaseModel):
+    ids: list[int]
+    has_more: bool
+
+
+@router.get("/ids", response_model=FileIdPage)
+async def list_file_ids(
+    request: Request,
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+    folder_id: Optional[int] = None, file_type: Optional[str] = None,
+    search: Optional[str] = None, sort: Optional[str] = None,
+    favorite_only: bool = False, include_hidden: bool = False,
+    hidden_only: bool = False, all_levels: bool = False,
+    page: Annotated[int, Query(ge=1, le=2**31 - 1)] = 1,
+):
+    """Select in library order without loading file metadata or watch progress."""
+    query, base_query = await _library_queries(
+        db, current_user, request, folder_id=folder_id, file_type=file_type, search=search,
+        favorite_only=favorite_only, include_hidden=include_hidden, hidden_only=hidden_only,
+        all_levels=all_levels,
+    )
+    size = 5000
+    ordered = apply_file_sort(query.with_only_columns(File.id), sort)
+    ids = (await db.scalars(ordered.offset((page - 1) * size).limit(size + 1))).all()
+    # Fuzzy ranking considers at most 2000 candidates, all on the first page.
+    if page == 1 and not ids:
+        ids = [row[2] for row in await _fuzzy_matches(db, base_query, search)]
+    return FileIdPage(ids=ids[:size], has_more=len(ids) > size)
+
+
+@router.get("", response_model=FileListResponse)
+async def list_files(
+    folder_id: Optional[int] = Query(None, description="Filter by folder ID (null for root)"),
+    file_type: Optional[str] = Query(None, description="Comma-separated file types"),
+    search: Optional[str] = Query(None, description="Search by filename"),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    sort: Optional[str] = None,
+    favorite_only: bool = False,
+    include_playlist_covers: bool = False,
+    include_hidden: bool = False,
+    request: Request = None,
+    hidden_only: bool = False,
+    all_levels: bool = Query(False, description="List files from every folder level"),
+    root_only: bool = False,
+    selected_ids: Optional[str] = None,
+    after_id: Optional[int] = None,
+    exact_tag: Optional[str] = None,
+):
+    """List user's files with optional filtering."""
+    query, base_query = await _library_queries(
+        db, current_user, request, folder_id=folder_id, file_type=file_type, search=search,
+        favorite_only=favorite_only, include_hidden=include_hidden, hidden_only=hidden_only,
+        all_levels=all_levels, root_only=root_only, selected_ids=selected_ids, exact_tag=exact_tag,
+    )
     # Get total count
     count_query = select(func.count()).select_from(query.with_only_columns(File.id).subquery())
     total, boundary = await page_boundary(
@@ -1871,16 +1928,8 @@ async def list_files(
 
     # Preserve exact search semantics first. A single plain phrase falls back
     # to typo-tolerant ranking only when there are no exact matches.
-    simple_fuzzy_search = bool(search and not re.search(r"[#;؛,،]", search) and len(normalize_fuzzy_text(search)) >= 3)
-    if simple_fuzzy_search and not total:
-        needle = normalize_fuzzy_text(search)
-        threshold = 0.72 if len(needle) <= 5 else 0.64
-        candidates = (await db.execute(base_query.with_only_columns(
-            File.id, File.file_name, File.tags_json, File.description, File.search_text,
-        ).limit(2000))).all()
-        await db.commit()
-        async with _search_slots:
-            ranked = await asyncio.to_thread(rank_candidates, candidates, needle, threshold)
+    if not total:
+        ranked = await _fuzzy_matches(db, base_query, search)
         if ranked:
             ids = [row[2] for row in ranked[(page - 1) * per_page:page * per_page]]
             page_query = base_query.where(File.id.in_(ids))
@@ -1897,7 +1946,6 @@ async def list_files(
                 search_mode="fuzzy", suggestions=suggestions,
             )
 
-    if not total:
         return FileListResponse(files=[], total=0, page=page, per_page=per_page, search_mode="exact")
 
     # For deep pages, only walk index keys until the requested slice.

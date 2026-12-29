@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, TelegramFile, useAllFiles, useFiles } from '../lib/api';
+import { api, TelegramFile, useAllFiles, useCurrentUser, useFiles, useFolders, useFolderTree, usePacks } from '../lib/api';
 import { useAppStore } from '../lib/store';
+import { collectFileIds } from '../lib/librarySelection';
 import { LibraryCards } from './FileCard';
 import ContentPreview from './ContentPreview';
 
@@ -18,6 +19,74 @@ afterEach(()=>{
     useAppStore.setState({contentPreviewFile:null});
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+it('fetches ordered IDs in batches with the same filters on every page',async()=>{
+    const filters = {file_type:'audio', favorite_only:true, all_levels:true, search:'track'};
+    const signal = new AbortController().signal;
+    const get = vi.spyOn(api,'get')
+        .mockResolvedValueOnce({data:{ids:[9,4],has_more:true}})
+        .mockResolvedValueOnce({data:{ids:[4,3],has_more:false}});
+    expect(await collectFileIds(filters, 3, signal)).toEqual([9,4,3]);
+    expect(get.mock.calls).toEqual([1,2].map(page=>['/files/ids',{params:{...filters,page},signal}]));
+});
+
+it('does not re-read the stored account when loaded library queries re-render',()=>{
+    const client = new QueryClient();
+    client.setQueryData(['currentUser'],{id:1});
+    client.setQueryData(['files',null,undefined,undefined,1,'',false,false,false,false,false],{files:[]});
+    client.setQueryData(['folders',null,'',false,false],[]);
+    client.setQueryData(['folderTree',false],[]);
+    client.setQueryData(['packs',null],[]);
+    const get = vi.spyOn(api,'get').mockResolvedValue({data:[]});
+    const reads = vi.spyOn(Storage.prototype,'getItem');
+    const view = renderHook(()=>{
+        useCurrentUser(false);
+        useFiles(null);
+        useFolders(null);
+        useFolderTree();
+        usePacks(null);
+    },{wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>});
+    reads.mockClear();
+    view.rerender();
+    expect(get).not.toHaveBeenCalled();
+    expect(reads).not.toHaveBeenCalledWith('user');
+    view.unmount();
+    client.clear();
+});
+
+it('uses the previous paginated API only for servers missing the ID route',async()=>{
+    const signal = new AbortController().signal;
+    const get = vi.spyOn(api,'get')
+        .mockRejectedValueOnce({response:{status:422}})
+        .mockResolvedValueOnce({data:{files:[item(5)]}})
+        .mockResolvedValueOnce({data:{files:[item(8)]}});
+    expect(await collectFileIds({folder_id:9},101,signal)).toEqual([5,8]);
+    expect(get).toHaveBeenLastCalledWith('/files',{params:{folder_id:9,page:2,per_page:100,after_id:5},signal});
+    get.mockRejectedValueOnce({response:{status:403}});
+    await expect(collectFileIds({include_hidden:true},120,signal)).rejects.toMatchObject({response:{status:403}});
+    expect(get).toHaveBeenCalledTimes(4);
+});
+
+it('skips page comparisons on callback-only updates and still uses the latest handler',()=>{
+    const client = new QueryClient();
+    const files = [item(1),item(2)];
+    const selected = new Set<number>();
+    const transcripts = new Set<number>();
+    const has = vi.spyOn(transcripts,'has');
+    const grid = (onPlay:()=>void) => <QueryClientProvider client={client}>
+        <LibraryCards files={files} selected={selected} transcripts={transcripts}
+            viewMode="grid" onSelect={vi.fn()} onPlay={onPlay}/>
+    </QueryClientProvider>;
+    const view = render(grid(vi.fn()));
+    has.mockClear();
+    const play = vi.fn();
+    view.rerender(grid(play));
+    expect(has).not.toHaveBeenCalled();
+    fireEvent.click(view.container.querySelector('[data-file-id="1"]')!);
+    expect(play).toHaveBeenCalledWith(files[0]);
+    view.unmount();
+    client.clear();
 });
 
 it('fetches only the requested picker pages and scopes the root separately',async()=>{

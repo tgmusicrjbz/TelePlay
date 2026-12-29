@@ -96,3 +96,33 @@ def test_only_explicit_completed_downloads_are_recorded(monkeypatch):
         assert [(c.args[0].user_id, c.args[0].source) for c in logged.await_args_list] == [(2, "offline"), (2, "device")]
 
     asyncio.run(scenario())
+
+
+def test_inbox_thumbnail_requires_pending_owner_and_avoids_shared_cache(monkeypatch):
+    owner = SimpleNamespace(id=7)
+    file = SimpleNamespace(id=19, user_id=7, file_type="image", mime_type="image/jpeg",
+                           is_hidden=True, pending_review=True, thumbnail_file_id=None,
+                           storage_channel_id=-1, channel_message_id=20, file_unique_id="photo")
+    message = SimpleNamespace(audio=None, video=None, document=None, photo=SimpleNamespace(sizes=[
+        SimpleNamespace(width=1024, file_id="full"), SimpleNamespace(width=160, file_id="small"),
+    ]))
+    download = AsyncMock(return_value=BytesIO(b"thumbnail"))
+    monkeypatch.setattr(streaming, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(streaming, "storage_message", AsyncMock(return_value=message))
+    monkeypatch.setattr(streaming.telegram, "tg_client", SimpleNamespace(download_media=download))
+    request = Request({"type": "http", "headers": [], "query_string": b"inbox=1"})
+
+    async def scenario():
+        response = await streaming.get_thumbnail(file.id, request, None, owner)
+        assert response.body == b"thumbnail"
+        assert "no-store" in response.headers["cache-control"]
+        download.assert_awaited_once_with("small", in_memory=True)
+        for actor, pending, hidden in [(8, True, True), (7, False, True), (7, True, False)]:
+            request.state.signed_in_user = SimpleNamespace(id=actor)
+            file.pending_review, file.is_hidden = pending, hidden
+            with pytest.raises(HTTPException) as error:
+                await streaming.get_thumbnail(file.id, request, None, owner)
+            assert error.value.status_code == 404
+        assert download.await_count == 1
+
+    asyncio.run(scenario())

@@ -51,13 +51,19 @@ const FilePage = memo(function FilePage({files,selected,transcripts,handlers,...
 export function LibraryCards({files,onSelect,onPlay,...props}:LibraryProps){
     const handlers=useRef({onSelect,onPlay});
     useLayoutEffect(()=>{handlers.current={onSelect,onPlay}});
+    return <LibraryPages {...props} files={files} handlers={handlers}/>;
+}
+
+// Parent updates such as typing or transfer progress only change callbacks.
+// Keep page arrays intact until the actual data or selection changes.
+const LibraryPages = memo(function LibraryPages({files,handlers,...props}:Omit<PageProps,'windowed'>){
     const pages=[];
     for(let i=0;i<files.length;i+=50){
         pages.push(<FilePage key={i} {...props} handlers={handlers} files={files.slice(i,i+50)}
             windowed={files.length>100}/>);
     }
     return <>{pages}</>;
-}
+});
 
 // A single observer for the whole library. Preserve each measured grid slot
 // (and its selection geometry) while removing expensive offscreen contents.
@@ -135,9 +141,15 @@ const CardBody = memo(function CardBody({
         </span>
     );
     const {held:longPressed, handlers:hold, cancel:cancelHold} = useCardHold(onSelect);
+    const favorite = updateFile.isPending ? updateFile.variables?.is_favorite ?? file.is_favorite : file.is_favorite;
     const toggleFavorite = async (event: React.MouseEvent) => {
         event.stopPropagation();
-        await updateFile.mutateAsync({ id: file.id, is_favorite: !file.is_favorite });
+        try {
+            await updateFile.mutateAsync({ id: file.id, is_favorite: !file.is_favorite });
+        } catch {
+            addToast('تغییر نشان فایل ذخیره نشد.', 'error');
+            return;
+        }
         addToast(file.is_favorite ? 'از نشان‌شده‌ها برداشته شد' : 'به نشان‌شده‌ها اضافه شد ⭐');
     };
 
@@ -161,7 +173,18 @@ const CardBody = memo(function CardBody({
 
     // Generate authenticated stream URL for thumbnail
     const token = localStorage.getItem('access_token');
-    const thumbnailSource = textFirst ? null : file.thumbnail_url || (file.file_type === 'image' ? file.stream_url : null);
+    const original = file.file_type === 'image' ? file.stream_url : null;
+    const [retryOriginal, setRetryOriginal] = useState<string>();
+    const previewSize = viewMode === 'list' ? 128 : viewMode === 'grid' ? 480 : 256;
+    const source = file.thumbnail_url || original;
+    const cardUrl = source?.replace(/(\/api\/stream\/\d+)(?:\/thumbnail)?(?=\?|$)/, '$1/thumbnail');
+    const preview = cardUrl?.includes('/thumbnail') && !cardUrl.startsWith('blob:')
+        ? cardUrl + (cardUrl.includes('?') ? '&' : '?') + 'preview=' + previewSize : source;
+    const thumbnailSource = textFirst ? null : retryOriginal === preview ? original : preview;
+    const failThumbnail = () => {
+        if (!file.thumbnail_url && original && preview && thumbnailSource !== original) setRetryOriginal(preview);
+        else setThumbnailFailed(true);
+    };
     const authorizedThumbnailUrl = thumbnailSource
         ? thumbnailSource.startsWith('blob:') ? thumbnailSource : `${thumbnailSource}${thumbnailSource.includes('?') ? '&' : '?'}token=${encodeURIComponent(token || '')}`
         : null;
@@ -208,11 +231,11 @@ const CardBody = memo(function CardBody({
             <BlurredPreview active={Boolean(file.is_blurred)} card compact />
             {selectionMode && <div className="absolute left-0 top-0 z-30 flex h-11 w-11 items-center justify-center"><div className={`flex h-6 w-6 items-center justify-center selection-box border ${selected ? 'border-primary-400 bg-primary-500 text-white' : 'border-white/30 bg-dark-900/90'}`}>{selected && <Check className="h-4 w-4" />}</div></div>}
             {cardDisplay.statusBadges&&file.is_pinned && <span className="absolute left-10 top-2 z-10 text-primary-300" title="پین‌شده"><Pin className="h-3.5 w-3.5 fill-current"/></span>}
-            <button onClick={toggleFavorite} disabled={updateFile.isPending} className={`absolute right-2 top-2 z-10 rounded-full p-1.5 ${file.is_favorite ? 'bg-amber-400/15 text-amber-300' : 'text-dark-500 opacity-0 group-hover:opacity-100'}`} title={file.is_favorite ? 'برداشتن نشان' : 'نشان کردن'}><Star className={`h-3.5 w-3.5 ${file.is_favorite ? 'fill-current' : ''}`}/></button>
+            <button onClick={toggleFavorite} disabled={updateFile.isPending} className={`absolute right-2 top-2 z-10 rounded-full p-1.5 ${favorite ? 'bg-amber-400/15 text-amber-300' : 'text-dark-500 opacity-0 group-hover:opacity-100'}`} aria-pressed={Boolean(favorite)} title={favorite ? 'برداشتن نشان' : 'نشان کردن'}><Star className={`h-3.5 w-3.5 ${favorite ? 'fill-current' : ''}`}/></button>
                 <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-white/[0.05] bg-dark-800/80">
                     <div className="absolute inset-0 flex items-center justify-center transition duration-300">
                         {authorizedThumbnailUrl && !thumbnailFailed ? (
-                            <CoverImage src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setThumbnailFailed(true)} />
+                            <CoverImage src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={failThumbnail} />
                         ) : (
                             fallbackThumbnail()
                         )}
@@ -285,12 +308,12 @@ const CardBody = memo(function CardBody({
             {selectionMode && <div className="absolute left-0 top-0 z-30 flex h-11 w-11 items-center justify-center"><div className={`flex h-6 w-6 items-center justify-center selection-box border ${selected ? 'border-primary-400 bg-primary-500 text-white' : 'border-white/30 bg-dark-900/90'}`}>{selected && <Check className="h-4 w-4" />}</div></div>}
             {!tight&&cardDisplay.statusBadges&&file.is_pinned && <span className="absolute left-10 top-2 z-20 rounded-full bg-dark-950/75 p-1.5 text-primary-300" title="پین‌شده"><Pin className="h-3.5 w-3.5 fill-current"/></span>}
             {!tight&&cardDisplay.statusBadges&&file.is_shortcut && <span className="absolute bottom-14 right-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-1 truncate rounded-full border border-white/10 bg-dark-950/80 px-2 py-1 text-[10px] text-primary-200" title="نسخه تکراری؛ به فایل اصلی وصل است و فضای کانال را دوباره مصرف نمی‌کند"><Link2 className="h-3 w-3 shrink-0"/> بدون فضای اضافه</span>}
-            <button onClick={toggleFavorite} disabled={updateFile.isPending} className={`absolute right-2 top-2 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-dark-950/75 backdrop-blur ${file.is_favorite ? 'text-amber-300' : 'text-white/65 opacity-0 group-hover:opacity-100'}`} title={file.is_favorite ? 'برداشتن نشان' : 'نشان کردن'}><Star className={`h-4 w-4 ${file.is_favorite ? 'fill-current' : ''}`}/></button>
+            <button onClick={toggleFavorite} disabled={updateFile.isPending} className={`absolute right-2 top-2 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-dark-950/75 backdrop-blur ${favorite ? 'text-amber-300' : 'text-white/65 opacity-0 group-hover:opacity-100'}`} aria-pressed={Boolean(favorite)} title={favorite ? 'برداشتن نشان' : 'نشان کردن'}><Star className={`h-4 w-4 ${favorite ? 'fill-current' : ''}`}/></button>
             <div className={`${compact?'aspect-square':'aspect-video'} rounded-lg ${compact?'mb-1':dense ? 'mb-2' : 'mb-3'} overflow-hidden relative border ${selected ? 'border-primary-500/20' : 'border-white/[0.05]'} bg-dark-900/50`}>
                 <div className="absolute inset-0 transition duration-300">
                     {authorizedThumbnailUrl && !thumbnailFailed ? (
                         <>
-                            <CoverImage src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" onError={() => setThumbnailFailed(true)} />
+                            <CoverImage src={authorizedThumbnailUrl} alt={file.file_name} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" onError={failThumbnail} />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"></div>
                         </>
                     ) : (

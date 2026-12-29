@@ -1,3 +1,4 @@
+import { useDebouncedValue } from '../lib/usePickerFiles';
 import SheetPresence from './SheetPresence';
 import PasswordInput from './PasswordInput';
 import { FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,11 +23,7 @@ const socketUrl=(roomId:string)=>{const url=new URL(resolveServerUrl(`/api/rooms
 type SocketEvent={type:string;[key:string]:any};
 type RoomConnection='connecting'|'online'|'offline';
 
-function useDebouncedValue<T>(value:T,delay=280){
-  const [debounced,setDebounced]=useState(value);
-  useEffect(()=>{const timer=window.setTimeout(()=>setDebounced(value),delay);return()=>window.clearTimeout(timer)},[value,delay]);
-  return debounced;
-}
+
 
 export default function RoomsPage(){
   const [roomId,setRoomId]=useState<string|null>(roomIdFromPath());

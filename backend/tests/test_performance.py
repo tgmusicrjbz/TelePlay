@@ -160,6 +160,10 @@ def test_seek_order_filters_and_missing_anchor():
                           "size:desc,duration:asc", "created:desc", "updated:asc", "unknown"):
                 expected, total = await fetch(order, size=100)
                 assert total==46 and set(expected).isdisjoint({13,14,15,50})
+                statements.clear()
+                selection = await files.list_file_ids(None, db, user, sort=order, all_levels=True, page=1)
+                assert selection.ids == expected and not selection.has_more
+                assert len(statements) == 1
                 if order == "chat:desc":
                     assert expected == sorted(expected, key=lambda i: (i % 3, i), reverse=True)
                 ids = []
@@ -168,6 +172,12 @@ def test_seek_order_filters_and_missing_anchor():
                     assert total==count
                     ids.extend(batch)
                 assert ids==expected
+            request = Request({"type": "http"})
+            request.state.workspace_scope = {"folder_ids": [], "file_ids": [1, 3, 13, 14, 15, 50]}
+            scoped = await files.list_file_ids(request, db, user, file_type="audio", search="track", page=1)
+            assert scoped.ids == [1]
+            fuzzy = await files.list_file_ids(request, db, user, file_type="audio", search="Trak1", page=1)
+            assert fuzzy.ids == [1]
             # Neither a different owner, a filtered record nor a deleted anchor
             # may supply sort keys. A direct page jump is still supported.
             for anchor in (13,14,15,50,999,2**70):
@@ -176,6 +186,68 @@ def test_seek_order_filters_and_missing_anchor():
             await db.execute(delete(File).where(File.id==12))
             await db.commit()
             assert await fetch(None,2,anchor=12)==await fetch(None,2)
+        await engine.dispose()
+    asyncio.run(run())
+
+
+def test_reorder_reads_catalog_in_constant_queries():
+    from sqlalchemy import event
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(insert(User), dict(id=1, telegram_id=1))
+            await conn.execute(insert(File), dict(id=1, user_id=1, channel_message_id=1,
+                file_id="a", file_unique_id="a", file_name="audio", file_type="audio", file_size=1))
+            await conn.execute(insert(Playlist), [dict(id=i, user_id=1, name=str(i), position=i) for i in range(1,21)])
+            await conn.execute(insert(PlaylistItem), [dict(playlist_id=i, file_id=1, position=0) for i in range(1,21)])
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            user = await db.get(User,1)
+            reads = []
+            @event.listens_for(engine.sync_engine, "before_cursor_execute")
+            def track(conn, cur, sql, params, context, many):
+                if sql.startswith("SELECT"):
+                    reads.append(sql)
+            ids = list(range(20,0,-1))
+            result = await playlists.reorder_playlist_catalog(playlists.PlaylistCatalogReorder(playlist_ids=ids), db, user)
+            assert [item.id for item in result] == ids
+            assert all(item.item_count == 1 for item in result)
+            assert len(reads) == 3
+        await engine.dispose()
+    asyncio.run(run())
+
+
+def test_bulk_selection_pages_and_vault_access():
+    from datetime import datetime
+
+    import httpx
+    from fastapi import FastAPI
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(insert(User), dict(id=1, telegram_id=1))
+            await conn.execute(insert(File), [dict(
+                id=i, user_id=1, channel_message_id=i, file_id=str(i), file_unique_id=str(i),
+                file_type="audio", file_name=f"{i:05}", file_size=5, is_hidden=i == 5002,
+                created_at=datetime(2026, 1, 1), updated_at=datetime(2026, 1, 1),
+            ) for i in range(1, 5003)])
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            user = await db.get(User, 1)
+            app = FastAPI()
+            app.include_router(files.router)
+            app.dependency_overrides[files.get_db] = lambda: db
+            app.dependency_overrides[files.get_current_user] = lambda: user
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                first = await client.get("/files/ids?sort=name:asc")
+                assert first.json() == {"ids": list(range(1, 5001)), "has_more": True}
+                last = await client.get("/files/ids?sort=name:asc&page=2")
+                assert last.json() == {"ids": [5001], "has_more": False}
+                assert (await client.get("/files/ids?page=0")).status_code == 422
+                assert (await client.get("/files/ids?include_hidden=true")).status_code == 423
+                assert (await client.get("/files/ids?hidden_only=true")).status_code == 423
         await engine.dispose()
     asyncio.run(run())
 

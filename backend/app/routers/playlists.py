@@ -153,8 +153,9 @@ async def reorder_playlist_catalog(payload: PlaylistCatalogReorder, db: AsyncSes
     for position, playlist_id in enumerate(payload.playlist_ids):
         by_id[playlist_id].position = position
     await db.commit()
-    ordered = [await _owned_playlist(db, playlist_id, current_user.id) for playlist_id in payload.playlist_ids]
-    return [PlaylistSummary(**_playlist_response(playlist).model_dump(exclude={"items"})) for playlist in ordered]
+    # Catalog order is persisted in position. Read the same summary projection
+    # as GET /playlists without hydrating every file and its watch history.
+    return await list_playlists(db, current_user)
 
 
 @router.get("/{playlist_id}", response_model=PlaylistResponse)

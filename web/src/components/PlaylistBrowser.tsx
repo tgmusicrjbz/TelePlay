@@ -1,3 +1,4 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import './playlist-browser.css';
 import { AutoTextarea } from './AutoTextarea';
 import {chatUrl} from './ChatThumbnail';
@@ -421,7 +422,7 @@ function BulkAdd({playlist,onClose}:{playlist:Playlist;onClose:()=>void}){
     const [kind,setKind]=useState<Kind>('all');
     const [page,setPage]=useState(1);
     const [selected,setSelected]=useState<Set<number>>(new Set());
-    const {data,isLoading,isError,refetch}=useFiles(folder??undefined,kind==='all'?'audio,video':kind,query.trim()||undefined,page,'name:asc',false,false,false,false,folder===null);
+    const {data,isLoading,isError,refetch}=usePickerFiles(folder??undefined,kind==='all'?'audio,video':kind,query.trim()||undefined,page,'name:asc',false,false,false,false,folder===null);
     const {data:folders=[]}=useFolderTree();
     const options=useMemo(()=>{
         const result:Array<{value:number|null;label:string}>=[{value:null,label:'همهٔ کشوها'}];

@@ -1,3 +1,4 @@
+import { collectFileIds } from '../lib/librarySelection';
 import { roomsEnabled } from '../lib/features';
 import GuideOffer from './GuideOffer';
 import SectionGuide from './SectionGuide';
@@ -13,7 +14,7 @@ import FileTypePill from './FileTypePill';
 import { useFilterSlide } from './useFilterSlide';
 import DeliveryTargetPicker from './DeliveryTargetPicker';
 import KashoobUpload from './KashoobUpload';
-import { useCurrentUser } from '../lib/api';
+import { type PackSummary, useCurrentUser } from '../lib/api';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { MessagesSquare as ChatIcon, UsersRound } from 'lucide-react';
 import { useAppearance } from '../lib/appearance';
@@ -110,6 +111,8 @@ const loadGooglePicker=()=>{
     return googlePickerLoader;
 };
 
+const emptyPacks: PackSummary[] = [];
+
 export default function FileBrowser() {
     const readOnlyWorkspace = Boolean(localStorage.getItem('komod-active-workspace')) && localStorage.getItem('komod-active-workspace-permission') === 'read';
     const activeWorkspaceId = Number(localStorage.getItem('komod-active-workspace') || 0);
@@ -203,8 +206,7 @@ export default function FileBrowser() {
     },[setActiveSection]);
 
     // Pagination state
-    const [page, setPage] = useState(1);
-    const [hasMore, setHasMore] = useState(true);
+    const [requestedPage, setPage] = useState(1);
     const [allFiles, setAllFiles] = useState<TelegramFile[]>([]);
     const [mobileSearch,setMobileSearch]=useState(false);
     const searchTrigger=useRef<HTMLButtonElement>(null);
@@ -319,12 +321,12 @@ export default function FileBrowser() {
     const connectivity = useConnectivity();
     const serverOnline = connectivity === 'online';
     const {data:globalTTSJobs=[],isSuccess:ttsJobsReady}=useTTSJobs(serverOnline && backgroundReady);
-    const {data:globalSTTJobs=[],isSuccess:sttJobsReady}=useSTTJobs(serverOnline && backgroundReady);
+    const {data:globalSTTJobs,isSuccess:sttJobsReady}=useSTTJobs(serverOnline && backgroundReady);
     const knownSpeechJobs=useRef<Record<string,string>>({});
     const speechJobsInitialized=useRef(false);
     useEffect(()=>{
         if(!ttsJobsReady||!sttJobsReady)return;
-        const combined=[...globalTTSJobs.map(job=>({...job,kind:'tts'})),...globalSTTJobs.map(job=>({...job,kind:'stt'}))];
+        const combined=[...globalTTSJobs.map(job=>({...job,kind:'tts'})),...(globalSTTJobs || []).map(job=>({...job,kind:'stt'}))];
         if(!speechJobsInitialized.current){combined.forEach(job=>{knownSpeechJobs.current[`${job.kind}:${job.id}`]=job.state});speechJobsInitialized.current=true;return}
         combined.forEach(job=>{const key=`${job.kind}:${job.id}`;const previous=knownSpeechJobs.current[key];if(previous&&previous!==job.state&&job.state==='done')addToast(job.kind==='tts'?'صدات آماده شد 🎧':'متنت آماده شد 📝','success');if(previous&&previous!==job.state&&job.state==='error')addToast(job.message||'پردازش صدا انجام نشد.','error');knownSpeechJobs.current[key]=job.state});
     },[globalTTSJobs,globalSTTJobs,ttsJobsReady,sttJobsReady,addToast]);
@@ -421,7 +423,7 @@ export default function FileBrowser() {
         const applyHiddenVisibility = (event: Event) => {
             const explicit = (event as CustomEvent<{visible?:boolean}>).detail?.visible;
             const next = typeof explicit === 'boolean' ? explicit : false;
-            setShowHidden(next); setPage(1); setAllFiles([]);
+            setShowHidden(next);
         };
         window.addEventListener('komod-hidden-visibility', applyHiddenVisibility);
         return () => window.removeEventListener('komod-hidden-visibility', applyHiddenVisibility);
@@ -606,26 +608,27 @@ export default function FileBrowser() {
         return () => { window.removeEventListener('komod-root-mode-changed', refreshMode); window.removeEventListener('komod-incoming-folder-changed', refreshIncoming); };
     }, []);
 
-    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(searchQuery);
+    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(searchQuery.trim());
     const [smartSearchQuery, setSmartSearchQuery] = useState<string | null>(null);
     const [smartSearchTerms, setSmartSearchTerms] = useState<string[]>([]);
     const expandSmartSearch = useExpandSmartSearch();
     useEffect(() => {
+        if (!searchQuery.trim()) { setDebouncedSearchQuery(''); return; }
         const timer = window.setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 300);
         return () => window.clearTimeout(timer);
     }, [searchQuery]);
     useEffect(() => {
         setSmartSearchQuery(null);
-        setSmartSearchTerms([]);
+        setSmartSearchTerms(terms => terms.length ? [] : terms);
     }, [searchQuery]);
     const runSmartSearch = async () => {
         const query=searchQuery.trim();
         if(query.length<2){addToast('اول عبارت جست‌وجو را بنویس.','info');return}
         try{
             const expanded=await expandSmartSearch.mutateAsync(query);
+            if (useAppStore.getState().searchQuery.trim() !== query) return;
             setSmartSearchQuery(expanded.query);
             setSmartSearchTerms(expanded.terms);
-            setPage(1);setAllFiles([]);
         }catch(error:any){
             addToast(error?.response?.data?.detail||'جست‌وجوی هوشمند آماده نشد؛ جست‌وجوی عادی همچنان فعاله.','error');
         }
@@ -637,11 +640,28 @@ export default function FileBrowser() {
     const packOnlyFilter = packFilterActive && apiFileTypeFilter.length === 0;
     const effectiveSearchQuery=smartSearchQuery||debouncedSearchQuery;
     const browseAllFiles=currentFolderId===null&&contentScope==='files';
-    const { data: filesList, isLoading: filesLoading, isFetching: filesFetching, error: filesError, refetch: refetchFiles } = useFiles(hiddenOnly || effectiveSearchQuery || activeSavedFilterId || browseAllFiles ? undefined : effectiveFolderId, apiFileTypeFilter.join(',') || undefined, effectiveSearchQuery || undefined, page, sortValue, favoriteOnly, false, showHidden, hiddenOnly, browseAllFiles, activeSection === 'files' && !packOnlyFilter && contentScope !== 'folders' &&
+    const fileFolder = hiddenOnly || effectiveSearchQuery || activeSavedFilterId || browseAllFiles ? undefined : effectiveFolderId;
+    const fileTypes = apiFileTypeFilter.join(',') || undefined;
+    const searchPending = !smartSearchQuery && debouncedSearchQuery !== searchQuery.trim();
+    const scope = JSON.stringify([activeWorkspaceId, activeSection, currentFolderId, fileFolder, contentScope,
+        fileTypeFilter, favoriteOnly, showHidden, hiddenOnly, effectiveSearchQuery, sortValue, activeSavedFilterId]);
+    // Reset before useFiles observes the new filters. An effect would first
+    // fetch the old page number and could briefly show another drawer's files.
+    const [pageScope, setPageScope] = useState(scope);
+    const page = pageScope === scope ? requestedPage : 1;
+    if (pageScope !== scope) {
+        setPageScope(scope);
+        setPage(1);
+        setAllFiles([]);
+    }
+    const { data: filesList, isLoading: filesLoading, isFetching: filesFetching, error: filesError, refetch: refetchFiles } = useFiles(fileFolder, fileTypes, effectiveSearchQuery || undefined, page, sortValue, favoriteOnly, false, showHidden, hiddenOnly, browseAllFiles, activeSection === 'files' && !packOnlyFilter && contentScope !== 'folders' &&
         (browseAllFiles || !!effectiveSearchQuery || currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
     const { data: activityFeed, isLoading: activityLoading, isError: activityError, refetch: refetchActivity } = useActivityFeed(activeSection === 'activity', 50);
 
 
+    const hasMore = !filesList || filesList.page * filesList.per_page < filesList.total;
+    const searching = activeSection === 'files' && (searchPending || expandSmartSearch.isPending
+        || (Boolean(effectiveSearchQuery) && filesFetching && page === 1));
     // For files section, accumulate files from all pages
     useEffect(() => {
         if (filesList && activeSection === 'files') {
@@ -657,9 +677,8 @@ export default function FileBrowser() {
                 merged.push(...incoming.values());
                 return merged;
             });
-            setHasMore(filesList.page * filesList.per_page < filesList.total);
         }
-    }, [filesList, activeSection]);
+    }, [filesList, activeSection, scope]);
 
     const {continueWatchingFiles,recentlyAddedFiles,displayFiles} = useMemo(()=>{
         const query = searchQuery.trim().toLocaleLowerCase('fa');
@@ -678,24 +697,22 @@ export default function FileBrowser() {
         activeSection==='files' && contentScope!=='files' && fileTypeFilter.length===0);
     // When the default drawer is flattened into the root, files and packs must
     // use the same effective location. Otherwise the «pack» filter looks empty.
-    const { data: packs = [], isLoading: packsLoading, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery),
+    const { data: packs = emptyPacks, isLoading: packsLoading, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery),
         !activeWorkspaceId && (showCreatePack || (activeSection==='files' && (contentScope!=='folders'||packFilterActive) && (!fileTypeFilter.length||packFilterActive)))
         && (currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
-    const visibleFolders = (hiddenOnly ? hiddenFolderRoots : folders)?.filter(folder => {
+    const filterText = searchQuery.trim().toLocaleLowerCase('fa');
+    const visibleFolders = useMemo(() => (hiddenOnly ? hiddenFolderRoots : folders)?.filter(folder => {
         if (hiddenOnly && !folder.is_hidden) return false;
         if (currentFolderId === null && rootFilesMode === 'files' && folder.is_default) return false;
-        if (!searchQuery.trim()) return true;
-        const query = searchQuery.trim().toLocaleLowerCase('fa');
-        return folder.name.toLocaleLowerCase('fa').includes(query)
-            || (folder.description || '').toLocaleLowerCase('fa').includes(query);
-    });
+        return !filterText || folder.name.toLocaleLowerCase('fa').includes(filterText)
+            || (folder.description || '').toLocaleLowerCase('fa').includes(filterText);
+    }), [hiddenOnly, hiddenFolderRoots, folders, currentFolderId, rootFilesMode, filterText]);
     const showFolders = activeSection === 'files' && contentScope !== 'files' && fileTypeFilter.length === 0;
     const showPacks = activeSection === 'files' && (contentScope !== 'folders' || packFilterActive) && (fileTypeFilter.length === 0 || packFilterActive);
     const showFiles = (activeSection !== 'files' || contentScope !== 'folders') && !packOnlyFilter;
-    const visiblePacks = hiddenOnly || favoriteOnly ? [] : packs.filter(pack => {
-        const query = searchQuery.trim().toLocaleLowerCase('fa');
-        return !query || `${pack.name} ${pack.description || ''} ${pack.preview_names.join(' ')}`.toLocaleLowerCase('fa').includes(query);
-    });
+    const visiblePacks = useMemo(() => hiddenOnly || favoriteOnly ? [] : !filterText ? packs :
+        packs.filter(pack => `${pack.name} ${pack.description || ''} ${pack.preview_names.join(' ')}`
+            .toLocaleLowerCase('fa').includes(filterText)), [hiddenOnly, favoriteOnly, packs, filterText]);
 
     // Combined loading state
     isLoading = isLoading || (activeSection === 'files' && ((showFolders && foldersLoading) || (hiddenOnly && folderTreeLoading)));
@@ -835,6 +852,7 @@ export default function FileBrowser() {
     }, [activeSection, page, queryClient, refetchFiles, refetchFolders, refetchPacks, refetchActivity]);
 
     useEffect(()=>{
+        let refreshTimer: number | undefined;
         const refreshLibrary=(event:Event)=>{
             if(activeSection!=='files')return;
             const detail=(event as CustomEvent<LibraryChangeDetail>).detail;
@@ -863,10 +881,17 @@ export default function FileBrowser() {
                     return scoped&&updated.folder_id!==effectiveFolderId?[]:[updated];
                 }));
             }
-            void Promise.all([refetchFiles(),refetchFolders(),refetchPacks()]);
+            if (detail?.updatedFiles || detail?.deletedFileIds || detail?.movedFileIds) return;
+            // Direct edits outside the query hooks still need reconciliation.
+            // Let any invalidations from the same mutation run first.
+            window.clearTimeout(refreshTimer);
+            refreshTimer = window.setTimeout(() => {
+                for (const key of ['files','folders','packs'])
+                    void queryClient.invalidateQueries({queryKey:[key]}, {cancelRefetch:false});
+            }, 50);
         };
         window.addEventListener('komod-library-changed',refreshLibrary);
-        return()=>window.removeEventListener('komod-library-changed',refreshLibrary);
+        return()=>{window.clearTimeout(refreshTimer);window.removeEventListener('komod-library-changed',refreshLibrary)};
     },[activeSection,activeSavedFilterId,browseAllFiles,effectiveFolderId,effectiveSearchQuery,favoriteOnly,hiddenOnly,refetchFiles,refetchFolders,refetchPacks,showHidden]);
 
     const pullEnabled = !(window as Window & { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData;
@@ -895,9 +920,10 @@ export default function FileBrowser() {
     };
 
     // Handle drag-drop file to folder
+    const updateFile = updateFileMutation.mutateAsync;
     const handleFileDrop = useCallback(async (fileId: number, folderId: number) => {
-        await updateFileMutation.mutateAsync({ id: fileId, folder_id: folderId });
-    }, [updateFileMutation]);
+        await updateFile({ id: fileId, folder_id: folderId });
+    }, [updateFile]);
 
     // Handle file rename
     const handleRenameFile = useCallback(async (newName: string) => {
@@ -1444,7 +1470,7 @@ export default function FileBrowser() {
     // Infinite scrolling
     useEffect(() => {
         const handleScroll = () => {
-            if (containerRef.current && !isLoading && !filesFetching && hasMore && activeSection === 'files' && filesList?.page === page) {
+            if (containerRef.current && showFiles && !searchPending && !isLoading && !filesFetching && hasMore && activeSection === 'files' && filesList?.page === page) {
                 const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
                 if (scrollTop + clientHeight >= scrollHeight - Math.min(640, clientHeight * 0.75)) {
                     setPage(current => current === page ? current + 1 : current);
@@ -1465,14 +1491,7 @@ export default function FileBrowser() {
                 container.removeEventListener('scroll', handleScroll);
             };
         }
-    }, [isLoading, filesFetching, filesList?.page, hasMore, activeSection, page]);
-
-    // Reset pagination when the query changes. Page-one data replaces the old list
-    // when it arrives; clearing here could race with that response and hide results.
-    useEffect(() => {
-        setPage(1);
-        setHasMore(true);
-    }, [currentFolderId, fileTypeFilter, favoriteOnly, searchQuery, activeSection, sortValue, activeSavedFilterId, contentScope]);
+    }, [isLoading, filesFetching, filesList?.page, hasMore, activeSection, page, showFiles, searchPending]);
 
     const selectedSpeechFilesForActions = selectedFilesForActions.filter(file=>file.file_type==='audio'||file.file_type==='video');
     const selectedTextFilesForActions = selectedFilesForActions.filter(file=>canPreviewText(file));
@@ -1520,7 +1539,9 @@ export default function FileBrowser() {
     const shownFolderCount = showFolders ? visibleFolders?.length || 0 : 0;
     const shownPackCount = showPacks ? visiblePacks.length : 0;
     const shownFileCount = showFiles ? displayFiles?.length || 0 : 0;
-    const transcriptFileIds = new Set(globalSTTJobs.filter(job => job.state === 'done' && (job.content || job.file_id)).map(job => job.source_file_id));
+    const transcriptFileIds = useMemo(() => new Set((globalSTTJobs || [])
+        .filter(job => job.state === 'done' && (job.content || job.file_id))
+        .map(job => job.source_file_id)), [globalSTTJobs]);
     const cabinetItemsLayout = viewMode === 'list' ? 'flex flex-col gap-2' : viewMode === 'compact' ? 'grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:gap-2' : viewMode === 'dense' ? 'grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6' : 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5';
     const displayPreferences = useCardDisplayPreferences();
     const splitDrawerContents = displayPreferences.splitDrawerContents && currentFolderId !== null && shownFolderCount > 0 && shownFileCount > 0;
@@ -1580,38 +1601,38 @@ export default function FileBrowser() {
         || visibleFolderIds.some(id=>selectedFolderIds.has(id))
         || visiblePackIds.some(id=>selectedPackIds.has(id))
     );
+    const pendingSelection = useRef<AbortController | null>(null);
+    const [selectingAll, setSelectingAll] = useState(false);
+    useLayoutEffect(() => () => pendingSelection.current?.abort(),
+        [scope, searchQuery, selectionMode, selectedFileIds, selectedFolderIds, selectedPackIds]);
     const toggleSelectAll = async () => {
-        if (allVisibleSelected) {clearSelection();setSelectedPackIds(new Set());}
-        else {
-            try {
-                let fileIds = visibleFileIds;
-                if (showFiles && totalSelectableFiles > visibleFileIds.length) {
-                    const collected = new Set<number>();
-                    const perPage = 100;
-                    const totalPages = Math.ceil(totalSelectableFiles / perPage);
-                    let afterId:number|undefined;
-                    for (let requestedPage = 1; requestedPage <= totalPages; requestedPage += 1) {
-                        const params:Record<string,unknown> = {page:requestedPage,per_page:perPage,after_id:afterId};
-                        if (browseAllFiles) params.all_levels = true;
-                        if (!browseAllFiles && !hiddenOnly && !activeSavedFilterId && !effectiveSearchQuery && effectiveFolderId !== undefined) params.folder_id = effectiveFolderId;
-                        if (apiFileTypeFilter.length) params.file_type = apiFileTypeFilter.join(',');
-                        if (effectiveSearchQuery) params.search = effectiveSearchQuery;
-                        if (sortValue) params.sort = sortValue;
-                        if (favoriteOnly) params.favorite_only = true;
-                        if (showHidden) params.include_hidden = true;
-                        if (hiddenOnly) params.hidden_only = true;
-                        const {data} = await api.get<{files:TelegramFile[]}>('/files',{params});
-                        if(!data.files.length)break;
-                        afterId=data.files[data.files.length-1].id;
-                        data.files.forEach(file=>collected.add(file.id));
-                    }
-                    fileIds = Array.from(collected);
-                }
-                selectAll(fileIds, visibleFolderIds);
-                setSelectedPackIds(new Set(visiblePackIds));
-            } catch {
-                addToast('انتخاب همهٔ نتایج انجام نشد؛ دوباره تلاش کن.', 'error');
+        if (pendingSelection.current) return;
+        if (allVisibleSelected) {
+            clearSelection();
+            setSelectedPackIds(new Set());
+            return;
+        }
+        const controller = new AbortController();
+        pendingSelection.current = controller;
+        try {
+            let fileIds = visibleFileIds;
+            if (showFiles && totalSelectableFiles > visibleFileIds.length) {
+                setSelectingAll(true);
+                fileIds = await collectFileIds({
+                    folder_id: fileFolder, file_type: fileTypes, search: effectiveSearchQuery || undefined,
+                    sort: sortValue || undefined, favorite_only: favoriteOnly || undefined,
+                    include_hidden: showHidden || undefined, hidden_only: hiddenOnly || undefined,
+                    all_levels: browseAllFiles || undefined,
+                }, totalSelectableFiles, controller.signal);
             }
+            if (controller.signal.aborted) return;
+            selectAll(fileIds, visibleFolderIds);
+            setSelectedPackIds(new Set(visiblePackIds));
+        } catch {
+            if (!controller.signal.aborted) addToast('انتخاب همهٔ نتایج انجام نشد؛ دوباره تلاش کن.', 'error');
+        } finally {
+            pendingSelection.current = null;
+            setSelectingAll(false);
         }
     };
     const sendSelectedToTelegram = async (destinationIds?:number[]) => {
@@ -1726,11 +1747,11 @@ export default function FileBrowser() {
         },650);
     };
     const endHiddenPress=()=>{if(hiddenPressTimer.current!==null){window.clearTimeout(hiddenPressTimer.current);hiddenPressTimer.current=null;}};
-    const toggleFavorites=()=>{if(hiddenPressTriggered.current){hiddenPressTriggered.current=false;return;}setActiveSavedFilterId(null);setFavoriteOnly(value=>!value);setPage(1);setAllFiles([]);};
+    const toggleFavorites=()=>{if(hiddenPressTriggered.current){hiddenPressTriggered.current=false;return;}setActiveSavedFilterId(null);setFavoriteOnly(value=>!value);};
     const showVaultItems = async () => {
         try {
             if(!sessionStorage.getItem('komod-vault-token')) await unlockVault.mutateAsync(vaultPassword);
-            setShowHidden(true); setHiddenOnly(false); setPage(1); setAllFiles([]);
+            setShowHidden(true); setHiddenOnly(false);
             setShowVaultPrompt(false); setVaultPassword('');
             requestAnimationFrame(()=>containerRef.current?.scrollTo({top:0,behavior:'smooth'}));
             addToast('موارد مخفی هم نمایش داده می‌شوند.');
@@ -1741,8 +1762,6 @@ export default function FileBrowser() {
         setHiddenOnly(false);
         sessionStorage.removeItem('komod-show-hidden');
         sessionStorage.removeItem('komod-hidden-only');
-        setPage(1);
-        setAllFiles([]);
         setShowVaultPrompt(false);
         requestAnimationFrame(()=>containerRef.current?.scrollTo({top:0}));
     }, []);
@@ -1787,6 +1806,26 @@ export default function FileBrowser() {
             }
         },
     };
+
+    const folderCards = useMemo(() => showFolders && visibleFolders?.map(folder => (
+        <FolderCard key={folder.id} folder={folder} viewMode={viewMode}
+            selected={selectedFolderIds.has(folder.id)} selectionMode={selectionMode}
+            onSelect={multi => { if (multi) setSelectionMode(true); selectFolder(folder.id, multi); }}
+            onOpen={() => navigateToFolder(folder)} onFileDrop={handleFileDrop}/>
+    )), [showFolders, visibleFolders, viewMode, selectedFolderIds, selectionMode, selectFolder, navigateToFolder, handleFileDrop]);
+    const packCards = useMemo(() => showPacks && visiblePacks.map(pack => (
+        <PackCard key={`pack-${pack.id}`} pack={pack} viewMode={viewMode}
+            selected={selectedPackIds.has(pack.id)} selectionMode={selectionMode}
+            onSelect={() => {
+                setSelectionMode(true);
+                setSelectedPackIds(current => {
+                    const next = new Set(current);
+                    if (next.has(pack.id)) next.delete(pack.id); else next.add(pack.id);
+                    return next;
+                });
+            }}
+            onOpen={edit => { setEditOnOpen(Boolean(edit)); setOpenPackId(pack.id); }}/>
+    )), [showPacks, visiblePacks, viewMode, selectedPackIds, selectionMode]);
 
     const renderCabinetFiles = () => showFiles && <LibraryCards
         files={displayFiles} transcripts={transcriptFileIds} selected={selectedFileIds}
@@ -1841,16 +1880,25 @@ export default function FileBrowser() {
                             </button>}
                             <div className={mobileSearch?'relative':'relative hidden md:block'}>
                             {mobileSearch && <button className="btn-icon absolute left-0 top-0 z-20 h-10 w-10 md:hidden" aria-label="بستن جست‌وجو" onClick={closeMobileSearch}><X className="h-4 w-4"/></button>}
-                            <span className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-10 items-center justify-center text-dark-500" aria-hidden="true"><Search className="h-4 w-4 shrink-0" /></span>
+                            <span className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-10 items-center justify-center text-dark-500" aria-hidden="true">
+                                {searching ? <RefreshCw className="h-4 w-4 motion-safe:animate-spin"/> : <Search className="h-4 w-4 shrink-0"/>}
+                            </span>
                             <input
                                 type="text"
+                                aria-busy={searching}
                                 placeholder="جست‌وجو در کمد…" ref={searchInput}
                                 value={searchQuery}
                                 onChange={(e) => {setActiveSavedFilterId(null);setSearchQuery(e.target.value)}}
-                                onKeyDown={event=>{if(event.key==='Escape'&&mobileSearch){event.stopPropagation();closeMobileSearch()}if(event.key==='Enter'&&event.shiftKey&&activeSection==='files'){event.preventDefault();void runSmartSearch()}}}
+                                onKeyDown={event=>{
+                                    if(event.key==='Escape' && mobileSearch){event.stopPropagation();closeMobileSearch()}
+                                    if(event.key!=='Enter' || event.nativeEvent.isComposing || activeSection!=='files') return;
+                                    event.preventDefault();
+                                    if(event.shiftKey) void runSmartSearch();
+                                    else setDebouncedSearchQuery(searchQuery.trim());
+                                }}
                                 className="input-search h-10 w-full !pl-10 !pr-10 text-sm"
                             />
-                            {activeSection==='files'&&smartSearchQuery&&<div className="absolute inset-x-0 top-[calc(100%+.45rem)] z-50 flex items-center gap-2 rounded-xl border border-primary-400/15 bg-dark-900/95 px-2.5 py-2 text-[11px] text-primary-100 shadow-xl backdrop-blur-xl"><Sparkles className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 flex-1 truncate">هوشمند: {smartSearchTerms.length?smartSearchTerms.join('، '):'عبارت اصلی'}</span><button type="button" onClick={()=>{setSmartSearchQuery(null);setSmartSearchTerms([]);setPage(1);setAllFiles([])}} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-white/10" aria-label="بازگشت به جست‌وجوی عادی"><X className="h-3.5 w-3.5"/></button></div>}
+                            {activeSection==='files'&&smartSearchQuery&&<div className="absolute inset-x-0 top-[calc(100%+.45rem)] z-50 flex items-center gap-2 rounded-xl border border-primary-400/15 bg-dark-900/95 px-2.5 py-2 text-[11px] text-primary-100 shadow-xl backdrop-blur-xl"><Sparkles className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 flex-1 truncate">هوشمند: {smartSearchTerms.length?smartSearchTerms.join('، '):'عبارت اصلی'}</span><button type="button" onClick={()=>{setSmartSearchQuery(null);setSmartSearchTerms([])}} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-white/10" aria-label="بازگشت به جست‌وجوی عادی"><X className="h-3.5 w-3.5"/></button></div>}
                             {activeSection === 'files' && searchQuery.trim() === debouncedSearchQuery && filesList?.search_mode === 'fuzzy' && Boolean(filesList.suggestions?.length) && <div className="absolute inset-x-0 top-[calc(100%+.45rem)] z-50 rounded-2xl border border-white/[.09] bg-dark-900/95 p-2 shadow-2xl backdrop-blur-xl">
                                 <p className="px-2 pb-1.5 text-[11px] text-dark-400">نتیجهٔ دقیق پیدا نشد؛ شاید منظورت این‌هاست:</p>
                                 <div className="flex flex-wrap gap-1.5">{filesList.suggestions!.map(suggestion=><button key={suggestion} type="button" onClick={()=>{setActiveSavedFilterId(null);setSearchQuery(suggestion)}} className="max-w-full truncate rounded-xl bg-primary-500/10 px-2.5 py-1.5 text-xs text-primary-200 transition hover:bg-primary-500/20">{suggestion}</button>)}</div>
@@ -2016,8 +2064,8 @@ export default function FileBrowser() {
                                         <ListChecks className="h-4 w-4" />
                                         <span className="hidden lg:inline">انتخاب</span>
                                     </button>}
-                                    {!readOnlyWorkspace && <button onClick={toggleSelectAll} disabled={visibleItemCount === 0 || (!selectionMode && selectedItemCount === 0)} title={allVisibleSelected ? 'لغو انتخاب همه' : someVisibleSelected ? 'انتخاب دوبارهٔ همه' : 'انتخاب همه'} aria-label={allVisibleSelected ? 'لغو انتخاب همه' : someVisibleSelected ? 'بخشی انتخاب شده' : 'انتخاب همه'} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs transition-colors disabled:pointer-events-none disabled:opacity-0 ${allVisibleSelected || someVisibleSelected ? 'app-control-selected' : 'text-dark-400 hover:text-white'}`}>
-                                            {allVisibleSelected ? <CheckSquare className="h-4 w-4" /> : someVisibleSelected ? <Minus className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                                    {!readOnlyWorkspace && <button onClick={toggleSelectAll} aria-busy={selectingAll} disabled={selectingAll || searchPending || visibleItemCount === 0 || (!selectionMode && selectedItemCount === 0)} title={allVisibleSelected ? 'لغو انتخاب همه' : someVisibleSelected ? 'انتخاب دوبارهٔ همه' : 'انتخاب همه'} aria-label={allVisibleSelected ? 'لغو انتخاب همه' : someVisibleSelected ? 'بخشی انتخاب شده' : 'انتخاب همه'} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs transition-colors disabled:pointer-events-none disabled:opacity-0 aria-busy:!opacity-100 ${allVisibleSelected || someVisibleSelected ? 'app-control-selected' : 'text-dark-400 hover:text-white'}`}>
+                                            {selectingAll ? <RefreshCw className="h-4 w-4 animate-spin" /> : allVisibleSelected ? <CheckSquare className="h-4 w-4" /> : someVisibleSelected ? <Minus className="h-4 w-4" /> : <Square className="h-4 w-4" />}
                                         </button>}
                                     </div>
                                     {currentDrawer&&<button className="btn-icon h-10 w-10 shrink-0 text-primary-200" aria-label="نمای چت کشو" title="نمای چت کشو" onClick={()=>setDrawerChat(true)}><ChatIcon size={20}/></button>}
@@ -2121,23 +2169,8 @@ export default function FileBrowser() {
                                 <div className="mx-auto max-w-7xl pb-20">
                                     {splitDrawerContents && <h2 className="mb-3 text-sm font-semibold text-dark-300">کشوها</h2>}
                                     <div className={cabinetItemsLayout}>
-                                    {/* Folders */}
-                                    {showFolders && visibleFolders?.map((folder) => (
-                                        <FolderCard
-                                            key={folder.id}
-                                            folder={folder}
-                                            viewMode={viewMode}
-                                            selected={selectedFolderIds.has(folder.id)}
-                                            selectionMode={selectionMode}
-                                            onSelect={(multi) => { if (multi) setSelectionMode(true); selectFolder(folder.id, multi); }}
-                                            onOpen={() => navigateToFolder(folder)}
-                                            onFileDrop={handleFileDrop}
-                                        />
-                                    ))}
-
-                                    {/* Mixed-media packs live beside folders. */}
-                                    {showPacks && visiblePacks.map(pack => <PackCard key={`pack-${pack.id}`} pack={pack} viewMode={viewMode} selected={selectedPackIds.has(pack.id)} selectionMode={selectionMode} onSelect={()=>{setSelectionMode(true);setSelectedPackIds(current=>{const next=new Set(current);if(next.has(pack.id))next.delete(pack.id);else next.add(pack.id);return next})}} onOpen={edit=>{setEditOnOpen(Boolean(edit));setOpenPackId(pack.id)}}/>)}
-
+                                    {folderCards}
+                                    {packCards}
                                     {!splitDrawerContents && renderCabinetFiles()}
                                     </div>
                                     {splitDrawerContents && <section aria-labelledby="cabinet-files-heading" className="mt-5 border-t border-white/[.07] pt-4">

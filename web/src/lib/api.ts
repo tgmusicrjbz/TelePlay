@@ -1,7 +1,7 @@
 /**
  * API client and hooks for the Komod backend.
  */
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cachedCurrentUser, clearCurrentAccountSession, syncCurrentAccount, updateCurrentAccountTokens } from './accounts';
@@ -167,6 +167,9 @@ export interface LibraryChangeDetail {
     targetFolderId?: number | null;
 }
 
+// Axios-only metadata. These hooks update caches themselves, including
+// accumulated pages that no longer have an active query observer.
+const managed = { libraryManaged: true } as Pick<AxiosRequestConfig, 'timeout'> & {libraryManaged:true};
 const publishLibraryChange = (detail: LibraryChangeDetail) => {
     window.dispatchEvent(new CustomEvent<LibraryChangeDetail>('komod-library-changed', { detail }));
 };
@@ -383,7 +386,9 @@ api.interceptors.response.use(
         resolveResponseMediaUrls(response.data);
         const method=String(response.config.method||'get').toLowerCase();
         const requestPath=String(response.config.url||'');
-        if(['post','put','patch','delete'].includes(method)&&/^\/(?:files|folders|packs)(?:\/|$)/.test(requestPath)&&!requestPath.includes('/status')){
+        // Player checkpoints, AI reads and import status updates are not library edits.
+        if (!('libraryManaged' in response.config) && ['post','put','patch','delete'].includes(method)
+            && /^\/(?:(?:folders|packs)(?:\/.*)?|files\/(?:\d+(?:\/(?:text|description|text-first|share))?|upload|batch-(?:delete|move|update)|public-shares\/revoke))$/.test(requestPath)){
             queueMicrotask(()=>window.dispatchEvent(new CustomEvent('komod-library-changed',{detail:{method,url:requestPath}})));
         }
         return response;
@@ -529,7 +534,6 @@ const offlineTempId=(value:object)=>{let id=offlineTempIds.get(value);if(!id){id
 // ============== Auth Hooks ==============
 
 export const useCurrentUser = (enabled = true) => {
-    const cachedUser = cachedCurrentUser();
     return useQuery({
         queryKey: ['currentUser'],
         queryFn: async ({signal}) => {
@@ -537,8 +541,8 @@ export const useCurrentUser = (enabled = true) => {
             return data;
         },
         enabled: enabled && !!localStorage.getItem('access_token'),
-        initialData: cachedUser,
-        initialDataUpdatedAt: cachedUser ? 0 : undefined,
+        initialData: cachedCurrentUser,
+        initialDataUpdatedAt: 0,
         retry: (failureCount, error: any) => {
             const status = error?.response?.status;
             return isEffectivelyOnline() && failureCount < 2 && (!status || status === 429 || status >= 500);
@@ -595,7 +599,7 @@ export const useVerifyLoginCode = () => {
 // ============== Files Hooks ==============
 
 export const useFiles = (folderId?: number | null, fileType?: string, search?: string, page = 1, sort = '', favoriteOnly = false, includePlaylistCovers = false, includeHidden = false, hiddenOnly = false, allLevels = false, enabled = true, exactTag?:string) => {
-    const cacheKey = libraryFileCacheKey(folderId,fileType,search,page,sort,favoriteOnly,includePlaylistCovers,includeHidden,hiddenOnly,allLevels);
+    const snapshotKey = () => libraryFileCacheKey(folderId,fileType,search,page,sort,favoriteOnly,includePlaylistCovers,includeHidden,hiddenOnly,allLevels);
     const cacheable = page === 1 && !search && !exactTag;
     const client = useQueryClient();
     const keyFor = (n:number) => ['files', folderId, fileType, search, n, sort, favoriteOnly, includePlaylistCovers, includeHidden, hiddenOnly, allLevels, ...(exactTag?[exactTag]:[])];
@@ -622,12 +626,13 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
             if (hiddenOnly) params.hidden_only = true;
             if (allLevels) params.all_levels = true;
             if (exactTag) params.exact_tag = exactTag;
-            if(offlineRequested()) return (cacheable?readJsonCache<FileListResponse>(cacheKey):undefined) || {files:[],total:0,page,per_page:50,search_mode:'exact' as const,suggestions:[]};
+            const cacheKey = cacheable ? snapshotKey() : undefined;
+            if(offlineRequested()) return (cacheKey?readJsonCache<FileListResponse>(cacheKey):undefined) || {files:[],total:0,page,per_page:50,search_mode:'exact' as const,suggestions:[]};
             const { data } = await api.get<FileListResponse>('/files', { params, signal });
-            if(cacheable)writeJsonCache(cacheKey,data);
+            if(cacheKey)writeJsonCache(cacheKey,data);
             return data;
         },
-        initialData: () => cacheable?readJsonCache<FileListResponse>(cacheKey):undefined,
+        initialData: () => cacheable?readJsonCache<FileListResponse>(snapshotKey()):undefined,
         initialDataUpdatedAt: 0,
         staleTime: 30000,
         gcTime: search || page > 1 ? 60_000 : 5 * 60_000,
@@ -695,15 +700,15 @@ export const useUpdateFile = () => {
             // A description editor must only report success after the server
             // has persisted the text. Quietly queueing this change made the UI
             // look saved while the database still contained the old caption.
-            if ('artist' in data) return (await api.patch<TelegramFile>(`/files/${id}`, data)).data;
+            if ('artist' in data) return (await api.patch<TelegramFile>(`/files/${id}`, data,managed)).data;
             if (Object.prototype.hasOwnProperty.call(data, 'description')) {
                 const expected=String(data.description||'').trim();
-                const updated=(await api.put<TelegramFile>(`/files/${id}/description`,{description:expected})).data;
+                const updated=(await api.put<TelegramFile>(`/files/${id}/description`,{description:expected},managed)).data;
                 if(String(updated.description||'')!==expected)throw new Error('سرور مقدار ذخیره‌شده توضیحات را تأیید نکرد.');
                 return updated;
             }
             return runOrQueueMetadataMutation(
-                async()=>(await api.patch<TelegramFile>(`/files/${id}`,data)).data,
+                async()=>(await api.patch<TelegramFile>(`/files/${id}`,data,managed)).data,
                 {entity:data.tags!==undefined?'tag':'folder',method:'patch',url:`/files/${id}`,payload:data,baseUpdatedAt:cached?.updated_at},
                 ()=>({...cached,id,...data,updated_at:new Date().toISOString()} as TelegramFile),
             );
@@ -722,15 +727,21 @@ export const useUpdateFile = () => {
             if('artist' in variables||'file_name' in variables){
                 queryClient.invalidateQueries({queryKey:['audio-info',localStorage.getItem('komod-current-account'),updated.user_id,updated.id]});
             }
-            queryClient.setQueriesData<FileListResponse>({queryKey:['files']},current=>current?{
-                ...current,
-                files:current.files.map(item=>item.id===variables.id?{...item,...updated}:item),
-            }:current);
-            queryClient.invalidateQueries({ queryKey: ['files'] });
-            queryClient.invalidateQueries({ queryKey: ['folders'] });
-            queryClient.invalidateQueries({ queryKey: ['folderTree'] });
+            queryClient.setQueriesData<FileListResponse>({queryKey:['files']},current =>
+                updateFileInList(current, variables.id, updated));
+            const favoriteOnly = 'is_favorite' in variables && Object.keys(variables).length === 2;
+            // A star cannot change ordinary list membership or folder counts.
+            // Reconcile favorite filters and lists sorted by modification date.
+            queryClient.invalidateQueries({queryKey:['files'], predicate:({queryKey:key}) =>
+                !favoriteOnly || key[6] === true || String(key[5]).includes('updated')});
+            if ('folder_id' in variables || 'is_hidden' in variables) {
+                queryClient.invalidateQueries({ queryKey: ['folders'] });
+                queryClient.invalidateQueries({ queryKey: ['folderTree'] });
+            }
+            if ('file_name' in variables || 'is_hidden' in variables) queryClient.invalidateQueries({queryKey:['packs']});
+            if ('tags' in variables || 'description' in variables || 'is_hidden' in variables)
+                queryClient.invalidateQueries({ queryKey: ['tag-settings'] });
             queryClient.invalidateQueries({ queryKey: ['activity'] });
-            queryClient.invalidateQueries({ queryKey: ['tag-settings'] });
             queryClient.setQueriesData<Pack>({queryKey:['packs','detail']}, pack => {
                 if (!pack?.items.some(item=>item.file.id===updated.id)) return pack;
                 return {...pack,items:pack.items.map(item=>item.file.id===updated.id?{...item,file:updated}:item)};
@@ -843,7 +854,7 @@ export const useDeleteFile = () => {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async (id: number) => {
-            await api.delete(`/files/${id}`);
+            await api.delete(`/files/${id}`,managed);
             return id;
         },
         onMutate: async id => {
@@ -860,6 +871,8 @@ export const useDeleteFile = () => {
             queryClient.invalidateQueries({ queryKey: ['files'] });
             queryClient.invalidateQueries({ queryKey: ['packs'] });
             queryClient.invalidateQueries({ queryKey: ['playlists'] });
+            queryClient.invalidateQueries({queryKey:['folders']});
+            queryClient.invalidateQueries({queryKey:['folderTree']});
             publishLibraryChange({ deletedFileIds: [id] });
         },
     });
@@ -873,7 +886,7 @@ export const useDeleteFiles = () => {
             const chunks=Array.from({length:Math.ceil(unique.length/100)},(_,index)=>unique.slice(index*100,(index+1)*100));
             const deleted:number[]=[];
             for(const chunk of chunks){
-                const response=await api.post<{deleted_ids?:number[]}>('/files/batch-delete', chunk as any);
+                const response=await api.post<{deleted_ids?:number[]}>('/files/batch-delete', chunk as any,managed);
                 deleted.push(...(response.data.deleted_ids||chunk));
             }
             return deleted;
@@ -886,7 +899,12 @@ export const useDeleteFiles = () => {
             queryClient.setQueriesData<Pack>({queryKey:['packs','detail']},pack=>removeFilesFromCachedPack(pack,new Set(ids)));
             return {files,packs};
         },
-        onError: (_error,_ids,context) => {context?.files.forEach(([key,data])=>queryClient.setQueryData(key,data));context?.packs.forEach(([key,data])=>queryClient.setQueryData(key,data));},
+        onError: (_error,ids,context) => {
+            context?.files.forEach(([key,data])=>queryClient.setQueryData(key,data));
+            context?.packs.forEach(([key,data])=>queryClient.setQueryData(key,data));
+            // Earlier batches may already have committed.
+            if (ids.length > 100) window.dispatchEvent(new Event('komod-library-changed'));
+        },
         onSuccess: ids => {
             queryClient.setQueriesData<Pack>({ queryKey: ['packs', 'detail'] }, pack => removeFilesFromCachedPack(pack, new Set(ids)));
             queryClient.invalidateQueries({ queryKey: ['files'] });
@@ -903,7 +921,7 @@ export const useMoveFiles = () => {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async ({ ids, folderId }: { ids: number[]; folderId: number | null }) => {
-            await runOrQueueMetadataMutation(async()=>{await api.post('/files/batch-move',{ids,folder_id:folderId})},{entity:'folder',method:'post',url:'/files/batch-move',payload:{ids,folder_id:folderId}},()=>undefined);
+            await runOrQueueMetadataMutation(async()=>{await api.post('/files/batch-move',{ids,folder_id:folderId},managed)},{entity:'folder',method:'post',url:'/files/batch-move',payload:{ids,folder_id:folderId}},()=>undefined);
         },
         onMutate: async variables => {
             await queryClient.cancelQueries({queryKey:['files']});
@@ -991,7 +1009,7 @@ export const useMoveFolders = () => {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async ({ ids, folderId }: { ids: number[]; folderId: number | null }) => {
-            await runOrQueueMetadataMutation(async()=>{await api.post('/folders/batch-move',{ids,folder_id:folderId})},{entity:'folder',method:'post',url:'/folders/batch-move',payload:{ids,folder_id:folderId}},()=>undefined);
+            await runOrQueueMetadataMutation(async()=>{await api.post('/folders/batch-move',{ids,folder_id:folderId},managed)},{entity:'folder',method:'post',url:'/folders/batch-move',payload:{ids,folder_id:folderId}},()=>undefined);
         },
         onMutate: async variables => {
             await queryClient.cancelQueries({queryKey:['folders']});
@@ -1009,11 +1027,12 @@ export const useMoveFolders = () => {
 
 export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = false, includeHidden = false, enabled = true, firstPageSort?: string) => {
     const client = useQueryClient();
-    const cacheKey=libraryFolderCacheKey(parentId,sort,favoriteOnly,includeHidden);
+    const snapshotKey = () => libraryFolderCacheKey(parentId,sort,favoriteOnly,includeHidden);
     return useQuery({
         queryKey: ['folders', parentId, sort, favoriteOnly, includeHidden],
         enabled,
         queryFn: async ({signal}) => {
+            const cacheKey = snapshotKey();
             const params: Record<string, any> = {};
             if (parentId !== undefined) params.parent_id = parentId;
             if (sort) params.sort = sort;
@@ -1042,23 +1061,24 @@ export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = f
             writeJsonCache(cacheKey,data);
             return data;
         },
-        initialData:()=>readJsonCache<Folder[]>(cacheKey),
+        initialData:()=>readJsonCache<Folder[]>(snapshotKey()),
         initialDataUpdatedAt:0,
         staleTime: 60000,
     });
 };
 
 export const useFolderTree = (includeHidden = false, enabled = true, mediaOnly = false) => {
-    const cacheKey=libraryFolderTreeCacheKey(includeHidden)+(mediaOnly?':media':'');
+    const snapshotKey = () => libraryFolderTreeCacheKey(includeHidden)+(mediaOnly?':media':'');
     return useQuery({
         queryKey: mediaOnly ? ['folderTree',includeHidden,'media'] : ['folderTree',includeHidden],
         queryFn: async ({signal}) => {
+            const cacheKey = snapshotKey();
             if(offlineRequested()) return readJsonCache<Folder[]>(cacheKey)||[];
             const { data } = await api.get<Folder[]>('/folders/tree', { params: { include_hidden:includeHidden||undefined, media_only:mediaOnly||undefined }, signal });
             writeJsonCache(cacheKey,data);
             return data;
         },
-        initialData:()=>readJsonCache<Folder[]>(cacheKey),
+        initialData:()=>readJsonCache<Folder[]>(snapshotKey()),
         initialDataUpdatedAt:0,
         staleTime: 60000,
         enabled,
@@ -1070,7 +1090,7 @@ export const useCreateFolder = () => {
     return useMutation({
         mutationFn: async (data: { name: string; description?: string; parent_id?: number | null; color?:string|null; icon?:string|null }) => {
             const tempId=-Date.now();const now=new Date().toISOString();
-            return runOrQueueMetadataMutation(async()=>(await api.post<Folder>('/folders',data)).data,{entity:'folder',method:'post',url:'/folders',payload:data,tempId},()=>({id:tempId,name:data.name,description:data.description||null,parent_id:data.parent_id??null,color:data.color||null,icon:data.icon||null,user_id:cachedCurrentUser()?.id||0,created_at:now,updated_at:now,file_count:0,children:[]}));
+            return runOrQueueMetadataMutation(async()=>(await api.post<Folder>('/folders',data,managed)).data,{entity:'folder',method:'post',url:'/folders',payload:data,tempId},()=>({id:tempId,name:data.name,description:data.description||null,parent_id:data.parent_id??null,color:data.color||null,icon:data.icon||null,user_id:cachedCurrentUser()?.id||0,created_at:now,updated_at:now,file_count:0,children:[]}));
         },
         onSuccess: (folder) => {
             queryClient.setQueriesData<Folder[]>({predicate:query=>query.queryKey[0]==='folders'&&query.queryKey[1]===folder.parent_id},current=>current&&!current.some(item=>item.id===folder.id)?[folder,...current]:current);
@@ -1085,7 +1105,7 @@ export const useUpdateFolder = () => {
     return useMutation({
         mutationFn: async ({ id, ...data }: { id: number; name?: string; description?: string; parent_id?: number | null; is_favorite?: boolean; is_pinned?: boolean; is_hidden?: boolean; is_blurred?: boolean; color?: string | null; icon?: string | null; cover_file_id?: number | null }) => {
             const cached=queryClient.getQueriesData<Folder[]>({queryKey:['folders']}).flatMap(([,items])=>items||[]).find(item=>item.id===id);
-            return runOrQueueMetadataMutation(async()=>(await api.patch<Folder>(`/folders/${id}`,data)).data,{entity:'folder',method:'patch',url:`/folders/${id}`,payload:data,baseUpdatedAt:cached?.updated_at},()=>({...cached,id,...data,updated_at:new Date().toISOString()} as Folder));
+            return runOrQueueMetadataMutation(async()=>(await api.patch<Folder>(`/folders/${id}`,data,managed)).data,{entity:'folder',method:'patch',url:`/folders/${id}`,payload:data,baseUpdatedAt:cached?.updated_at},()=>({...cached,id,...data,updated_at:new Date().toISOString()} as Folder));
         },
         onMutate: async ({id,...data}) => {
             await Promise.all([queryClient.cancelQueries({queryKey:['folders']}),queryClient.cancelQueries({queryKey:['folderTree']})]);
@@ -1110,7 +1130,7 @@ export const useDeleteFolder = () => {
         mutationFn: async ({ id, deleteContents }: { id: number; deleteContents: boolean }) => {
             const params = { delete_contents: deleteContents };
             const cached=queryClient.getQueriesData<Folder[]>({queryKey:['folders']}).flatMap(([,items])=>items||[]).find(item=>item.id===id);
-            await runOrQueueMetadataMutation(async()=>{await api.delete(`/folders/${id}`,{params});return id},{entity:'folder',method:'delete',url:`/folders/${id}?delete_contents=${deleteContents}`,baseUpdatedAt:cached?.updated_at},()=>id);
+            await runOrQueueMetadataMutation(async()=>{await api.delete(`/folders/${id}`,{...managed,params});return id},{entity:'folder',method:'delete',url:`/folders/${id}?delete_contents=${deleteContents}`,baseUpdatedAt:cached?.updated_at},()=>id);
             return id;
         },
         onMutate: async ({id}) => {
@@ -1126,6 +1146,7 @@ export const useDeleteFolder = () => {
             queryClient.setQueriesData<Folder[]>({queryKey:['folders']},current=>current?.filter(item=>item.id!==id));
             queryClient.invalidateQueries({ queryKey: ['folders'] });
             queryClient.invalidateQueries({ queryKey: ['folderTree'] });
+            queryClient.invalidateQueries({ queryKey: ['packs'] });
             queryClient.invalidateQueries({ queryKey: ['files'] });
         },
     });
@@ -1135,7 +1156,7 @@ export const useDeleteFolders = () => {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: async ({ ids, deleteContents }: { ids: number[]; deleteContents: boolean }) => {
-            await runOrQueueMetadataMutation(async()=>{await api.post('/folders/batch-delete',ids,{params:{delete_contents:deleteContents}})},{entity:'folder',method:'post',url:`/folders/batch-delete?delete_contents=${deleteContents}`,payload:ids},()=>undefined);
+            await runOrQueueMetadataMutation(async()=>{await api.post('/folders/batch-delete',ids,{...managed,params:{delete_contents:deleteContents}})},{entity:'folder',method:'post',url:`/folders/batch-delete?delete_contents=${deleteContents}`,payload:ids},()=>undefined);
         },
         onMutate: async ({ids}) => {
             await Promise.all([queryClient.cancelQueries({queryKey:['folders']}),queryClient.cancelQueries({queryKey:['folderTree']})]);
@@ -1149,7 +1170,8 @@ export const useDeleteFolders = () => {
         onSuccess: () => {
              queryClient.invalidateQueries({ queryKey: ['folders'] });
              queryClient.invalidateQueries({ queryKey: ['folderTree'] });
-             queryClient.invalidateQueries({ queryKey: ['files'] });
+             queryClient.invalidateQueries({ queryKey: ['packs'] });
+            queryClient.invalidateQueries({ queryKey: ['files'] });
              queryClient.invalidateQueries({ queryKey: ['storage'] });
         },
     });
@@ -1189,6 +1211,7 @@ export const useUploadFile = () => {
             if (embedded) form.append('embedded', 'true');
             if (kashoobSourceUrl) form.append('kashoob_source_url', kashoobSourceUrl);
             const { data } = await api.post<TelegramFile>('/files/upload', form, {
+                ...managed,
                 signal,
                 ...(kashoobSourceUrl ? { timeout: 300_000 } : {}),
                 onUploadProgress: event => onProgress?.(Math.min(100, Math.round((event.loaded / Math.max(1, event.total || file.size)) * 100))),
@@ -1196,6 +1219,7 @@ export const useUploadFile = () => {
             return data;
         },
         onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['packs'] });
             queryClient.invalidateQueries({ queryKey: ['files'] });
             queryClient.invalidateQueries({ queryKey: ['folders'] });
             queryClient.invalidateQueries({ queryKey: ['storage'] });
@@ -1221,17 +1245,17 @@ const packCacheScope = () => localStorage.getItem('komod-active-workspace') || c
 const packCacheKey = (parentFolderId:number|null,allFolders:boolean) => `komod-packs:${packCacheScope()}:${allFolders?'all':parentFolderId??'root'}`;
 const readPackCache = (key:string):PackSummary[]|undefined => { try { const raw=localStorage.getItem(key); return raw?JSON.parse(raw) as PackSummary[]:undefined } catch { return undefined } };
 export const usePacks = (parentFolderId: number | null, allFolders = false, enabled = true) => {
-    const cacheKey=packCacheKey(parentFolderId,allFolders);
+    const snapshotKey = () => packCacheKey(parentFolderId,allFolders);
     return useQuery<PackSummary[]>({
         queryKey: ['packs', allFolders ? 'all' : parentFolderId],
         enabled,
-        initialData:()=>readPackCache(cacheKey),
+        initialData:()=>readPackCache(snapshotKey()),
         staleTime:30_000,
         queryFn: async () => {
-            const cached=readPackCache(cacheKey);
-            if(!isEffectivelyOnline())return cached||[];
+            const cacheKey = snapshotKey();
+            if(!isEffectivelyOnline())return readPackCache(cacheKey)||[];
             try { const data=(await api.get<PackSummary[]>('/packs',{params:{parent_folder_id:parentFolderId??undefined,all_folders:allFolders||undefined}})).data;try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch{/* storage unavailable */}return data }
-            catch(error){if(cached)return cached;throw error}
+            catch(error){const cached=readPackCache(cacheKey);if(cached)return cached;throw error}
         },
     });
 };
@@ -1239,7 +1263,7 @@ export const usePacks = (parentFolderId: number | null, allFolders = false, enab
 export const useTextFirstMode = () => {
     const queryClient=useQueryClient();
     return useMutation({
-        mutationFn:async({id,enabled}:{id:number;enabled:boolean})=>(await api.post<{enabled:boolean;media_file:TelegramFile}>(`/files/${id}/text-first`,{enabled})).data,
+        mutationFn:async({id,enabled}:{id:number;enabled:boolean})=>(await api.post<{enabled:boolean;media_file:TelegramFile}>(`/files/${id}/text-first`,{enabled},managed)).data,
         onSuccess:(result,variables)=>{
             queryClient.setQueryData(['file',variables.id],result.media_file);
             queryClient.setQueriesData<FileListResponse>({queryKey:['files']},current=>current?{
@@ -1274,17 +1298,17 @@ const usePackMutation = <TVariables>(request: (variables: TVariables) => Promise
 };
 
 export const useCreatePack = () => usePackMutation(async (payload: { name: string; description?: string; parent_folder_id: number | null; hide_member_files?: boolean; file_ids: number[] }) =>
-    (await api.post<Pack>('/packs', payload, { timeout: 60_000 })).data);
+    (await api.post<Pack>('/packs', payload, { ...managed, timeout: 60_000 })).data);
 export const useUpdatePack = () => usePackMutation(async ({ id, ...payload }: { id: number; name?: string; description?: string; parent_folder_id?: number | null; cover_file_id?: number | null; cover_position_x?:number; cover_position_y?:number; cover_zoom?:number; hide_member_files?: boolean; is_blurred?:boolean }) =>
-    (await api.patch<Pack>(`/packs/${id}`, payload)).data);
+    (await api.patch<Pack>(`/packs/${id}`, payload,managed)).data);
 export const useAddPackItems = () => usePackMutation(async ({ id, fileIds }: { id: number; fileIds: number[] }) =>
-    (await api.post<Pack>(`/packs/${id}/items`, { file_ids: fileIds }, { timeout: 60_000 })).data);
+    (await api.post<Pack>(`/packs/${id}/items`, { file_ids: fileIds }, { ...managed, timeout: 60_000 })).data);
 export const useRemovePackItem = () => usePackMutation(async ({ id, itemId }: { id: number; itemId: number }) =>
-    (await api.delete<Pack>(`/packs/${id}/items/${itemId}`, { timeout: 30_000 })).data);
+    (await api.delete<Pack>(`/packs/${id}/items/${itemId}`, { ...managed, timeout: 30_000 })).data);
 export const useRemovePackItems = () => usePackMutation(async ({ id, itemIds }: { id: number; itemIds: number[] }) =>
-    (await api.post<Pack>(`/packs/${id}/items/batch-remove`, { item_ids: itemIds }, { timeout: 30_000 })).data);
+    (await api.post<Pack>(`/packs/${id}/items/batch-remove`, { item_ids: itemIds }, { ...managed, timeout: 30_000 })).data);
 export const useReorderPack = () => usePackMutation(async ({ id, itemIds }: { id: number; itemIds: number[] }) =>
-    (await api.put<Pack>(`/packs/${id}/reorder`, { item_ids: itemIds })).data);
+    (await api.put<Pack>(`/packs/${id}/reorder`, { item_ids: itemIds },managed)).data);
 export const useDeletePack = () => {
     const queryClient = useQueryClient();
     return useMutation({
@@ -1295,7 +1319,7 @@ export const useDeletePack = () => {
                 const ids=[...new Set(pack.items.map(item=>item.file.id))];
                 for(let index=0;index<ids.length;index+=100) await api.post('/files/batch-delete',ids.slice(index,index+100));
             }
-            await api.delete(`/packs/${id}`);
+            await api.delete(`/packs/${id}`,managed);
             return id;
         },
         onSuccess: id => {
@@ -1613,7 +1637,7 @@ export const useBatchUpdateFiles = () => {
     return useMutation({
         mutationFn: async (payload: BatchFileEdit) => {
             return runOrQueueMetadataMutation(
-                async()=>(await api.post<{message:string;updated:number;files:TelegramFile[]}>('/files/batch-update',payload)).data,
+                async()=>(await api.post<{message:string;updated:number;files:TelegramFile[]}>('/files/batch-update',payload,managed)).data,
                 {entity:'tag',method:'post',url:'/files/batch-update',payload},
                 ()=>({message:'تغییرات برای همگام‌سازی ذخیره شد.',updated:payload.ids.length,files:[]}),
             );

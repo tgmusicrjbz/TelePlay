@@ -1,3 +1,4 @@
+import { useDebouncedValue } from '../lib/usePickerFiles';
 import { AutoTextarea } from './AutoTextarea';
 import { createPortal } from 'react-dom';
 import SheetPresence from './SheetPresence';
@@ -53,7 +54,6 @@ function TaggedTextPreview({text,fullscreen=false}:{text:string;fullscreen?:bool
 }
 
 const formatAudioTime=(value:number)=>{const safe=Number.isFinite(value)&&value>0?Math.floor(value):0;return toPersianDigits(`${Math.floor(safe/60)}:${String(safe%60).padStart(2,'0')}`)};
-function useDebouncedValue<T>(value:T,delay=280){const [debounced,setDebounced]=useState(value);useEffect(()=>{const timer=window.setTimeout(()=>setDebounced(value),delay);return()=>window.clearTimeout(timer)},[delay,value]);return debounced}
 
 type STTPickerView='grid'|'compact'|'list';
 function STTFilePicker({currentFolderId,setCurrentFolderId,files,folders,selected,isFetching,searching,onSelectedChange,onActiveChange}:{currentFolderId:number|null;setCurrentFolderId:(id:number|null)=>void;files:TelegramFile[];folders:Folder[];selected:Set<number>;isFetching:boolean;searching:boolean;onSelectedChange:(next:Set<number>)=>void;onActiveChange:(id:number)=>void}){

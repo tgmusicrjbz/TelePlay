@@ -1,7 +1,8 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import { useAppStore } from '../lib/store';
 import { useEffect, useState } from 'react';
 import { Image, Upload } from 'lucide-react';
-import { api, useFiles, useUpdateDisplayName, useUpdateProfilePhoto, type TelegramFile } from '../lib/api';
+import { api, useUpdateDisplayName, useUpdateProfilePhoto, type TelegramFile } from '../lib/api';
 import { ChatThumbnail } from './ChatThumbnail';
 import ModalShell from './ModalShell';
 
@@ -55,7 +56,7 @@ export default function ProfileEditor({name,close}:{name:string;close:()=>void})
     const [busy,setBusy]=useState(false);
     const rename=useUpdateDisplayName();
     const upload=useUpdateProfilePhoto();
-    const images=useFiles(undefined,'image',search,page,'created:desc',false,false,false,false,true,library);
+    const images=usePickerFiles(undefined,'image',search,page,'created:desc',false,false,false,false,true,library);
     async function choose(source:File|TelegramFile|string){
         setBusy(true);setError('');
         try{

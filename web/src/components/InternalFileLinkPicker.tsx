@@ -1,5 +1,6 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import { ChevronLeft, ChevronRight, File, FileImage, FileText, Film, Headphones, Link2, Loader2, Search } from 'lucide-react';
-import { TelegramFile, useFiles } from '../lib/api';
+import { TelegramFile } from '../lib/api';
 import { useEffect, useState } from 'react';
 import ModalShell from './ModalShell';
 
@@ -16,7 +17,7 @@ export default function InternalFileLinkPicker({ onClose, onSelect }: { onClose:
     const [query, setQuery] = useState('');
     const [type,setType]=useState('');
     const [page,setPage]=useState(1);
-    const { data, isLoading } = useFiles(undefined, type || undefined, query.trim() || undefined, page, 'updated:desc');
+    const { data, isLoading } = usePickerFiles(undefined, type || undefined, query.trim() || undefined, page, 'updated:desc');
     useEffect(()=>setPage(1),[query,type]);
     return <ModalShell title="پیوند به فایل کمد" subtitle="این پیوند با جابه‌جایی فایل از بین نمی‌رود." icon={<Link2/>} width="lg" zIndex={300} onClose={onClose} bodyClassName="!p-0">
             <label className="relative m-3 mb-0 block"><Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-500"/><input autoFocus dir="auto" className="input w-full !pr-10 text-right" value={query} onChange={event=>setQuery(event.target.value)} placeholder="نام فایل یا توضیحات را جست‌وجو کن"/></label>

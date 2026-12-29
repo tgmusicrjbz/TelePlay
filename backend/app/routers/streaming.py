@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import defer, undefer
 from passlib.context import CryptContext
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -81,7 +81,7 @@ share_password_context = CryptContext(schemes=["pbkdf2_sha256"], pbkdf2_sha256__
 
 async def accessible_media_file(db: AsyncSession, file_id: int, user: User, *, with_lyrics: bool = False) -> File | None:
     """Resolve owned media or media shared through an enabled group cabinet."""
-    query = select(File).where(File.id == file_id)
+    query = select(File).where(File.id == file_id).options(defer(File.search_text))
     if with_lyrics:
         query = query.options(undefer(File.custom_lyrics), undefer(File.lyrics_source_url))
     file = (await db.execute(query)).scalar_one_or_none()
@@ -668,6 +668,41 @@ async def get_audio_info(
     return {"artist": artist, "lyrics": lyrics, **extras}
 
 
+_preview_slots = asyncio.Semaphore(2)
+
+
+def _preview_image(data: bytes, mime: str, size: int) -> tuple[bytes, str]:
+    """Best effort only. Never enlarge small thumbnails or decode huge images."""
+    from io import BytesIO
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as source:
+            if source.width * source.height > 16_000_000 or getattr(source, "is_animated", False):
+                return data, mime
+            if max(source.size) <= size and len(data) < 24 * 1024:
+                return data, mime
+            source.thumbnail((size, size), Image.Resampling.LANCZOS)
+            image = ImageOps.exif_transpose(source)
+            output = BytesIO()
+            image.save(output, "WEBP", quality=80, method=2)
+            if output.tell() < len(data):
+                return output.getvalue(), "image/webp"
+    except (OSError, ValueError, SyntaxError, KeyError, Image.DecompressionBombError):
+        pass
+    return data, mime
+
+
+def _thumbnail_for_size(sizes, size):
+    if size:
+        def edge(item):
+            return max(getattr(item, "width", 0) or 0, getattr(item, "height", 0) or 0)
+        candidate = min((item for item in sizes or [] if edge(item) >= size), key=edge, default=None)
+        if candidate:
+            return candidate
+    return select_best_thumbnail(sizes)
+
+
 @router.get("/{file_id:int}/thumbnail")
 async def get_thumbnail(
     file_id: int,
@@ -680,14 +715,22 @@ async def get_thumbnail(
     file = await accessible_media_file(db, file_id, current_user)
     
     artwork = bool(file and request.query_params.get("artwork") == "1" and file.file_type == "audio")
-    if not file or not (file.thumbnail_file_id or artwork):
+    inbox = request.query_params.get("inbox") == "1"
+    preview = request.query_params.get("preview")
+    size = int(preview) if not (inbox or artwork) and preview in {"128", "256", "480"} else 0
+    if not file or not (file.thumbnail_file_id or artwork or inbox or (size and file.file_type == "image")):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
-    if file.is_hidden:
+    if inbox:
+        actor = getattr(request.state, "signed_in_user", current_user)
+        if not (file.is_hidden and file.pending_review and file.user_id == current_user.id == actor.id
+                and file.file_type in {"audio", "video", "image"} and not media_type_for(file).startswith("image/svg")):
+            raise HTTPException(status_code=404, detail="Thumbnail not found")
+    elif file.is_hidden:
         require_vault_access(request, current_user)
-    
+
     await release_read(db)
     playlist_cover = request.query_params.get("playlist_cover") == "1" and not file.is_hidden
-    cache_key = (file.id, file.storage_channel_id, file.channel_message_id, file.file_unique_id, file.thumbnail_file_id, artwork)
+    cache_key = (file.id, file.storage_channel_id, file.channel_message_id, file.file_unique_id, file.thumbnail_file_id, artwork, size)
 
     def cover_response(content: bytes, etag: str, media_type: str) -> Response:
         headers = {
@@ -707,10 +750,13 @@ async def get_thumbnail(
             })
         return cover_response(content, etag, media_type)
 
-    def thumbnail_response(content: bytes, media_type: str = "image/jpeg", *, embedded=False) -> Response:
+    async def thumbnail_response(content: bytes, media_type: str = "image/jpeg", *, embedded=False) -> Response:
         # A temporary Telegram read failure must not pin a thumbnail as full
         # artwork in either the server cache or the client's HTTP cache.
-        if artwork and (not embedded or file.is_hidden):
+        if size and 2048 < len(content) <= 5 * 1024 * 1024:
+            async with _preview_slots:
+                content, media_type = await asyncio.to_thread(_preview_image, content, media_type, size)
+        if inbox or file.is_hidden or (artwork and not embedded):
             return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, no-store"})
         etag = f'"{sha256(content).hexdigest()}"'
         if not file.is_hidden and content and len(content) <= _PLAYLIST_COVER_MAX_BYTES:
@@ -744,31 +790,40 @@ async def get_thumbnail(
                         mime = "image/png" if cover.startswith(b"\x89PNG") else (
                             "image/webp" if cover.startswith(b"RIFF") else "image/jpeg"
                         )
-                        return thumbnail_response(cover, mime, embedded=True)
+                        return await thumbnail_response(cover, mime, embedded=True)
                 except Exception:
                     logger.debug("Could not read embedded cover for %s", file.id, exc_info=True)
             if message.video and message.video.thumbs:
-                thumbnail = select_best_thumbnail(message.video.thumbs)
+                thumbnail = _thumbnail_for_size(message.video.thumbs, size)
             elif getattr(message, "video_note", None) and message.video_note.thumbs:
-                thumbnail = select_best_thumbnail(message.video_note.thumbs)
+                thumbnail = _thumbnail_for_size(message.video_note.thumbs, size)
             elif message.document and message.document.thumbs:
-                thumbnail = select_best_thumbnail(message.document.thumbs)
+                thumbnail = _thumbnail_for_size(message.document.thumbs, size)
             elif message.audio and message.audio.thumbs:
-                thumbnail = select_best_thumbnail(message.audio.thumbs)
+                thumbnail = _thumbnail_for_size(message.audio.thumbs, size)
             elif message.photo:
-                thumbnail = select_best_thumbnail(message.photo.sizes)
+                sizes = message.photo.sizes
+                if inbox:
+                    # A small tile only needs the first usable Telegram rendition.
+                    candidates = [size for size in sizes if (getattr(size, "width", 0) or 0) >= 128]
+                    thumbnail = min(candidates, key=lambda size: size.width, default=None)
+                thumbnail = thumbnail or _thumbnail_for_size(sizes, size)
 
             if not thumbnail:
                 # Try using the file_id directly if stored (fallback)
-                if file.thumbnail_file_id:
+                fallback = file.thumbnail_file_id
+                if not fallback and size and file.file_type == "image" and 0 < file.file_size <= 5 * 1024 * 1024:
+                    if media_type_for(file) in {"image/jpeg", "image/png", "image/webp"}:
+                        fallback = file.file_id
+                if fallback:
                     try:
-                        thumb_bytes = await telegram.tg_client.download_media(file.thumbnail_file_id, in_memory=True)
+                        thumb_bytes = await telegram.tg_client.download_media(fallback, in_memory=True)
                         content_type = (
                             media_type_for(file)
-                            if file.file_type == "image" and file.thumbnail_file_id == file.file_id
+                            if file.file_type == "image" and fallback == file.file_id
                             else "image/jpeg"
                         )
-                        return thumbnail_response(thumb_bytes.getvalue(), content_type)
+                        return await thumbnail_response(thumb_bytes.getvalue(), content_type)
                     except Exception:
                         pass
                 raise HTTPException(status_code=404, detail="Thumbnail not found in message")
@@ -776,7 +831,7 @@ async def get_thumbnail(
             # Download thumbnail to memory
             thumb_bytes = await telegram.tg_client.download_media(thumbnail.file_id, in_memory=True)
 
-            return thumbnail_response(thumb_bytes.getvalue())
+            return await thumbnail_response(thumb_bytes.getvalue())
         except HTTPException:
             raise
         except Exception as e:

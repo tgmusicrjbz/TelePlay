@@ -1,7 +1,10 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import { CheckSquare } from './Checks';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { ChevronDown, FileText, MinusSquare, Square, Trash2, Warehouse } from 'lucide-react';
-import { api, useFile, useFiles, type Folder, type TelegramFile } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { api, type Folder, type TelegramFile } from '../lib/api';
+import { collectFileIds } from '../lib/librarySelection';
 import ModalShell from './ModalShell';
 
 type IdSetter = Dispatch<SetStateAction<number[]>>;
@@ -33,11 +36,10 @@ function SelectionBox({ state }: { state: boolean | 'mixed' }) {
 }
 
 function SelectedFile({ id, name, onRemove }: { id: number; name?: string; onRemove: () => void }) {
-    const { data } = useFile(name ? 0 : id);
     return <div className="flex min-h-11 items-center gap-2 rounded-xl bg-dark-800/45 px-3">
         <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-primary-300" />
-        <span dir="auto" className="min-w-0 flex-1 truncate text-right text-sm">{name || data?.file_name || `فایل ${id.toLocaleString('fa-IR')}`}</span>
-        <button type="button" className="btn-icon h-9 w-9 text-red-300 hover:bg-red-500/10" aria-label={`برداشتن انتخاب ${name || data?.file_name || id.toLocaleString('fa-IR')}`} onClick={onRemove}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+        <span dir="auto" className="min-w-0 flex-1 truncate text-right text-sm">{name || `فایل ${id.toLocaleString('fa-IR')}`}</span>
+        <button type="button" className="btn-icon h-9 w-9 text-red-300 hover:bg-red-500/10" aria-label={`برداشتن انتخاب ${name || id.toLocaleString('fa-IR')}`} onClick={onRemove}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
     </div>;
 }
 
@@ -53,7 +55,7 @@ export default function SharingScopePicker({ folders, folderIds, setFolderIds, f
     const names = useRef(new Map<number, string>());
     const request = useRef<AbortController>();
     const query = fileQuery.trim();
-    const { data, isLoading, isError } = useFiles(undefined, undefined, query || undefined, page, 'created:desc', false, false, false, false, true, tab === 'files');
+    const { data, isLoading, isError } = usePickerFiles(undefined, undefined, query || undefined, page, 'created:desc', false, false, false, false, true, tab === 'files');
     useEffect(() => {
         data?.files.forEach(file => names.current.set(file.id, file.file_name));
     }, [data]);
@@ -66,18 +68,8 @@ export default function SharingScopePicker({ folders, folderIds, setFolderIds, f
         setBusy(true);
         setError('');
         try {
-            const added = new Set<number>();
-            for (let current = 1; ; current++) {
-                const { data: result } = await api.get<{ files: TelegramFile[]; total: number; per_page: number }>('/files', {
-                    params: { search: query, page: current, per_page: 100, all_levels: true, sort: 'created:desc' },
-                    signal: controller.signal,
-                });
-                for (const file of result.files) {
-                    added.add(file.id);
-                    names.current.set(file.id, file.file_name);
-                }
-                if (!result.files.length || current * result.per_page >= result.total) break;
-            }
+            const added = await collectFileIds({search:query, all_levels:true, sort:'created:desc'},
+                data?.total || 0, controller.signal);
             if (!controller.signal.aborted) setFileIds(current => [...new Set([...current, ...added])]);
         } catch {
             if (!controller.signal.aborted) setError('افزودن همهٔ نتایج انجام نشد.');
@@ -86,6 +78,24 @@ export default function SharingScopePicker({ folders, folderIds, setFolderIds, f
             if (!controller.signal.aborted) setBusy(false);
         }
     };
+
+    const reviewIds = fileIds.slice(0, Math.max(0, reviewLimit - folderIds.length));
+    const missing = tab === 'review' ? reviewIds.filter(id => !names.current.has(id)) : [];
+    const {data: reviewNames} = useQuery({
+        queryKey: ['sharing-file-names', missing],
+        enabled: missing.length > 0,
+        queryFn: async ({signal}) => {
+            const result = new Map<number,string>();
+            for (let i=0; i<missing.length; i+=100) {
+                const {data: page} = await api.get<{files: TelegramFile[]}>('/files', {
+                    params: {selected_ids:missing.slice(i,i+100).join(','), all_levels:true, per_page:100}, signal,
+                });
+                page.files.forEach(file=>result.set(file.id,file.file_name));
+            }
+            return result;
+        },
+    });
+    useEffect(()=>reviewNames?.forEach((name,id)=>names.current.set(id,name)),[reviewNames]);
 
     const selectedFolders = new Set(folderIds);
     const selectedFiles = new Set(fileIds);
@@ -163,7 +173,7 @@ export default function SharingScopePicker({ folders, folderIds, setFolderIds, f
                 <span dir="auto" className="min-w-0 flex-1 truncate text-right text-sm">{folderNames.get(id) || `کشو ${id.toLocaleString('fa-IR')}`}</span>
                 <button type="button" className="btn-icon h-9 w-9 text-red-300 hover:bg-red-500/10" aria-label={`برداشتن انتخاب ${folderNames.get(id) || id.toLocaleString('fa-IR')}`} onClick={() => updateSelection(setFolderIds, id)}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
             </div>)}
-            {fileIds.slice(0, Math.max(0, reviewLimit - folderIds.length)).map(id => <SelectedFile key={id} id={id} name={names.current.get(id)} onRemove={() => updateSelection(setFileIds, id)} />)}
+            {reviewIds.map(id => <SelectedFile key={id} id={id} name={names.current.get(id) || reviewNames?.get(id)} onRemove={() => updateSelection(setFileIds, id)} />)}
             {reviewLimit < count && <button type="button" className="btn-secondary min-h-10 w-full text-xs" onClick={() => setReviewLimit(value => value + 20)}>نمایش موارد بیشتر</button>}
         </div>}
     </ModalShell>;

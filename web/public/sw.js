@@ -213,7 +213,7 @@ self.addEventListener('fetch', event => {
   // belong to the explicit offline-download store instead of the shell cache.
   const isCoverRequest = request.destination === 'image' && /^\/api\/stream\/\d+\/thumbnail$/.test(url.pathname);
   // Playlist covers use authenticated HTTP revalidation and the server-side thumbnail cache.
-  if (isCoverRequest && !url.searchParams.has('playlist_cover') && !url.searchParams.has('vault_token')) {
+  if (isCoverRequest && !url.searchParams.has('inbox') && !url.searchParams.has('playlist_cover') && !url.searchParams.has('vault_token')) {
     event.respondWith(
       caches.open(COVER_CACHE).then(async cache => {
         // Access tokens rotate. Cache by resource/workspace instead of the token,

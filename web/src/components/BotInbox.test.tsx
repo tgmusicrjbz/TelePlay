@@ -31,6 +31,7 @@ it('edits only specified fields when reviewing all uploads',async()=>{
 
 it('saves a single new name without approving or clearing a caption',async()=>{
     const post=await openQueue();
+    fireEvent.click(screen.getByLabelText('گزینه‌های 1.txt'));
     fireEvent.click(screen.getByLabelText('ویرایش 1.txt'));
     fireEvent.change(screen.getByDisplayValue('1'),{target:{value:'new'}});
     fireEvent.click(screen.getByText('فقط ذخیره'));
@@ -73,11 +74,13 @@ it('allows editing another file while the first save is pending',async()=>{
     const post=await openQueue();
     let finish!:()=>void;
     post.mockImplementationOnce(()=>new Promise(resolve=>{finish=()=>resolve({data:{count:1}})}));
+    fireEvent.click(screen.getByLabelText('گزینه‌های 1.txt'));
     fireEvent.click(screen.getByLabelText('ویرایش 1.txt'));
     fireEvent.change(screen.getByLabelText('نام فایل'),{target:{value:'part.2.txt'}});
     fireEvent.click(screen.getByText('فقط ذخیره'));
     await screen.findByText('در حال ثبت');
     expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{ids:[1],action:'edit',file_name:'part.2.txt'});
+    fireEvent.click(screen.getByLabelText('گزینه‌های 2.txt'));
     fireEvent.click(screen.getByLabelText('ویرایش 2.txt'));
     finish();
     await waitFor(()=>expect(screen.getByDisplayValue('2')).toBeTruthy());
@@ -106,9 +109,36 @@ it('previews a note and hides row actions while selecting',async()=>{
 it('keeps the queue interactive during deletion',async()=>{
     const post=await openQueue();
     post.mockImplementationOnce(()=>new Promise(()=>{}));
+    fireEvent.click(screen.getByLabelText('گزینه‌های 1.txt'));
     fireEvent.click(screen.getByLabelText('لغو 1.txt'));
     fireEvent.click(screen.getByText('حذف از صف'));
     await waitFor(()=>expect(screen.queryByLabelText('1.txt')).toBeNull());
+    fireEvent.click(screen.getByLabelText('گزینه‌های 2.txt'));
     fireEvent.click(screen.getByLabelText('ویرایش 2.txt'));
     expect(screen.getByDisplayValue('2')).toBeTruthy();
+});
+
+it('loads only media thumbnails, keeps metadata collapsed and falls back on errors',async()=>{
+    const items=['image','video','audio','document'].map((file_type,index)=>({
+        id:index+1,file_type,file_name:'نمونه '+index,file_size:200,description:'شرح فایل',tags:['کار'],folder_id:null,is_blurred:index===0,
+    }));
+    vi.spyOn(api,'get').mockResolvedValue({data:{items,folders:[],per_type:{}}});
+    render(<QueryClientProvider client={new QueryClient()}><BotInbox close={vi.fn()}/></QueryClientProvider>);
+    await screen.findByText('انتخاب همه');
+    expect(screen.queryByText('شرح فایل')).toBeNull();
+    const images=document.querySelectorAll('img');
+    expect(images).toHaveLength(3);
+    images.forEach((img,i)=>{
+        expect(img.getAttribute('src')).toContain('/api/stream/'+(i+1)+'/thumbnail?inbox=1&');
+        expect(img.getAttribute('loading')).toBe('lazy');
+    });
+    expect(images[0]).toHaveClass('blur-md');
+    fireEvent.error(images[2]);
+    expect(document.querySelectorAll('img')).toHaveLength(2);
+    fireEvent.click(screen.getByLabelText('پیش‌نمایش نمونه 2'));
+    expect(document.querySelector('audio')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('گزینه‌های نمونه 2'));
+    expect(document.querySelector('audio')).toBeNull();
+    expect(screen.getByText('شرح فایل')).toBeTruthy();
+    expect(screen.getByText('#کار')).toBeTruthy();
 });

@@ -1,3 +1,4 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import { AutoTextarea } from './AutoTextarea';
 import ActionTile from './ActionTile';
 import ModalShell from './ModalShell';
@@ -13,7 +14,7 @@ import { FileText, File as FileIcon, Music, Film, Image, MessagesSquare, MoreVer
 import { Check, CheckSquare } from './Checks';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Folder as DrawerIcon, AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronDown, ChevronUp, Bold, BookOpen, Boxes, ChevronLeft, ChevronRight, Code2, Eye, EyeOff, Grid3X3, Heading2, Italic, Link2, List, ListChecks, Loader2, Maximize2, Minimize2, Minus, PanelBottomClose, Pencil, PencilLine, Plus, Quote, Save, Search, Square, Table2, Trash2, Upload, X } from 'lucide-react';
-import { api, canPreviewText, Folder, Pack, PackSummary, sendFilesToTelegram, TelegramFile, useAddPackItems, useCreatePack, useDeleteFiles, useDeletePack, useFiles, useFolderTree, usePack, usePacks, useRemovePackItem, useRemovePackItems, useUpdatePack, useUploadFile } from '../lib/api';
+import { api, canPreviewText, Folder, Pack, PackSummary, sendFilesToTelegram, TelegramFile, useAddPackItems, useCreatePack, useDeleteFiles, useDeletePack, useFolderTree, usePack, usePacks, useRemovePackItem, useRemovePackItems, useUpdatePack, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import CustomSelect from './CustomSelect';
 import ZoomableImage from './ZoomableImage';
@@ -167,7 +168,7 @@ export function CreatePackModal({ fileIds, parentFolderId, packs, onClose, onCre
 
 export function PackViewer({ packId, editOnOpen=false, initialFileId, onClose, onOpenFile }: { packId:number; editOnOpen?:boolean; initialFileId?:number|null; onClose:()=>void; onOpenFile:(file:TelegramFile)=>void }) {
     const {setActiveContextMenu,addToast}=useAppStore(); const {data:pack,isLoading,isError,refetch}=usePack(packId); const [coverSearch,setCoverSearch]=useState(''); const [coverPage,setCoverPage]=useState(1); const remove=useRemovePackItem(); const removeMany=useRemovePackItems(); const deleteFiles=useDeleteFiles(); const del=useDeletePack(); const update=useUpdatePack(); const upload=useUploadFile(); const [index,setIndex]=useState(0); const [editing,setEditing]=useState(editOnOpen); const [coverPickerOpen,setCoverPickerOpen]=useState(false); const [editCoverFileId,setEditCoverFileId]=useState<number|null>(null); const [editCoverX,setEditCoverX]=useState(50); const [editCoverY,setEditCoverY]=useState(50); const [editCoverZoom,setEditCoverZoom]=useState(100); const [cleanView,setCleanView]=useState(false); const [trayVisible,setTrayVisible]=useState(false); const [selectionMode,setSelectionMode]=useState(false); const [selectedItemIds,setSelectedItemIds]=useState<Set<number>>(new Set()); const [confirmDelete,setConfirmDelete]=useState<'pack'|'item'|'selected-remove'|'selected-delete'|null>(null); const [viewMode,setViewMode]=useState<'carousel'|'grid'|'list'>(()=>(localStorage.getItem('komod-pack-view') as 'carousel'|'grid'|'list')||'carousel'); const [motionDirection,setMotionDirection]=useState<'next'|'previous'>('next'); const [editName,setEditName]=useState(''); const [editDescription,setEditDescription]=useState(''); const [editHidden,setEditHidden]=useState(false); const longPressRef=useRef<number|null>(null); const trayTimerRef=useRef<number|null>(null); const swipeStartRef=useRef<{x:number;y:number}|null>(null); const coverDragRef=useRef<{x:number;y:number;coverX:number;coverY:number}|null>(null);
-    const {data:libraryImages,isFetching:coverImagesLoading}=useFiles(
+    const {data:libraryImages,isFetching:coverImagesLoading}=usePickerFiles(
         undefined,'image',coverSearch,coverPage,'created:desc',false,false,false,false,false,editing&&coverPickerOpen
     );
     const chatKey = 'komod-pack-chat:' + packId;

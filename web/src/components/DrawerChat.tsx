@@ -1,3 +1,4 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import { AutoTextarea } from './AutoTextarea';
 import { usePacks } from '../lib/api';
 import ChatSelectionBar from './ChatSelectionBar';
@@ -5,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { saveFileOffline } from '../lib/offline';
 import { Camera, Loader2 } from 'lucide-react';
-import { api, sendFilesToTelegram, useDeleteFiles, FileListResponse, Folder, TelegramFile, useUpdateFolder, useUploadFile, useFiles } from '../lib/api';
+import { api, sendFilesToTelegram, useDeleteFiles, FileListResponse, Folder, TelegramFile, useUpdateFolder, useUploadFile } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import ModalShell from './ModalShell';
 import PackChat from './PackChat';
@@ -25,7 +26,7 @@ function DrawerEditor({folder,files,close}:{folder:Folder;files:TelegramFile[];c
     const upload=useUploadFile();
     const toast=useAppStore(s=>s.addToast);
     const busy=upload.isPending||update.isPending;
-    const library=useFiles(undefined,'image',search,page,'created:desc',false,false,false,false,true,picker);
+    const library=usePickerFiles(undefined,'image',search,page,'created:desc',false,false,false,false,true,picker);
     const images=files.filter(f=>f.file_type==='image');
     const chosen=images.find(f=>f.id===cover)??library.data?.files.find(f=>f.id===cover);
     const src=preview||(cover===folder.cover_file_id?chatUrl(folder.cover_url):null);

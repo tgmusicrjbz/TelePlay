@@ -6,7 +6,7 @@ import { defaultCardDisplay, getCardDisplayPreferences, saveCardDisplayPreferenc
 import CardDisplaySettings from './CardDisplaySettings';
 import FileCard from './FileCard';
 import TagSettingsPanel, { tagTree } from './TagSettingsPanel';
-import { visibleCaption } from './TagChips';
+import TagChips, { visibleCaption } from './TagChips';
 
 afterEach(()=>{
     saveCardDisplayPreferences(defaultCardDisplay);
@@ -30,6 +30,19 @@ it('hides exact caption tokens without hiding similar words or URL fragments',()
     const raw='https://example.org/#Ad #AD، #advert\nتگ‌ها: ad، خبر';
     expect(visibleCaption(raw,new Set(['ad']))).toBe('https://example.org/#Ad ، #advert\nتگ‌ها: خبر');
     expect(visibleCaption(raw,new Set())).toBe(raw);
+});
+
+it('refreshes indexed tag colors and hidden names when preferences change',()=>{
+    const tags = [{name:'News',color:'#123456'},{name:'NEWS',color:'#abcdef'}];
+    localStorage.setItem('komod-tag-settings',JSON.stringify({tags}));
+    const view = render(<TagChips tags={['news','local']}/>);
+    expect(view.getByTitle('news').parentElement).toHaveStyle({color:'#123456'});
+    localStorage.setItem('komod-tag-colors',JSON.stringify({local:'#fedcba'}));
+    fireEvent(window,new Event('komod-tag-colors-changed'));
+    expect(view.getByTitle('local').parentElement).toHaveStyle({color:'#fedcba'});
+    localStorage.setItem('komod-tag-settings',JSON.stringify({tags:[{...tags[0],hidden:true}]}));
+    fireEvent(window,new Event('komod-tag-settings-changed'));
+    expect(view.queryByTitle('news')).toBeNull();
 });
 
 it('keeps the desktop fields independent from card settings and saves drawer layout',()=>{

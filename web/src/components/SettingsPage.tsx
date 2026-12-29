@@ -959,7 +959,7 @@ function SettingsLayoutPicker({value,onChange}:{value:SettingsHomeLayout;onChang
         {value:'list',label:'لیستی',icon:<List/>},
     ];
     return <CustomSelect ariaLabel="تنظیم نما" className="w-32 shrink-0 [&_svg]:h-4 [&_svg]:w-4"
-        value={value} onChange={onChange} options={options} menuMinWidth={150}/>;
+        value={value} onChange={onChange} options={options}/>;
 }
 function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.ReactElement;title:string;text?:string;onClick:()=>void;layout?:SettingsHomeLayout}) {
     const compact=layout==='compact';

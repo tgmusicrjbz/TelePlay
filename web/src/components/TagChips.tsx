@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 const palette = ['#a855f7','#0ea5e9','#14b8a6','#22c55e','#eab308','#f97316','#ef4444','#ec4899'];
 type CachedTagSettings = { tags:Array<{name:string;color:string;category?:string;hidden?:boolean}>; show_file_tags:boolean; display_limit:number };
@@ -20,18 +20,29 @@ let cachedSettings=readSettings();
 let cachedColors=readStoredColors();
 const subscribers=new Set<()=>void>();
 const notify=()=>subscribers.forEach(listener=>listener());
-const hiddenSet = () => new Set(cachedSettings.tags.filter(tag=>tag.hidden).map(tag=>tag.name.toLocaleLowerCase('fa')));
-let hidden = hiddenSet();
-const refreshSettings=()=>{cachedSettings=readSettings();hidden=hiddenSet();notify()};
-const refreshColors=()=>{cachedColors=readStoredColors();notify()};
+let hidden = new Set<string>();
+let configuredColors = new Map<string,string>();
+function indexTags() {
+    hidden = new Set();
+    configuredColors = new Map();
+    for (const tag of cachedSettings.tags) {
+        const key = tag.name.toLocaleLowerCase('fa');
+        if (tag.hidden) hidden.add(key);
+        if (!configuredColors.has(key)) configuredColors.set(key,tag.color);
+    }
+}
+indexTags();
+const refreshSettings=()=>{cachedSettings=readSettings();indexTags();notify()};
+const refreshColors=()=>{cachedColors=readStoredColors();cachedSettings={...cachedSettings};notify()};
 const onStorage=(event:StorageEvent)=>{if(event.key==='komod-tag-settings')refreshSettings();else if(event.key==='komod-tag-colors')refreshColors()};
-const subscribe=(listener:()=>void)=>{subscribers.add(listener);if(subscribers.size===1){cachedSettings=readSettings();hidden=hiddenSet();window.addEventListener('komod-tag-settings-changed',refreshSettings);window.addEventListener('komod-tag-colors-changed',refreshColors);window.addEventListener('storage',onStorage)}return()=>{subscribers.delete(listener);if(!subscribers.size){window.removeEventListener('komod-tag-settings-changed',refreshSettings);window.removeEventListener('komod-tag-colors-changed',refreshColors);window.removeEventListener('storage',onStorage)}}};
+const subscribe=(listener:()=>void)=>{subscribers.add(listener);if(subscribers.size===1){cachedSettings=readSettings();cachedColors=readStoredColors();indexTags();window.addEventListener('komod-tag-settings-changed',refreshSettings);window.addEventListener('komod-tag-colors-changed',refreshColors);window.addEventListener('storage',onStorage)}return()=>{subscribers.delete(listener);if(!subscribers.size){window.removeEventListener('komod-tag-settings-changed',refreshSettings);window.removeEventListener('komod-tag-colors-changed',refreshColors);window.removeEventListener('storage',onStorage)}}};
 const useTagSettings=()=>useSyncExternalStore(subscribe,()=>cachedSettings,()=>cachedSettings);
 
 export function tagColor(tag: string): string {
-    const configured=cachedSettings.tags.find(item=>item.name.toLocaleLowerCase('fa')===tag.toLocaleLowerCase('fa'))?.color;
+    const key = tag.toLocaleLowerCase('fa');
+    const configured = configuredColors.get(key);
     if(configured)return configured;
-    const saved = cachedColors[tag.toLocaleLowerCase('fa')];
+    const saved = cachedColors[key];
     if (saved) return saved;
     let hash = 0; for (const char of tag) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
     return palette[Math.abs(hash) % palette.length];
@@ -62,8 +73,8 @@ export function useVisibleTags() {
 }
 
 export function useVisibleCaption(text?:string|null) {
-    useTagSettings();
-    return visibleCaption(text,hidden);
+    const filter = useCaptionFilter();
+    return useMemo(()=>filter(text),[filter,text]);
 }
 
 export const getTagPresets = () => cachedSettings.tags.filter(tag=>!tag.hidden).map(item => item.name);
@@ -76,9 +87,9 @@ export function saveTagColor(tag: string, color: string) {
 
 export default function TagChips({ tags, editable = false, compact = false, show }: { show?: boolean; tags?: string[]; editable?: boolean; compact?: boolean }) {
     const prefs=useTagSettings();
-    tags=tags?.filter(name=>!hidden.has(name.toLocaleLowerCase('fa')));
-    if (!tags?.length) return null;
-    if(compact&&!(show??prefs.show_file_tags))return null;
+    if(!tags?.length || (compact && !(show ?? prefs.show_file_tags))) return null;
+    if(hidden.size) tags=tags.filter(name=>!hidden.has(name.toLocaleLowerCase('fa')));
+    if(!tags.length) return null;
     const visible=compact?tags.slice(0,Math.max(1,prefs.display_limit||2)):tags;
     return <div className="mt-2 flex min-w-0 flex-wrap gap-1.5">{visible.map(tag => {
         const color = tagColor(tag);
