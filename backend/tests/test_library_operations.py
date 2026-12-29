@@ -2452,7 +2452,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             async with async_session() as db:
                 self.assertIsNone(await db.get(File,job.source_file_id))
 
-    async def test_silent_upload_stays_pending_without_telegram_panels(self):
+    async def test_app_only_upload_stays_pending_with_temporary_notice(self):
         from app.telegram import build_clients
         build_clients()
         from app import bot
@@ -2469,10 +2469,15 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         forwarded = SimpleNamespace(id=904, video=media, audio=None, document=None, photo=None)
         with patch.object(bot, "forward_to_storage_channel", AsyncMock(return_value=forwarded)), \
              patch.object(bot, "review_upload_modes", {111: False}), \
-             patch.object(bot, "reply_to_request", AsyncMock()) as reply:
+             patch.object(bot, "temporary_group_notice", AsyncMock()) as notice:
             await bot.handle_file(None, message)
             await bot.upload_message_queues[111].join()
-            reply.assert_not_awaited()
+            notice.assert_awaited_once()
+            self.assertEqual(notice.await_args.kwargs["delay"], 7)
+            notice.reset_mock()
+            for _ in range(5):
+                await bot.inbox_notice(None, message, False)
+            self.assertEqual(notice.await_count, 3)
         async with async_session() as db:
             saved = await db.scalar(select(File).where(File.channel_message_id == 904))
             self.assertTrue(saved.is_hidden and saved.pending_review)

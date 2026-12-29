@@ -96,7 +96,8 @@ async def inbox(db: AsyncSession = Depends(get_db), current_user: User = Depends
             "id": f.id, "file_name": f.file_name, "description": f.description,
             "tags": load_json_array(f.tags_json), "file_type": f.file_type, "file_size": f.file_size,
             "folder_id": f.folder_id, "is_favorite": f.is_favorite, "is_pinned": f.is_pinned,
-            "is_blurred": f.is_blurred,
+            "is_blurred": f.is_blurred, "mime_type": f.mime_type,
+            "text": f.search_text if f.file_type == "text" else None,
         } for f in files],
     }
 

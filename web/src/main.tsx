@@ -3,12 +3,16 @@ import ReactDOM from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+import { prepareMobileSheet } from './components/useSheetDrag'
 import './index.css'
 import './player-layout.css'
 import './notionyar/notionyar.css'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import { isEffectivelyOnline } from './lib/connectivity'
 
+
+document.addEventListener('touchstart', prepareMobileSheet, {capture:true, passive:true})
+if (import.meta.hot) import.meta.hot.dispose(()=>document.removeEventListener('touchstart', prepareMobileSheet, true))
 
 const queryClient = new QueryClient({
     defaultOptions: {

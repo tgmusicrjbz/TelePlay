@@ -41,7 +41,7 @@ it('saves a single new name without approving or clearing a caption',async()=>{
 
 it('keeps chat cleanup separate from file deletion and asks first',async()=>{
     const post=await openQueue();
-    fireEvent.click(screen.getByText('پاک‌سازی گفت‌وگو با ربات'));
+    fireEvent.click(screen.getByText('پاک کردن پیام‌های ربات'));
     expect(post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('پاک کردن پیام‌ها'));
     await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox/clear-chat'));
@@ -88,6 +88,27 @@ it('approves just one row and saves app-only review independently',async()=>{
     const post=await openQueue();
     fireEvent.click(screen.getByLabelText('ذخیره 2.txt'));
     await waitFor(()=>expect(post).toHaveBeenCalledWith('/accounts/bot-inbox',{ids:[2],action:'approve'}));
+    fireEvent.click(screen.getByText('مقصد و تأیید'));
     fireEvent.click(screen.getByText('تأیید و ویرایش فقط در اپ'));
     await waitFor(()=>expect(put).toHaveBeenCalledWith('/accounts/bot-inbox/preference',{app_only:true}));
+});
+
+it('previews a note and hides row actions while selecting',async()=>{
+    await openQueue();
+    expect(screen.queryByText('مقصد بعدی')).toBeNull();
+    fireEvent.click(screen.getByLabelText('پیش‌نمایش 1.txt'));
+    expect(screen.getByLabelText('پیش‌نمایش 1.txt')).toHaveAttribute('aria-expanded','true');
+    fireEvent.click(screen.getByLabelText('1.txt'));
+    expect(screen.queryByLabelText('ذخیره 2.txt')).toBeNull();
+    expect(screen.getByLabelText('حذف انتخاب‌شده‌ها')).toBeTruthy();
+});
+
+it('keeps the queue interactive during deletion',async()=>{
+    const post=await openQueue();
+    post.mockImplementationOnce(()=>new Promise(()=>{}));
+    fireEvent.click(screen.getByLabelText('لغو 1.txt'));
+    fireEvent.click(screen.getByText('حذف از صف'));
+    await waitFor(()=>expect(screen.queryByLabelText('1.txt')).toBeNull());
+    fireEvent.click(screen.getByLabelText('ویرایش 2.txt'));
+    expect(screen.getByDisplayValue('2')).toBeTruthy();
 });

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pyrogram import filters, enums
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, InlineQueryResultArticle, InputTextMessageContent
-from sqlalchemy import delete, func, select, or_, literal, union_all
+from sqlalchemy import update, delete, func, select, or_, literal, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -3543,6 +3543,27 @@ async def resolve_kashoob_forward(message: Message, audio) -> tuple[SourceLyrics
         return None, performer
 
 
+async def inbox_notice(client, message: Message, app_only: bool):
+    if getattr(getattr(message, "chat", None), "id", None) != message.from_user.id:
+        return
+    try:
+        if app_only:
+            text = "بررسی فقط در اپ فعال است. برای تأیید، ویرایش یا لغو به «ورودی‌های ربات» برو."
+        else:
+            async with async_session() as db:
+                result = await db.execute(
+                    update(User).where(User.telegram_id == message.from_user.id, User.inbox_tip_count < 3)
+                    .values(inbox_tip_count=User.inbox_tip_count + 1)
+                )
+                await db.commit()
+                if not result.rowcount:
+                    return
+            text = "می‌توانی تأیید یا لغو را فقط در اپ انجام بدهی. در «ورودی‌های ربات» ← «مقصد و تأیید»، «تأیید و ویرایش فقط در اپ» را روشن کن."
+        await temporary_group_notice(client, message, text, delay=7 if app_only else 14)
+    except Exception:
+        logger.warning("Could not deliver inbox reminder", exc_info=True)
+
+
 async def app_review_only(message: Message) -> bool:
     if getattr(getattr(message, "chat", None), "id", None) != message.from_user.id:
         return False
@@ -3962,6 +3983,8 @@ async def _process_upload_queue(user_id: int) -> None:
                     with contextlib.suppress(Exception):
                         await status_msg.edit("⏳ در حال ذخیره…")
                 saved = await _handle_file_impl(client, message, status_msg)
+                if saved is not None:
+                    await inbox_notice(client, message, status_msg is None)
                 if status_msg is not None and saved is not None and saved.pending_review:
                     batch_files.append(saved.id)
                     batch_panels.append(getattr(status_msg, "id", 0))
@@ -4345,6 +4368,7 @@ async def handle_text_note(client, message: Message):
             db.add(note)
             await db.commit()
             await db.refresh(note)
+        await inbox_notice(client, message, silent)
         if silent:
             return
         detail_back_targets[message.from_user.id] = "files:0"

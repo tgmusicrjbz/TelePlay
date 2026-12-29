@@ -455,7 +455,15 @@ async def stream_file(
     
     if not file:
         raise HTTPException(status_code=404, detail="فایل پیدا نشد.")
-    if file.is_hidden:
+    if request.query_params.get("inbox") == "1":
+        actor = getattr(request.state, "signed_in_user", current_user)
+        mime = media_type_for(file)
+        if not (file.is_hidden and file.pending_review and file.user_id == current_user.id == actor.id
+                and not download and (mime.startswith(("image/", "audio/", "video/"))
+                                      or mime.split(";")[0] == "text/plain")
+                and not mime.startswith("image/svg")):
+            raise HTTPException(status_code=404, detail="پیش‌نمایش در دسترس نیست.")
+    elif file.is_hidden:
         require_vault_access(request, current_user)
     
     await release_read(db)

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SheetPresence from './SheetPresence';
-import { useSheetDrag } from './useSheetDrag';
+import { prepareMobileSheet, useSheetDrag } from './useSheetDrag';
 import { useCardHold } from './useCardHold';
 import { useFilterSlide } from './useFilterSlide';
 import { useTouchSwipe, useRtlTabSwipe } from './useTouchSwipe';
@@ -31,6 +31,20 @@ function swipe(target: HTMLElement, dy: number, dx=0, cancel=false) {
     if (cancel) fireEvent.touchCancel(target);
     else fireEvent.touchEnd(target, {touches:[]});
 }
+
+it('expands a plain sheet and restores its height before dismissal',()=>{
+    function Sheet(){
+        const ref=useRef<HTMLDivElement>(null);
+        useSheetDrag(ref,true,vi.fn(),undefined,true);
+        return <div ref={ref} role="dialog"><header>Drag</header></div>;
+    }
+    render(<Sheet/>);
+    const panel=screen.getByRole('dialog');
+    swipe(screen.getByText('Drag'),-100);
+    expect(panel).toHaveAttribute('data-sheet-expanded');
+    swipe(screen.getByText('Drag'),60);
+    expect(panel).not.toHaveAttribute('data-sheet-expanded');
+});
 
 it('expands, collapses and dismisses without disabling the More button or reduced motion', () => {
     vi.stubGlobal('matchMedia', () => ({matches:true}));
@@ -193,5 +207,20 @@ it('previews a filter and activates only the released target, without a duplicat
         expect(b).not.toHaveAttribute('data-sliding');
     } finally {
         document.elementFromPoint = saved;
+    }
+});
+
+it('expands standalone mobile forms on the first swipe',()=>{
+    vi.stubGlobal('innerWidth',390);
+    document.addEventListener('touchstart',prepareMobileSheet,true);
+    try {
+        render(<form data-mobile-sheet><h2>Import</h2></form>);
+        const title=screen.getByText('Import');
+        swipe(title,-110);
+        expect(title.parentElement).toHaveAttribute('data-sheet-expanded');
+        swipe(title,100);
+        expect(title.parentElement).not.toHaveAttribute('data-sheet-expanded');
+    } finally {
+        document.removeEventListener('touchstart',prepareMobileSheet,true);
     }
 });

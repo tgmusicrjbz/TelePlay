@@ -1586,3 +1586,12 @@ textarea.chat-input {
     color: var(--ny-accent,rgb(var(--primary-300)));
 }
 input[type=checkbox] { accent-color: var(--ny-accent,rgb(var(--primary-500))); }
+
+/* Keep expanded sheets inside the player or the keyboard-adjusted dialog viewport. */
+:root body [data-sheet-expanded] {
+    height: 100dvh !important;
+    max-height: 100% !important;
+    border-start-start-radius: 0 !important;
+    border-start-end-radius: 0 !important;
+    padding-top: max(1rem, env(safe-area-inset-top));
+}
