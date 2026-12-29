@@ -21,7 +21,7 @@ def upgrade():
         op.add_column("files", sa.Column("lyrics_lookup_after", sa.DateTime(), nullable=True))
     op.create_index(
         "ix_files_lyrics_lookup", "files", ["lyrics_lookup_after", "id"],
-        postgresql_where=eligible, sqlite_where=eligible,
+        postgresql_where=eligible, sqlite_where=eligible, if_not_exists=True,
     )
 
 

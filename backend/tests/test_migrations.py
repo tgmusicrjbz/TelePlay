@@ -59,7 +59,7 @@ class MigrationTests(unittest.TestCase):
             finally:
                 connection.close()
             self.assertEqual(revision, HEAD_REVISION)
-            self.assertTrue({"idx_files_name_page", "idx_files_folder_page",
+            self.assertTrue({"ix_files_lyrics_lookup", "idx_files_name_page", "idx_files_folder_page",
                              "idx_files_library_page", "idx_watch_file"} <= indexes)
             self.assertIn("users", tables)
             self.assertIn("remote_api_keys", tables)

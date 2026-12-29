@@ -3,7 +3,7 @@ Database models for TelePlay streaming app.
 """
 from datetime import date, datetime
 from typing import Optional, List
-from sqlalchemy import event, func, BigInteger, String, Integer, Boolean, ForeignKey, Date, DateTime, Text, Index, UniqueConstraint, LargeBinary, Float, JSON
+from sqlalchemy import event, func, text, BigInteger, String, Integer, Boolean, ForeignKey, Date, DateTime, Text, Index, UniqueConstraint, LargeBinary, Float, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -563,6 +563,9 @@ class File(Base):
     
     # Indexes
     __table_args__ = (
+        Index("ix_files_lyrics_lookup", lyrics_lookup_after, id,
+              postgresql_where=text("file_type = 'audio' AND is_hidden IS false AND custom_lyrics IS NULL AND duration > 0"),
+              sqlite_where=text("file_type = 'audio' AND is_hidden IS false AND custom_lyrics IS NULL AND duration > 0")),
         Index("idx_files_name_page", user_id, is_hidden, is_embedded, is_pinned.desc(), func.lower(file_name), id, file_type),
         Index("idx_files_folder_page", user_id, folder_id, is_hidden, is_embedded, is_pinned.desc(), created_at.desc(), id),
         Index("idx_files_library_page", user_id, is_hidden, is_embedded, is_pinned.desc(), created_at.desc(), id),
