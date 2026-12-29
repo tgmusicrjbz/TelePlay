@@ -2,8 +2,13 @@
 // later script fails, the next launch is still controlled by the worker.
 (() => {
   if (!('serviceWorker' in navigator) || location.protocol !== 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)) return;
-  window.komodWorker = navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
-    .catch(() => undefined);
+  const register = () => {
+    window.komodWorker = navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .catch(() => undefined);
+  };
+  if (new URL(location.href).searchParams.has('recover_reset')) {
+    window.addEventListener('komod-app-ready', register, { once: true });
+  } else register();
 })();
 // Start the signed-in shell while the entry module is still loading.
 // Login and public shares should never pay for a library they may not open.
@@ -112,7 +117,7 @@
   const root = document.getElementById('root');
   if (root && 'MutationObserver' in window) {
     rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
-    rootObserver.observe(root, { childList: true });
+    rootObserver.observe(root, { childList: true, subtree: true });
   }
   // A stalled render-blocking stylesheet can also hold back module
   // execution. Retry it independently and release the parser's original link.
@@ -132,7 +137,6 @@
     stylesheet.addEventListener('error', retryStyle, { once: true });
     if (document.readyState === 'complete') retryStyle();
     else window.addEventListener('load', retryStyle, { once: true });
-    setTimeout(retryStyle, 8000);
   }
   if (rootHasContent()) { finishReady(); return; }
   const recoverApplication = async (silent = false) => {
@@ -175,6 +179,20 @@
       setBootStatus('برنامه هنوز باز نشده است. دوباره تلاش کن.', false);
       return;
     }
+    if (!silent && target.searchParams.has('recover') && navigator.serviceWorker?.controller) {
+      // A previous reload may still be controlled by the same broken worker.
+      // Release its registration without removing offline files or credentials.
+      let workerTimeout;
+      try {
+        await Promise.race([
+          navigator.serviceWorker.getRegistration().then(registration => registration?.unregister()),
+          new Promise(resolve => { workerTimeout = setTimeout(resolve, 2000); }),
+        ]);
+      } catch { /* Continue with a network-first navigation. */ }
+      finally { clearTimeout(workerTimeout); }
+      target.searchParams.set('recover_reset', '1');
+    }
+    if (ready || rootHasContent()) return;
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
   };
@@ -203,7 +221,7 @@
   setTimeout(() => {
     if (ready || rootHasContent() || !bootStatus) return;
     if (!storageBlocked) void recoverApplication(true);
-  }, 20000);
+  }, 40000);
   setTimeout(() => {
     if (!ready && !rootHasContent() && !recovering && recovery) recovery.style.display = 'flex';
   }, 12000);

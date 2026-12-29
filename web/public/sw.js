@@ -110,7 +110,8 @@ self.addEventListener('install', event => {
         throw new Error('Worker and HTML are from different deployments');
       }
       const assetPaths = [...html.matchAll(/(?:src|href)="(\/assets\/[^\"]+)"/g)].map(match => match[1]);
-      const requiredAssets = [...new Set(['/boot.js', ...CORE_BUILD_ASSETS, ...assetPaths])];
+      const bootPath = html.match(/src="(\/boot\.js\?v=[a-f0-9]+)"/)?.[1] || '/boot.js';
+      const requiredAssets = [...new Set([bootPath, ...CORE_BUILD_ASSETS, ...assetPaths])];
       // Keep the boot graph atomic. The previous worker remains active if the
       // HTML, entry script, CSS, or one of their static imports is unavailable.
       let cursor = 0;
@@ -122,6 +123,7 @@ self.addEventListener('install', event => {
       await Promise.all([
         cache.put('/index.html', response.clone()),
         cache.put('/', response.clone()),
+        ...(bootPath === '/boot.js' ? [] : [cache.match(bootPath).then(boot => cache.put('/boot.js', boot))]),
         ...CORE_ASSETS.filter(asset => !['/', '/index.html', '/boot.js'].includes(asset)).map(asset =>
           fetchShellResource(asset, optional => optional.ok ? cache.put(asset, optional) : undefined, 4000)
             .catch(() => undefined)
@@ -292,7 +294,7 @@ self.addEventListener('fetch', event => {
       // the previous release's unversioned boot.js after an update.
       const current = await (await caches.open(CACHE_NAME)).match(request);
       if (validAsset(url.pathname, current)) return { result: current };
-      if (url.pathname.startsWith('/assets/')) {
+      if (url.pathname.startsWith('/assets/') || (url.pathname === '/boot.js' && url.searchParams.has('v'))) {
         const previous = await caches.match(request);
         if (validAsset(url.pathname, previous)) return { result: previous };
       }

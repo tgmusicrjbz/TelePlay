@@ -131,7 +131,8 @@ listeners.get('fetch')?.({
     waitUntil() {},
 });
 const navigation = await navigationResponse;
-if (!navigation?.ok || !(await navigation.text()).includes('کمد | درایو ابری تلگرام')) {
+const offlineHtml = await navigation?.text();
+if (!navigation?.ok || !offlineHtml?.includes('کمد | درایو ابری تلگرام')) {
     throw new Error('Offline navigation did not return the installed application shell.');
 }
 
@@ -145,9 +146,11 @@ if (compactLinkIntercepted) {
     throw new Error('Compact media links are being replaced by the cached application shell.');
 }
 
+const versionedBoot = offlineHtml.match(/src="(\/boot\.js\?v=[a-f0-9]+)"/)?.[1];
+if (!versionedBoot) throw new Error('Offline HTML does not reference a versioned boot script.');
 let bootResponse;
 listeners.get('fetch')?.({
-    request: { method: 'GET', mode: 'cors', destination: 'script', url: `${origin}/boot.js` },
+    request: { method: 'GET', mode: 'cors', destination: 'script', url: origin + versionedBoot },
     respondWith(value) { bootResponse = Promise.resolve(value); },
     waitUntil() {},
 });

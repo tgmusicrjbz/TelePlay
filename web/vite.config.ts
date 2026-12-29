@@ -70,7 +70,11 @@ function injectOfflineBuildAssets() {
             const coreAssets = [...core].filter(file => assets.includes(file)).sort()
             const optionalAssets = assets.filter(file => !core.has(file))
             const library = Object.values(manifest).find(chunk => chunk.name === 'FileBrowser')
+            const bootScript = await readFile(path.join(outputDirectory, 'boot.js'))
+            const bootVersion = createHash('sha256').update(bootScript).digest('hex').slice(0, 12)
             const indexHtml = (await readFile(indexPath, 'utf8')).replace(
+                'src="/boot.js"', `src="/boot.js?v=${bootVersion}"`,
+            ).replace(
                 '</head>', library ? `    <meta name="komod-library-module" content="/${library.file}" />\n  </head>` : '</head>',
             )
             const integrity = Object.fromEntries(await Promise.all(assets.map(async file =>
@@ -85,7 +89,7 @@ function injectOfflineBuildAssets() {
             await writeFile(fallbackPath, fallback, 'utf8')
             const buildId = createHash('sha256')
                 .update(indexHtml)
-                .update(await readFile(path.join(outputDirectory, 'boot.js')))
+                .update(bootScript)
                 .update(fallback)
                 .update(await readFile(path.join(outputDirectory, 'offline.js')))
                 .update(worker)

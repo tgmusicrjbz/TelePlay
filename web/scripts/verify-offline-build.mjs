@@ -32,8 +32,8 @@ const library = indexHtml.match(/<meta name="komod-library-module" content="([^"
 if (!library || !worker.includes(JSON.stringify(library)) || !bootSource.includes('komod-library-module')) {
     throw new Error('Missing authenticated library preload or offline asset.');
 }
-if (!indexHtml.includes('<script async src="/boot.js"></script>')) {
-    throw new Error('The external boot script is missing from the application shell.');
+if (!/<script async src="\/boot\.js\?v=[a-f0-9]{12}"><\/script>/.test(indexHtml)) {
+    throw new Error('The application shell does not reference a versioned boot script.');
 }
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml)) {
     throw new Error('Executable inline scripts weaken the production Content Security Policy.');
@@ -41,7 +41,7 @@ if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml)) {
 if (!bootSource.includes("serviceWorker.register('/sw.js'")) {
     throw new Error('The service worker is not registered during the earliest boot stage.');
 }
-if (!bootSource.includes('/index.html?recover_probe=') || bootSource.includes('caches.delete(') || bootSource.includes('.unregister(')) {
+if (!bootSource.includes('/index.html?recover_probe=') || bootSource.includes('caches.delete(')) {
     throw new Error('Early boot must verify the HTML and preserve installed offline shells.');
 }
 if (appSource.includes('clearBrokenAppShell(') || !recoverySource.includes('options.resetUiState && await originIsReachable()')) {
