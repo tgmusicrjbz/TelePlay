@@ -1,3 +1,4 @@
+import { recordTime } from '../lib/timing';
 import { backupOrigin, constrainedNetwork } from '../lib/networkQuality';
 import {miniDefault} from '../lib/visualDefaults';
 import LyricsEditor from './LyricsEditor';
@@ -926,10 +927,23 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
     };
 
-    const handleWaiting = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget === videoRef.current && !event.currentTarget.paused) setIsLoading(true); };
-    const handlePlaying = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget !== videoRef.current) return; if (!backgroundPlaybackRequested.current) { event.currentTarget.pause(); return; } endedEntryRef.current = null; setIsLoading(false); setIsPlaying(true); };
+    const mediaStart=useRef<{element:HTMLMediaElement;name:'play'|'buffer';time:number}>();
+    const markPlayback=(element:HTMLMediaElement,name:'play'|'buffer')=>{
+        if (!element.paused && !element.seeking && (name==='play' || mediaStart.current?.element!==element))
+            mediaStart.current={element,name,time:performance.now()};
+    };
+    const handleWaiting = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget === videoRef.current && !event.currentTarget.paused) {
+        markPlayback(event.currentTarget,'buffer');
+        setIsLoading(true);
+    } };
+    const handlePlaying = (event: React.SyntheticEvent<HTMLMediaElement>) => { if (event.currentTarget !== videoRef.current) return; if (!backgroundPlaybackRequested.current) { event.currentTarget.pause(); return; } const start=mediaStart.current;
+        if(start?.element===event.currentTarget) recordTime(start.name,start.time);
+        mediaStart.current=undefined;
+        endedEntryRef.current = null; setIsLoading(false); setIsPlaying(true);
+    };
     const handlePause = (event: React.SyntheticEvent<HTMLMediaElement>) => {
         if (event.currentTarget !== videoRef.current || audioSwitch.current) return;
+        mediaStart.current=undefined;
         if (!document.hidden) backgroundPlaybackRequested.current = false;
         setIsPlaying(false);
         // Some mobile WebViews emit a synthetic pause as soon as they are
@@ -1488,6 +1502,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
             onCanPlay={()=>setIsLoading(false)}
+            onPlay={event=>markPlayback(event.currentTarget,'play')}
             onWaiting={handleWaiting}
             onPlaying={handlePlaying}
             onPause={handlePause}
@@ -1506,6 +1521,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
             onCanPlay={()=>setIsLoading(false)}
+            onPlay={event=>markPlayback(event.currentTarget,'play')}
             onWaiting={handleWaiting}
             onPlaying={handlePlaying}
             onPause={handlePause}

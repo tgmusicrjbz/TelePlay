@@ -1,7 +1,8 @@
+import { usePickerFiles } from '../lib/usePickerFiles';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, TelegramFile, useAllFiles, useCurrentUser, useFiles, useFolders, useFolderTree, usePacks } from '../lib/api';
+import { api, useAskFileQuestion, useUpdateFile, TelegramFile, useAllFiles, useCurrentUser, useFiles, useFolders, useFolderTree, usePacks } from '../lib/api';
 import { useAppStore } from '../lib/store';
 import { collectFileIds } from '../lib/librarySelection';
 import { LibraryCards } from './FileCard';
@@ -198,5 +199,85 @@ it('seeks from the previous library page only for matching filters',async()=>{
     await waitFor(()=>expect(get).toHaveBeenCalledTimes(4));
     expect(get.mock.calls[3][1]?.params).not.toHaveProperty('after_id');
     unmount();
+    client.clear();
+});
+
+it('debounces server search in pickers and restores the unfiltered page on clear',async()=>{
+    const client=new QueryClient();
+    const get=vi.spyOn(api,'get').mockResolvedValue({data:{files:[],page:1,total:0,per_page:50}});
+    const view=renderHook((q:string)=>usePickerFiles(undefined,'image',q),{
+        initialProps:'', wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await waitFor(()=>expect(view.result.current.isLoading).toBe(false));
+    view.rerender('a');
+    view.rerender('abc');
+    expect(view.result.current.data).toBeUndefined();
+    expect(get).toHaveBeenCalledOnce();
+    await waitFor(()=>expect(get).toHaveBeenCalledTimes(2));
+    expect(get.mock.calls[1][1]?.params).toMatchObject({search:'abc'});
+    view.rerender('');
+    expect(view.result.current.data?.page).toBe(1);
+    view.unmount();
+    client.clear();
+});
+
+it('shows complete answer frames progressively and rejects an interrupted response', async()=>{
+    const client=new QueryClient();
+    const preview=vi.fn();
+    const view=renderHook(()=>useAskFileQuestion(),{
+        wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    const first=JSON.stringify({delta:'one '})+'\n';
+    const second=JSON.stringify({delta:'two'})+'\n';
+    const args={id:1,question:'test',history:[],onText:preview};
+    vi.spyOn(api,'post').mockImplementationOnce(async(_,__,config)=>{
+        const report=(responseText:string)=>config!.onDownloadProgress!({event:{target:{responseText}}} as any);
+        report(first+second.slice(0,4));
+        report(first+second);
+        return {data:first+second+JSON.stringify({answer:'one two'})+'\n'} as any;
+    }).mockResolvedValueOnce({data:first}).mockResolvedValueOnce({data:{answer:'cached'}});
+    expect(await view.result.current.mutateAsync(args)).toEqual({answer:'one two'});
+    expect(preview.mock.calls).toEqual([['one '],['one two']]);
+    await expect(view.result.current.mutateAsync(args)).rejects.toThrow();
+    expect(await view.result.current.mutateAsync(args)).toEqual({answer:'cached'});
+    view.unmount();
+    client.clear();
+});
+
+it('keeps a successful star when an overlapping file edit fails',async()=>{
+    const client=new QueryClient();
+    const key=['files',null];
+    client.setQueryData(key,{files:[1,2].map(id=>({...item(id),is_favorite:false}))});
+    const view=renderHook(()=>useUpdateFile(),{
+        wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    let fail!:()=>void;
+    vi.spyOn(api,'patch').mockImplementationOnce(()=>new Promise((_,reject)=>{
+        fail=()=>reject({response:{status:400}});
+    })).mockResolvedValueOnce({data:{...item(2),is_favorite:true}});
+    const first=view.result.current.mutateAsync({id:1,is_favorite:true}).catch(()=>false);
+    await waitFor(()=>expect(fail).toBeDefined());
+    await view.result.current.mutateAsync({id:2,is_favorite:true});
+    fail();
+    expect(await first).toBe(false);
+    expect(client.getQueryData(key)).toMatchObject({files:[{is_favorite:false},{is_favorite:true}]});
+    view.unmount();
+    client.clear();
+});
+
+it('paints the first mobile grid rows before mounting the rest of the page',async()=>{
+    vi.stubGlobal('innerWidth',390);
+    const client=new QueryClient();
+    const files=Array.from({length:50},(_,i)=>item(i+1));
+    const view=render(<QueryClientProvider client={client}>
+        <LibraryCards files={files} selected={new Set()} transcripts={new Set()} viewMode="grid"
+            onPlay={()=>{}} onSelect={()=>{}}/>
+    </QueryClientProvider>);
+    const count=()=>view.container.querySelectorAll('[data-file-id]').length;
+    expect(count()).toBe(20);
+    const first=view.container.querySelector('[data-file-id]');
+    await waitFor(()=>expect(count()).toBe(50));
+    expect(view.container.querySelector('[data-file-id]')).toBe(first);
+    view.unmount();
     client.clear();
 });

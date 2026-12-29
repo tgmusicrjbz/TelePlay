@@ -12,7 +12,7 @@ from difflib import SequenceMatcher
 import json
 import re
 from fastapi import APIRouter, Depends, File as FormFile, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 import secrets
 import logging
 import os
@@ -439,13 +439,39 @@ async def ask_file_question(
         question=payload.question,
     )
     provider = GeminiSTTProvider(keys, text_model=text_model)
-    try:
-        raw = await provider.refine_text(context, question_instruction(payload.question, history))
+    instruction = question_instruction(payload.question, history)
+    # Release the DB connection before waiting on an external model.
+    await db.commit()
+
+    def complete(raw: str) -> dict:
         answer = clean_grounded_answer(raw)
+        if len(_file_question_cache) >= 256:
+            _file_question_cache.pop(next(iter(_file_question_cache)))
+        _file_question_cache[cache_key] = (datetime.utcnow() + timedelta(minutes=20), answer)
+        return {"answer": answer}
+
+    if request.query_params.get("stream") == "1":
+        async def frames():
+            result = ""
+            try:
+                async with asyncio.timeout(110):
+                    async for chunk in provider.stream_answer(context, instruction):
+                        if len(result) < 6000:
+                            delta = chunk[:6000 - len(result)]
+                            result += delta
+                            yield json.dumps({"delta": delta}, ensure_ascii=False) + "\n"
+                final = complete(result)
+            except Exception:
+                # Never send credentials, provider details or a partial success.
+                final = {"error": "پاسخ کامل دریافت نشد. دوباره تلاش کنید."}
+            yield json.dumps(final, ensure_ascii=False) + "\n"
+
+        return StreamingResponse(frames(), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    try:
+        return complete(await provider.refine_text(context, instruction))
     except (RuntimeError, ValueError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
-    _file_question_cache[cache_key] = (datetime.utcnow() + timedelta(minutes=20), answer)
-    return {"answer": answer}
 
 
 class LinkImportRequest(BaseModel):

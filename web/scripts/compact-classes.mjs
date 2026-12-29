@@ -146,7 +146,11 @@ export function compactClasses(sourceFiles) {
                     const argument = ts.isCallExpression(parent) && parent.arguments.includes(node)
                         && parent.expression.kind!==ts.SyntaxKind.ImportKeyword
                         && parent.expression.getText(file)!=='require'
-                    if(property || argument)remember(node,code.slice(node.getStart(file)+1,node.end-1))
+                    // Repeated status, mode and file type comparisons are
+                    // value positions too. Never rewrite directives or keys.
+                    const comparison = !vendor && ts.isBinaryExpression(parent)
+                        && [ts.SyntaxKind.EqualsEqualsEqualsToken,ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind)
+                    if(property || argument || comparison)remember(node,code.slice(node.getStart(file)+1,node.end-1))
                 }
                 ts.forEachChild(node,visit)
             }

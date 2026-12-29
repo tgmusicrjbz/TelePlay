@@ -7,6 +7,7 @@ import secrets
 import time
 import traceback
 from contextlib import asynccontextmanager
+from .performance import ListCompression, record_timings
 from fastapi import FastAPI, Request, Form
 from fastapi.middleware.cors import CORSMiddleware
 from .static_assets import ReleaseAssets
@@ -276,6 +277,10 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
+# Apply the size threshold before BaseHTTPMiddleware wraps JSON in a stream.
+app.add_middleware(ListCompression)
+
+
 @app.middleware("http")
 async def track_unexpected_errors(request: Request, call_next):
     """Attach a trace ID to responses and persist unexpected failures for admins."""
@@ -298,6 +303,8 @@ async def track_unexpected_errors(request: Request, call_next):
     if request.url.path == "/health":
         response.headers["Cache-Control"] = "no-store"
     duration_ms = (time.perf_counter() - started_at) * 1000
+    if 200 <= response.status_code < 300:
+        record_timings(request, duration_ms)
     response.headers["Server-Timing"] = f'app;dur={duration_ms:.1f}'
     if duration_ms >= 1500 and not request.url.path.startswith("/api/stream/"):
         logger.warning(

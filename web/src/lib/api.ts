@@ -1,3 +1,4 @@
+import { takeTimings } from './timing';
 /**
  * API client and hooks for the Komod backend.
  */
@@ -42,7 +43,7 @@ export interface AdminUser extends User { total_size: number; file_count: number
 export interface AdminStats { active_users: number; total_users: number; total_files: number; total_size: number; tts_jobs_today:number; tts_total_jobs:number; tts_total_chars:number; stt_jobs_today:number; stt_total_jobs:number; stt_total_seconds:number; }
 export interface ServiceHealthItem { key:string; label:string; status:'healthy'|'warning'|'error'|'disabled'; message:string; queued:number; active:number; latency_ms?:number|null; }
 export interface StuckJob { id:string; kind:string; title:string; state:string; progress:number; updated_at:string; }
-export interface AdminHealth { checked_at:string; overall:'healthy'|'warning'|'error'; services:ServiceHealthItem[]; stuck_jobs:StuckJob[]; }
+export interface AdminHealth { timings?:{label:string;count:number;p50:number;p95:number}[]; checked_at:string; overall:'healthy'|'warning'|'error'; services:ServiceHealthItem[]; stuck_jobs:StuckJob[]; }
 export interface AdminErrorLog { id:number; error_id:string; method:string; path:string; message:string; resolved:boolean; created_at:string; }
 export interface InstagramConnectionHealth { checked_at:string; token_ok:boolean; account_matches:boolean; messages_subscribed:boolean; username?:string|null; error?:string|null; }
 export interface InstagramTokenStatus { has_token:boolean; source:'database'|'env'|'none'; expires_at?:string|null; days_remaining?:number|null; last_refreshed_at?:string|null; last_error?:string|null; last_error_at?:string|null; needs_refresh:boolean; }
@@ -169,7 +170,7 @@ export interface LibraryChangeDetail {
 
 // Axios-only metadata. These hooks update caches themselves, including
 // accumulated pages that no longer have an active query observer.
-const managed = { libraryManaged: true } as Pick<AxiosRequestConfig, 'timeout'> & {libraryManaged:true};
+const managed: Pick<AxiosRequestConfig,'timeout'> & {libraryManaged:true} = {libraryManaged:true};
 const publishLibraryChange = (detail: LibraryChangeDetail) => {
     window.dispatchEvent(new CustomEvent<LibraryChangeDetail>('komod-library-changed', { detail }));
 };
@@ -334,6 +335,10 @@ api.interceptors.request.use(async (config) => {
     const token = localStorage.getItem('access_token');
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+        if (config.baseURL===location.origin+'/api' && /^\/(?:files|folders|packs|playlists)\b/.test(config.url||'')) {
+            const times=takeTimings();
+            if (times) config.headers['X-Komod-Timing']=times;
+        }
     }
     const vaultToken = sessionStorage.getItem('komod-vault-token');
     if (vaultToken) config.headers['X-Komod-Vault-Token'] = vaultToken;
@@ -714,20 +719,40 @@ export const useUpdateFile = () => {
             );
         },
         onMutate: async ({id,...data}) => {
-            await Promise.all([queryClient.cancelQueries({queryKey:['file',id]}),queryClient.cancelQueries({queryKey:['files']})]);
+            // Leave unrelated in-flight pages alone. They may have no data yet.
+            const affected = {queryKey:['files'], predicate:({state}:{state:{data:unknown}})=>
+                !!(state.data as FileListResponse|undefined)?.files.some(file=>file.id===id)};
+            await Promise.all([queryClient.cancelQueries({queryKey:['file',id]}),queryClient.cancelQueries(affected)]);
             const detail=queryClient.getQueryData<TelegramFile>(['file',id]);
-            const lists=queryClient.getQueriesData<FileListResponse>({queryKey:['files']});
+            const lists=queryClient.getQueriesData<FileListResponse>(affected);
             queryClient.setQueryData<TelegramFile>(['file',id],current=>current?{...current,...data}:current);
             lists.forEach(([key,current])=>{const moved=Object.prototype.hasOwnProperty.call(data,'folder_id')?moveFilesInList(current,[id],data.folder_id??null,key[1],Boolean(key[10])):current;queryClient.setQueryData(key,updateFileInList(moved,id,data))});
             return {detail,lists};
         },
-        onError: (_error,variables,context) => {queryClient.setQueryData(['file',variables.id],context?.detail);context?.lists.forEach(([key,value])=>queryClient.setQueryData(key,value));},
+        onError: (_error,{id,...changes},context) => {
+            queryClient.setQueryData(['file',id],context?.detail);
+            context?.lists.forEach(([key,before])=>{
+                const previous=before?.files.find(file=>file.id===id);
+                if (!previous) return;
+                // Another star or edit may already have succeeded in the same list.
+                queryClient.setQueryData<FileListResponse>(key,current=>{
+                    if (!current) return;
+                    if ('folder_id' in changes && !current.files.some(file=>file.id===id)) {
+                        const files=current.files.slice();
+                        files.splice(before!.files.indexOf(previous),0,previous);
+                        return {...current,files,total:current.total+1};
+                    }
+                    return {...current,files:current.files.map(file=>file.id===id?previous:file)};
+                });
+            });
+        },
         onSuccess: (updated,variables) => {
             queryClient.setQueryData(['file',variables.id],updated);
             if('artist' in variables||'file_name' in variables){
                 queryClient.invalidateQueries({queryKey:['audio-info',localStorage.getItem('komod-current-account'),updated.user_id,updated.id]});
             }
-            queryClient.setQueriesData<FileListResponse>({queryKey:['files']},current =>
+            queryClient.setQueriesData<FileListResponse>({queryKey:['files'],predicate:({state})=>
+                !!(state.data as FileListResponse|undefined)?.files.some(file=>file.id===variables.id)},current =>
                 updateFileInList(current, variables.id, updated));
             const favoriteOnly = 'is_favorite' in variables && Object.keys(variables).length === 2;
             // A star cannot change ordinary list membership or folder counts.
@@ -847,7 +872,30 @@ export const useSuggestFileFolders = () => useMutation({
 });
 
 export const useAskFileQuestion = () => useMutation({
-    mutationFn: async ({id,question,history}:{id:number;question:string;history:FileQuestionTurn[]}) => (await api.post<{answer:string}>(`/files/${id}/ask`,{question,history})).data,
+    mutationFn: async ({id,question,history,signal,onText}:{
+        id:number;question:string;history:FileQuestionTurn[];signal?:AbortSignal;onText?:(text:string)=>void;
+    }) => {
+        let offset=0, partial='';
+        // The XHR progress event may end in the middle of a JSON frame.
+        const {data}=await api.post(`/files/${id}/ask`,{question,history},{
+            params:{stream:1}, signal, timeout:120000,
+            onDownloadProgress:({event})=>{
+                const text=event?.target?.responseText;
+                if (!text || signal?.aborted) return;
+                let end;
+                while ((end=text.indexOf('\n',offset))!==-1) {
+                    try { partial+=JSON.parse(text.slice(offset,end)).delta || ''; }
+                    catch { return; } // Old servers may return formatted JSON.
+                    offset=end+1;
+                }
+                if (partial) onText?.(partial);
+            },
+        });
+        // Cached answers and older servers return a single JSON object.
+        const frame=typeof data==='string'?JSON.parse(data.trim().split('\n').pop()!):data;
+        if (!frame?.answer) throw new Error(frame?.error || 'پاسخ کامل دریافت نشد.');
+        return {answer:String(frame.answer)};
+    },
 });
 
 export const useDeleteFile = () => {

@@ -61,3 +61,42 @@ it('cancels selection on filter changes and starts the next list on page one', a
     view.unmount();
     client.clear();
 });
+
+it('keeps stars and playback checkpoints from reloading the whole library', async () => {
+    vi.stubGlobal('matchMedia', () => ({matches:false, addEventListener(){}, removeEventListener(){}}));
+    vi.stubGlobal('ResizeObserver', class { observe(){} disconnect(){} unobserve(){} });
+    const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+    const calls: string[] = [];
+    const previous = api.defaults.adapter;
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve=>{finish=resolve});
+    api.defaults.adapter = async config => {
+        const url=config.url;
+        calls.push(config.method+' '+url);
+        if(config.method==='patch') await pending;
+        const file={id:1,file_name:'track',file_type:'audio',file_size:100,tags:[],is_favorite:url==='/files/1'};
+        const data=url==='/files'?{files:[file],total:1,page:1,per_page:50}:url==='/files/1'?file:[];
+        return {config,data,status:200,statusText:'ok',headers:{}};
+    };
+    try {
+        const view=render(<QueryClientProvider client={client}><MemoryRouter><FileBrowser/></MemoryRouter></QueryClientProvider>);
+        const star=await view.findByTitle('نشان کردن');
+        calls.length=0;
+        fireEvent.click(star);
+        await waitFor(()=>expect(star).toHaveAttribute('aria-pressed','true'));
+        await act(async()=>{
+            finish();
+            await api.post('/files/1/progress',{position:9});
+            await api.put('/files/player-state',{});
+            await new Promise(resolve=>setTimeout(resolve,90));
+        });
+        expect(star).toHaveAttribute('aria-pressed','true');
+        expect(calls.filter(call=>/ (?:\/files|\/folders|\/packs)$/.test(call))).toEqual([]);
+        expect(calls).toContain('patch /files/1');
+        view.unmount();
+    } finally {
+        finish();
+        api.defaults.adapter=previous;
+        client.clear();
+    }
+});

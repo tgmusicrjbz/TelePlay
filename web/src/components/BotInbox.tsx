@@ -1,10 +1,10 @@
 import { AutoTextarea } from './AutoTextarea';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { motionEnabled } from './SheetPresence';
 import { useAppStore } from '../lib/store';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Image, Film, Music, MoreVertical, MessageSquareOff, Check, FileText, Folder, Inbox, Loader2, Pencil, RefreshCw, Trash2 } from 'lucide-react';
-import { api, resolveServerUrl, formatFileSize } from '../lib/api';
-import { toPersianDigits } from '../lib/uiText';
+import { Image, Film, Music, MoreVertical, ChevronUp, X, Eye, MessageSquareOff, Check, FileText, Folder, Inbox, Loader2, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { api, resolveServerUrl, formatFileSize, useStorageChannel } from '../lib/api';
 import ModalShell from './ModalShell';
 import CustomSelect from './CustomSelect';
 
@@ -51,6 +51,9 @@ export default function BotInbox({close}:{close:()=>void}) {
             return result;
         },
     });
+    const storage = useStorageChannel(tab==='destination' && !!data?.storage);
+    const storageTitle = !data?.storage ? 'فضای پیش‌فرض کمد'
+        : storage.data?.title?.trim() || (storage.isLoading ? 'در حال دریافت نام…' : 'کانال تنظیم‌شده');
     const addToast = useAppStore(state=>state.addToast);
     const changes = useMutationState({
         filters:{mutationKey:reviewKey,status:'pending'},
@@ -82,7 +85,7 @@ export default function BotInbox({close}:{close:()=>void}) {
     const all = selected.length === available.length && available.length > 0;
     const paths = new Map(data?.folders.map(folder=>[folder.id,folder.name]));
     const navigate = (next:typeof screen) => { setDetails(null); setPreview(null); setError(''); setScreen(next); };
-    const back = () => { if (!busy) { if(screen==='list')close(); else navigate('list'); } };
+    const back = () => { if (!busy) { if(details!==null||preview!==null){setDetails(null);setPreview(null);return;} if(screen==='list')close(); else navigate('list'); } };
     const setDestination = async (folder_id:number|null) => {
         setBusy(true); setError('');
         try {
@@ -171,11 +174,11 @@ export default function BotInbox({close}:{close:()=>void}) {
                 <dl className="divide-y divide-white/[.07] text-xs">
                     {Object.entries(data.per_type).map(([type,path])=><div className="flex justify-between gap-4 py-3" key={type}><dt className="text-dark-300">{labels[type] || type}</dt><dd className="min-w-0 break-words">{path}</dd></div>)}
                     <div className="flex justify-between py-3"><dt className="text-dark-300">روش ذخیره</dt><dd>{data.review?'با تأیید شما':'خودکار'}</dd></div>
-                    <div className="flex justify-between gap-4 py-3"><dt className="text-dark-300">فضای ذخیره</dt><dd>{data.storage?<bdi dir="ltr">{data.storage}</bdi>:'فضای پیش‌فرض کمد'}</dd></div>
+                    <div className="flex justify-between gap-4 py-3"><dt className="shrink-0 text-dark-300">فضای ذخیره</dt><dd className="min-w-0 break-words"><bdi>{storageTitle}</bdi></dd></div>
                 </dl>
             </div>:tab==='queue'?<>
             {!visible.length ? <div className="my-8 text-center text-sm"><Check className="mx-auto mb-2 text-primary-300"/>موردی برای بررسی نمانده است.</div> :
-            <div className="divide-y divide-white/[.07]">
+            <div className="space-y-2">
                 <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm">
                     <input className={checkbox} type="checkbox" disabled={!available.length||busy} checked={all} ref={el=>{if(el)el.indeterminate=!!selected.length&&!all}}
                         onChange={()=>{setDetails(null);setIds(all?[]:available.map(item=>item.id))}}/>انتخاب همه
@@ -187,42 +190,54 @@ export default function BotInbox({close}:{close:()=>void}) {
                     const expanded=details===item.id&&!selected.length&&!saving;
                     const destination=item.folder_id?paths.get(item.folder_id)||'مقصد در دسترس نیست':'ریشهٔ کمد';
                     const {stem,extension}=item.file_type==='text'&&item.text!=null?{stem:item.file_name,extension:''}:splitName(item.file_name);
+                    const togglePreview=()=>{setDetails(null);setPreview(preview===item.id?null:item.id)};
                     const tile=<InboxThumbnail item={item}/>;
                     const toggleItem=()=>{setDetails(null);setIds(checked?ids.filter(id=>id!==item.id):[...ids,item.id])};
-                    return <div key={item.id} aria-busy={saving} className={checked?'bg-primary-500/10':''}>
-                        <div className="flex min-w-0 items-center gap-2 py-3">
-                            <input type="checkbox" disabled={busy||saving} aria-label={item.file_name} className={checkbox} checked={checked}
+                    return <div key={item.id} aria-busy={saving} className={'rounded-2xl border px-3 pt-3 transition-colors '+(checked?'border-primary-400/50 bg-primary-500/10':'border-white/[.08] bg-white/[.025]')}>
+                        <div className="flex min-w-0 items-center gap-2">
+                            <input type="checkbox" disabled={busy||saving} aria-label={item.file_name} className={checkbox+' !rounded-[.55rem]'} checked={checked}
                                 onChange={toggleItem}/>
                             {previewType(item)?<button type="button" className="shrink-0 rounded-xl" aria-expanded={preview===item.id}
-                                aria-label={'پیش‌نمایش '+item.file_name} onClick={()=>{setDetails(null);setPreview(preview===item.id?null:item.id)}}>{tile}</button>:tile}
+                                aria-label={'پیش‌نمایش '+item.file_name} onClick={togglePreview}>{tile}</button>:tile}
                             <button type="button" disabled={busy||saving} aria-label={'انتخاب '+item.file_name} aria-pressed={checked}
                                 onClick={toggleItem}
                                 className="min-w-0 flex-1 py-1 text-right">
-                                <bdi dir="auto" className="line-clamp-2 break-words text-right text-sm font-semibold" title={item.file_name}>{stem}</bdi>
+                                <bdi dir="auto" className={'break-words text-right text-sm font-semibold '+(expanded?'block':'line-clamp-2')} title={item.file_name}>{stem}</bdi>
                                 <span className="mt-1 flex items-center gap-1 text-xs text-dark-300">
-                                    <Folder size={13} className="shrink-0"/><bdi className="truncate">{destination}</bdi>
+                                    <Folder size={13} className="shrink-0"/><bdi className={expanded?'break-words':'truncate'}>{destination}</bdi>
                                 </span>
                             </button>
-                            {saving?<span role="status" className="text-xs text-primary-200"><Loader2 size={20} className="animate-spin"/><span className="sr-only">در حال ثبت</span></span>:
-                            !selected.length&&<div className="flex shrink-0">
-                                <button disabled={busy} aria-label={'ذخیره '+item.file_name} title="تأیید و ذخیره" className="btn-icon !h-11 !w-11 text-primary-200" onClick={()=>{
-                                    review.mutate({ids:[item.id],action:'approve',fields:{}});
-                                }}><Check size={20}/></button>
-                                <button disabled={busy} aria-expanded={expanded} aria-label={'گزینه‌های '+item.file_name}
-                                    className="btn-icon !h-11 !w-11" onClick={()=>{setPreview(null);setDetails(expanded?null:item.id)}}><MoreVertical size={18}/></button>
-                            </div>}
+                            {!selected.length&&!saving&&<button disabled={busy} aria-expanded={expanded} aria-label={'گزینه‌های '+item.file_name}
+                                className="btn-icon !h-11 !w-11 shrink-0" onClick={()=>{setPreview(null);setDetails(expanded?null:item.id)}}>
+                                {expanded?<ChevronUp size={18}/>:<MoreVertical size={18}/>}
+                            </button>}
                         </div>
-                        {expanded&&<div className="space-y-2 pb-3 text-xs leading-6 text-dark-300">
-                            <div dir="ltr" className="break-words text-right font-semibold"><bdi>{stem}</bdi><bdi dir="ltr">{extension}</bdi></div>
-                            <p>{labels[item.file_type] || item.file_type} · <bdi>{toPersianDigits(formatFileSize(item.file_size))}</bdi> · {destination}</p>
-                            {item.description&&<bdi className="block break-words text-right">{item.description}</bdi>}
-                            {item.tags.length>0&&<p className="break-words">{item.tags.map(t=>'#'+t).join(' ')}</p>}
-                            <div className="flex gap-2">
+                        <ReviewDisclosure open={expanded} caption={item.description?.trim()}>
+                            {item.tags.length>0&&<div className="mt-2 flex flex-wrap gap-2 text-xs text-primary-200">
+                                {item.tags.map(tag=><bdi key={tag} className="break-all">#{tag}</bdi>)}
+                            </div>}
+                            <div className="mt-3 flex gap-2 text-xs">
                                 <button disabled={busy} aria-label={'ویرایش '+item.file_name} className="btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2" onClick={()=>{setIds([item.id]);navigate('edit')}}><Pencil size={16}/>ویرایش</button>
-                                <button disabled={busy} aria-label={'لغو '+item.file_name} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-red-300 hover:bg-red-500/10" onClick={()=>{setIds([item.id]);navigate('delete')}}><Trash2 size={16}/>حذف از صف</button>
+                                {previewType(item)&&<button className="btn-secondary flex min-h-11 flex-1 items-center justify-center gap-2" onClick={togglePreview}><Eye size={16}/>پیش‌نمایش</button>}
                             </div>
-                        </div>}
-                        {preview===item.id&&<InboxPreview item={item}/>}
+                        </ReviewDisclosure>
+                        <ReviewDisclosure open={preview===item.id}>
+                            <div className="pt-3"><InboxPreview item={item}/></div>
+                        </ReviewDisclosure>
+                        <div className="mt-2 flex min-h-11 items-center gap-1 border-t border-white/[.06]">
+                            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-dark-300">
+                                <bdi className="truncate">{extension?extension.slice(1).toUpperCase():labels[item.file_type]||item.file_type}</bdi>
+                                <span aria-hidden="true">·</span>
+                                <bdi className="whitespace-nowrap tabular-nums">{formatFileSize(item.file_size).replace('٫۰','')}</bdi>
+                            </span>
+                            {saving?<span role="status" className="text-xs text-primary-200"><Loader2 size={20} className="animate-spin"/><span className="sr-only">در حال ثبت</span></span>:
+                            !selected.length&&<>
+                                <button disabled={busy} aria-label={'ذخیره '+item.file_name} title="تأیید و ذخیره" className="flex h-11 w-11 items-center justify-center text-primary-200" onClick={()=>review.mutate({ids:[item.id],action:'approve',fields:{}})}>
+                                    <Check size={21}/>
+                                </button>
+                                <button disabled={busy} aria-label={'لغو '+item.file_name} title="حذف از صف" className="flex h-11 w-11 items-center justify-center text-red-300" onClick={()=>{setIds([item.id]);navigate('delete')}}><X size={19}/></button>
+                            </>}
+                        </div>
                     </div>;
                 })}
             </div>}
@@ -309,6 +324,47 @@ function previewType(item:Item){
     if(item.file_type==='document' && (item.mime_type?.startsWith('text/plain')||/\.txt$/i.test(item.file_name)))return 'plain';
     if(['audio','video','image','text'].includes(item.file_type))return item.file_type;
     return item.mime_type?.match(/^(image|video|audio)\//)?.[1];
+}
+
+// Keep the outgoing panel mounted until its closing animation finishes.
+function ReviewDisclosure({open,caption,children}:{open:boolean;caption?:string;children:ReactNode}) {
+    const panel=useRef<HTMLDivElement>(null);
+    const [mounted,setMounted]=useState(open);
+    const motion=useRef<Animation>();
+    useLayoutEffect(()=>{
+        const node=panel.current!;
+        if(!open&&!mounted)return;
+        const height=node.getBoundingClientRect().height;
+        motion.current?.cancel();
+        const inner=node.firstElementChild as HTMLElement;
+        if(!open)inner.querySelectorAll<HTMLMediaElement>('audio,video').forEach(media=>{if(!media.paused)media.pause()});
+        if(open&&!mounted){
+            node.style.height=height+'px';
+            setMounted(true);
+            return;
+        }
+        node.style.height='';
+        const copy=inner.querySelector<HTMLElement>('[data-caption]');
+        const target=open ? inner.offsetHeight : copy ? copy.offsetTop + Math.min(copy.offsetHeight,2*parseFloat(getComputedStyle(copy).lineHeight)) : 0;
+        if(!motionEnabled()||!node.animate||height===target){
+            if(!open)setMounted(false);
+            return;
+        }
+        const animation=node.animate([{height:height+'px'},{height:target+'px'}],{duration:open?220:170,easing:'cubic-bezier(.22,.75,.25,1)',fill:'both'});
+        motion.current=animation;
+        animation.onfinish=()=>{
+            if(motion.current!==animation)return;
+            if(!open)setMounted(false);
+            animation.cancel();
+        };
+    },[open,mounted]);
+    useLayoutEffect(()=>()=>motion.current?.cancel(),[]);
+    return <div ref={panel} className="overflow-hidden">
+        <div className="relative flow-root">
+            {caption&&<p className="pt-2"><span data-caption="" dir="auto" className={'break-words border-r-2 border-primary-400/40 pr-2 text-right text-[13px] leading-6 text-dark-200 '+(mounted?'block whitespace-pre-wrap':'line-clamp-2')}>{caption}</span></p>}
+            {mounted&&<div className="flow-root" ref={node=>{if(node)node.inert=!open}}>{children}</div>}
+        </div>
+    </div>;
 }
 
 function InboxThumbnail({item}:{item:Item}) {

@@ -23,6 +23,7 @@ from ..database import get_db
 from ..json_fields import load_json_array, load_json_object
 from ..visual_defaults import VisualDefaults
 from ..models import AppSetting, AuthSession, BotUserState, File, FileActivity, Folder, GroupCabinet, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, TelegramFileLinkUsage, User, WatchRoom, WorkspaceGrant
+from ..performance import timing_summary
 from ..schemas import AccountPreferences, AccountPreferencesUpdate, AdminHealthResponse, AdminStatsResponse, AdminUserCreate, AdminUserResponse, AdminUserUpdate, SavedFilter, SavedFiltersUpdate, ServiceHealthItem, StorageChannelItem, StorageChannelResponse, StorageChannelUpdate, StuckJobResponse, TagBatchDelete, TagDefinitionResponse, TagSettingsResponse, TagSettingsUpdate, VaultPasswordRequest, VaultStatus, VaultTokenResponse, WorkspaceGrantCreate, WorkspaceResponse
 from .. import telegram
 from ..audit import add_security_event
@@ -1200,7 +1201,7 @@ async def admin_health(_: User = Depends(require_admin), db: AsyncSession = Depe
 
     statuses = {item.status for item in services}
     overall = "error" if "error" in statuses else "warning" if stuck_jobs or "warning" in statuses else "healthy"
-    return AdminHealthResponse(checked_at=datetime.utcnow(), overall=overall, services=services, stuck_jobs=stuck_jobs)
+    return AdminHealthResponse(timings=timing_summary(), checked_at=datetime.utcnow(), overall=overall, services=services, stuck_jobs=stuck_jobs)
 
 
 @router.get("/admin/users", response_model=list[AdminUserResponse])

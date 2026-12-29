@@ -3,6 +3,9 @@ import re
 
 
 HASHTAG = re.compile(r"""(?<![\w/=#])#([^\s#.,،؛؟;:!?'"()\[\]{}<>/\\+=*&^%$@~|\x60]+)""")
+# Consume one separator after a removed tag, keeping indentation and all
+# whitespace outside the edit intact.
+CAPTION_TAG = re.compile(HASHTAG.pattern + r" ?")
 TAG_LINE = re.compile(r"^(\s*(?:تگ(?:‌|\s)*ها|تگ|برچسب(?:‌|\s)*ها|برچسب|tags?)\s*[:：]\s*)(.*)$", re.IGNORECASE)
 TAG_SEPARATOR = re.compile(r"[,،;؛\s]+")
 
@@ -45,7 +48,7 @@ def remove_tags_from_caption(caption: str | None, names: list[str] | set[str]) -
                 if kept:
                     output.append(match.group(1) + "، ".join(kept) + ending)
                 continue
-        cleaned = HASHTAG.sub(lambda m: "" if m[1][:40].casefold() in keys else m[0], line)
+        cleaned = CAPTION_TAG.sub(lambda m: "" if m[1][:40].casefold() in keys else m[0], line)
         if cleaned == line:
             output.append(raw)
         elif cleaned.strip():

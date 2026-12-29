@@ -190,6 +190,40 @@ def test_seek_order_filters_and_missing_anchor():
     asyncio.run(run())
 
 
+def test_sized_previews_use_smaller_sources_and_separate_cache(monkeypatch):
+    from PIL import Image
+
+    large = NS(width=1280, height=720, file_id="large")
+    small = NS(width=320, height=180, file_id="small")
+    msg = NS(video=None, audio=None, document=None, photo=NS(sizes=[large, small]))
+    raw = BytesIO()
+    Image.new("RGB", (1280, 720), "navy").save(raw, "JPEG", quality=95)
+    content = raw.getvalue()
+    file = NS(id=1, storage_channel_id=2, channel_message_id=3, file_unique_id="u",
+              thumbnail_file_id="large", is_hidden=False, file_type="image")
+    download = AsyncMock(return_value=BytesIO(content))
+    monkeypatch.setattr(routes, "accessible_media_file", AsyncMock(return_value=file))
+    monkeypatch.setattr(routes, "storage_message", AsyncMock(return_value=msg))
+    monkeypatch.setattr(routes.telegram, "tg_client", NS(download_media=download))
+    monkeypatch.setattr(routes, "_playlist_cover_cache", routes.OrderedDict())
+
+    async def read(params):
+        return await routes.get_thumbnail(1, Request({"type":"http", "headers":[], "query_string":params}), None, None)
+
+    async def run():
+        first, second = await asyncio.gather(read(b"preview=128"), read(b"preview=128"))
+        assert first.body == second.body and len(first.body) < len(content)
+        assert first.media_type == "image/webp"
+        with Image.open(BytesIO(first.body)) as image:
+            assert image.size == (128, 72)
+        download.assert_awaited_once_with("small", in_memory=True)
+        assert (await read(b"quality=best")).body == content
+        download.assert_awaited_with("large", in_memory=True)
+        assert (await read(b"preview=9999")).body == content
+        assert download.await_count == 2
+    asyncio.run(run())
+
+
 def test_reorder_reads_catalog_in_constant_queries():
     from sqlalchemy import event
 
@@ -423,4 +457,82 @@ def test_preview_range_stream_survives_eviction(tmp_path, monkeypatch):
         assert max(map(len, bodies)) <= response.chunk_size
         assert b"".join(bodies) == (bytes(range(256)) * 1024)[1:150001]
         assert not path.exists() and not store.readers and not store.retired
+    asyncio.run(run())
+
+def test_first_party_timings_are_bounded_and_expire(monkeypatch):
+    from app import performance as perf
+    from collections import deque
+    monkeypatch.setattr(perf, "_samples", {name: deque(maxlen=512) for name in perf._samples})
+    request = Request(dict(type="http", method="GET", path="/api/files",
+                           headers=[(b"x-komod-timing", b"play=440,private=10,buffer=60001,library=-1")]))
+    perf.record_timings(request, 10)
+    assert len(perf.timing_summary()) == 1
+    request.state.signed_in_user = object()
+    for i in range(550):
+        perf.record_timings(request, i)
+    server, player = perf.timing_summary()
+    assert server["count"] == 512 and server["p95"] == 524
+    assert player["count"] == 512 and player["p50"] == 440
+    monkeypatch.setattr(perf, "monotonic", lambda: float("inf"))
+    assert perf.timing_summary() == []
+
+
+def test_compress_only_large_json_lists():
+    import httpx
+    from starlette.responses import JSONResponse
+    from app.performance import ListCompression
+
+    async def run():
+        async def endpoint(scope, receive, send):
+            await JSONResponse({"files": ["file-1"] * 500})(scope, receive, send)
+        app = ListCompression(endpoint)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
+            response = await client.get("/api/files", headers={"accept-encoding": "gzip"})
+            assert response.headers["content-encoding"] == "gzip"
+            assert int(response.headers["content-length"]) < len(response.content)
+            assert len(response.json()["files"]) == 500
+            for path, headers in [("/api/files", {"range":"bytes=0-1"}), ("/api/files", {"accept-encoding":"gzip;q=0"}),
+                                  ("/api/stream/1", {}), ("/api/files/1/ask", {})]:
+                assert "content-encoding" not in (await client.get(path, headers=headers)).headers
+    asyncio.run(run())
+
+
+def test_file_question_stream_requires_completion_and_releases_connection(monkeypatch):
+    import json
+    import httpx
+    from datetime import datetime
+    from app import stt
+
+    async def run():
+        client = httpx.AsyncClient
+        calls = []
+        def respond(request):
+            calls.append(request.headers["x-goog-api-key"])
+            if len(calls) == 1:
+                return httpx.Response(429)
+            first = {"content":{"parts":[{"text":"secret","thought":True},{"text":"one "}]}}
+            last = {"content":{"parts":[{"text":"two"}]}, "finishReason":"STOP"}
+            parts = [first] if len(calls)==2 else [first,last]
+            return httpx.Response(200,text="".join("data: "+json.dumps({"candidates":[part]})+"\n\n" for part in parts))
+        monkeypatch.setattr(stt.httpx,"AsyncClient",lambda **kw: client(transport=httpx.MockTransport(respond),**kw))
+        monkeypatch.setattr(files,"decrypt_user_keys",lambda keys:["key1","key2"])
+        monkeypatch.setattr(files,"load_tts_settings",lambda user:{})
+        monkeypatch.setattr(files,"route_ai_model",lambda *args:"test")
+        monkeypatch.setattr(files,"_file_question_cache",{})
+        source = NS(id=1,updated_at=datetime.utcnow(),file_type="text",file_name="a",is_hidden=False,
+                    search_text="text",description="",tags_json="[]")
+        user = NS(id=41,gemini_api_keys_encrypted=None)
+        db = NS(execute=AsyncMock(return_value=NS(scalar_one_or_none=lambda:source)),commit=AsyncMock())
+        request = Request(dict(type="http",method="POST",path="/api/files/1/ask",query_string=b"stream=1",headers=[]))
+        async def ask():
+            return await files.ask_file_question.__wrapped__(1,files.FileQuestionRequest(question="test"),request,db,user)
+        response = await ask()
+        db.commit.assert_awaited_once()
+        frames = [json.loads(line) async for line in response.body_iterator]
+        assert frames[0] == {"delta":"one "} and "error" in frames[-1]
+        assert not files._file_question_cache and calls==["key1","key2"]
+        response = await ask()
+        frames = [json.loads(line) async for line in response.body_iterator]
+        assert frames == [{"delta":"one "},{"delta":"two"},{"answer":"one two"}]
+        assert await ask() == {"answer":"one two"} and len(calls)==3
     asyncio.run(run())

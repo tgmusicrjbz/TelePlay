@@ -505,7 +505,7 @@ it('renders the saved artist immediately and submits an artist-only change',asyn
     fireEvent.change(view.getByPlaceholderText('تشخیص خودکار'),{target:{value:'نام تازه'}});
     fireEvent.click(view.getByText('ذخیره'));
     await view.findByText('نام تازه');
-    expect(patch).toHaveBeenCalledWith('/files/1',{artist:'نام تازه'});
+    expect(patch).toHaveBeenCalledWith('/files/1',{artist:'نام تازه'},{libraryManaged:true});
     view.unmount();
 });
 
@@ -519,7 +519,7 @@ it('renames a file and artist in one request and has one lyrics entry',async()=>
     fireEvent.change(view.getByPlaceholderText('تشخیص خودکار'),{target:{value:'هنرمند'}});
     fireEvent.click(view.getByText('ذخیره'));
     await view.findByText('هنرمند');
-    expect(patch).toHaveBeenCalledWith('/files/1',{artist:'هنرمند',file_name:'تازه.mp3'});
+    expect(patch).toHaveBeenCalledWith('/files/1',{artist:'هنرمند',file_name:'تازه.mp3'},{libraryManaged:true});
     view.unmount();
 });
 
@@ -531,7 +531,7 @@ it('edits the caption inside the audio sheet',async()=>{
     fireEvent.change(view.getByLabelText('کپشن فایل'),{target:{value:'کپشن تازه'}});
     fireEvent.click(view.getByText('ذخیره کپشن'));
     await view.findByText('کپشن تازه');
-    expect(put).toHaveBeenCalledWith('/files/1/description',{description:'کپشن تازه'});
+    expect(put).toHaveBeenCalledWith('/files/1/description',{description:'کپشن تازه'},{libraryManaged:true});
     view.unmount();
 });
 

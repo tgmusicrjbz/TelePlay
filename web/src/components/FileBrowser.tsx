@@ -1,3 +1,4 @@
+import { recordTime } from '../lib/timing';
 import { collectFileIds } from '../lib/librarySelection';
 import { roomsEnabled } from '../lib/features';
 import GuideOffer from './GuideOffer';
@@ -113,6 +114,22 @@ const loadGooglePicker=()=>{
 
 const emptyPacks: PackSummary[] = [];
 
+function SelectionRectangle() {
+    const selectionBox = useAppStore(state=>state.selectionBox);
+    if (!selectionBox?.active) return null;
+    return (
+        <div
+            className="absolute bg-primary-500/10 border border-primary-500/30 pointer-events-none rounded sm z-50 backdrop-blur-[1px]"
+            style={{
+                left: Math.min(selectionBox.x1, selectionBox.x2),
+                top: Math.min(selectionBox.y1, selectionBox.y2),
+                width: Math.abs(selectionBox.x1 - selectionBox.x2),
+                height: Math.abs(selectionBox.y1 - selectionBox.y2),
+            }}
+        />
+    );
+}
+
 export default function FileBrowser() {
     const readOnlyWorkspace = Boolean(localStorage.getItem('komod-active-workspace')) && localStorage.getItem('komod-active-workspace-permission') === 'read';
     const activeWorkspaceId = Number(localStorage.getItem('komod-active-workspace') || 0);
@@ -158,7 +175,6 @@ export default function FileBrowser() {
         setDescriptionItem,
         clipboard,
         setClipboard,
-        selectionBox,
         setSelectionBox,
         activeSection,
         setActiveSection,
@@ -173,7 +189,7 @@ export default function FileBrowser() {
         showNewFolder:state.showNewFolder,setShowNewFolder:state.setShowNewFolder,moveItems:state.moveItems,setMoveItems:state.setMoveItems,deleteConfirm:state.deleteConfirm,setDeleteConfirm:state.setDeleteConfirm,
         searchQuery:state.searchQuery,setSearchQuery:state.setSearchQuery,fileTypeFilter:state.fileTypeFilter,setFileTypeFilter:state.setFileTypeFilter,renameFile:state.renameFile,setRenameFile:state.setRenameFile,
         renameFolder:state.renameFolder,setRenameFolder:state.setRenameFolder,descriptionItem:state.descriptionItem,setDescriptionItem:state.setDescriptionItem,clipboard:state.clipboard,setClipboard:state.setClipboard,
-        selectionBox:state.selectionBox,setSelectionBox:state.setSelectionBox,activeSection:state.activeSection,setActiveSection:state.setActiveSection,addToast:state.addToast,setSelectedFiles:state.setSelectedFiles,
+        setSelectionBox:state.setSelectionBox,activeSection:state.activeSection,setActiveSection:state.setActiveSection,addToast:state.addToast,setSelectedFiles:state.setSelectedFiles,
         setPlaylistFiles:state.setPlaylistFiles,startQueue:state.startQueue,
     })));
     const settingsViewport = useVisualViewport(activeSection==='settings');
@@ -649,19 +665,30 @@ export default function FileBrowser() {
     // fetch the old page number and could briefly show another drawer's files.
     const [pageScope, setPageScope] = useState(scope);
     const page = pageScope === scope ? requestedPage : 1;
+    const { data: filesList, isLoading: filesLoading, isFetching: filesFetching, error: filesError, refetch: refetchFiles } = useFiles(fileFolder, fileTypes, effectiveSearchQuery || undefined, page, sortValue, favoriteOnly, false, showHidden, hiddenOnly, browseAllFiles, activeSection === 'files' && !packOnlyFilter && contentScope !== 'folders' &&
+        (browseAllFiles || !!effectiveSearchQuery || currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
     if (pageScope !== scope) {
         setPageScope(scope);
         setPage(1);
-        setAllFiles([]);
+        setAllFiles(filesList?.files ?? []);
     }
-    const { data: filesList, isLoading: filesLoading, isFetching: filesFetching, error: filesError, refetch: refetchFiles } = useFiles(fileFolder, fileTypes, effectiveSearchQuery || undefined, page, sortValue, favoriteOnly, false, showHidden, hiddenOnly, browseAllFiles, activeSection === 'files' && !packOnlyFilter && contentScope !== 'folders' &&
-        (browseAllFiles || !!effectiveSearchQuery || currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
     const { data: activityFeed, isLoading: activityLoading, isError: activityError, refetch: refetchActivity } = useActivityFeed(activeSection === 'activity', 50);
 
 
     const hasMore = !filesList || filesList.page * filesList.per_page < filesList.total;
     const searching = activeSection === 'files' && (searchPending || expandSmartSearch.isPending
         || (Boolean(effectiveSearchQuery) && filesFetching && page === 1));
+    const firstPageStart=useRef<number>();
+    useLayoutEffect(()=>{firstPageStart.current=performance.now();},[scope]);
+    useEffect(()=>{
+        if (activeSection!=='files' || page!==1 || !filesList || allFiles!==filesList.files || filesFetching) return;
+        const start=firstPageStart.current;
+        if (start!==undefined) {
+            recordTime(effectiveSearchQuery?'search':'library',start);
+            firstPageStart.current=undefined;
+        }
+    },[activeSection,scope,effectiveSearchQuery,page,filesList,filesFetching,allFiles]);
+
     // For files section, accumulate files from all pages
     useEffect(() => {
         if (filesList && activeSection === 'files') {
@@ -887,12 +914,12 @@ export default function FileBrowser() {
             window.clearTimeout(refreshTimer);
             refreshTimer = window.setTimeout(() => {
                 for (const key of ['files','folders','packs'])
-                    void queryClient.invalidateQueries({queryKey:[key]}, {cancelRefetch:false});
+                    void queryClient.invalidateQueries({queryKey:[key]});
             }, 50);
         };
         window.addEventListener('komod-library-changed',refreshLibrary);
         return()=>{window.clearTimeout(refreshTimer);window.removeEventListener('komod-library-changed',refreshLibrary)};
-    },[activeSection,activeSavedFilterId,browseAllFiles,effectiveFolderId,effectiveSearchQuery,favoriteOnly,hiddenOnly,refetchFiles,refetchFolders,refetchPacks,showHidden]);
+    },[activeSection,activeSavedFilterId,browseAllFiles,effectiveFolderId,effectiveSearchQuery,favoriteOnly,hiddenOnly,queryClient,showHidden]);
 
     const pullEnabled = !(window as Window & { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData;
     const handlePullStart = (event: React.TouchEvent<HTMLDivElement>) => {
@@ -2157,9 +2184,9 @@ export default function FileBrowser() {
                             )}
                         </div>
                     ) : (isLoading || filesFetching || foldersLoading || (hiddenOnly && folderTreeLoading)) && shownFolderCount+shownPackCount+shownFileCount===0 ? (
-                        <div role="status" aria-live="polite" className="mx-auto w-full max-w-7xl animate-fade-in"><p className="mb-3 text-center text-xs text-dark-400">در حال بارگذاری محتویات کشو…</p><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                        <div role="status" aria-live="polite" className="mx-auto w-full max-w-7xl animate-fade-in"><p className="mb-3 text-center text-xs text-dark-400">در حال بارگذاری محتویات کشو…</p><div aria-hidden="true" className={cabinetItemsLayout}>
                             {[...Array(10)].map((_, i) => (
-                                <div key={i} className="aspect-video bg-dark-800/50 rounded-xl animate-pulse"></div>
+                                <div key={i} className={`bg-dark-800/50 rounded-xl animate-pulse ${viewMode==='list'?'h-16':'aspect-video'}`}></div>
                             ))}
                         </div></div>
                     ) : (
@@ -2189,18 +2216,7 @@ export default function FileBrowser() {
                                 />
                             )}
 
-                            {/* Selection Rectangle Overlay */}
-                            {selectionBox?.active && (
-                                <div
-                                    className="absolute bg-primary-500/10 border border-primary-500/30 pointer-events-none rounded sm z-50 backdrop-blur-[1px]"
-                                    style={{
-                                        left: Math.min(selectionBox.x1, selectionBox.x2),
-                                        top: Math.min(selectionBox.y1, selectionBox.y2),
-                                        width: Math.abs(selectionBox.x1 - selectionBox.x2),
-                                        height: Math.abs(selectionBox.y1 - selectionBox.y2),
-                                    }}
-                                />
-                            )}
+                            <SelectionRectangle />
                         </>
                     )}
 

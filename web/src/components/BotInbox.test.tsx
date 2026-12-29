@@ -109,7 +109,6 @@ it('previews a note and hides row actions while selecting',async()=>{
 it('keeps the queue interactive during deletion',async()=>{
     const post=await openQueue();
     post.mockImplementationOnce(()=>new Promise(()=>{}));
-    fireEvent.click(screen.getByLabelText('گزینه‌های 1.txt'));
     fireEvent.click(screen.getByLabelText('لغو 1.txt'));
     fireEvent.click(screen.getByText('حذف از صف'));
     await waitFor(()=>expect(screen.queryByLabelText('1.txt')).toBeNull());
@@ -125,7 +124,8 @@ it('loads only media thumbnails, keeps metadata collapsed and falls back on erro
     vi.spyOn(api,'get').mockResolvedValue({data:{items,folders:[],per_type:{}}});
     render(<QueryClientProvider client={new QueryClient()}><BotInbox close={vi.fn()}/></QueryClientProvider>);
     await screen.findByText('انتخاب همه');
-    expect(screen.queryByText('شرح فایل')).toBeNull();
+    expect(screen.getAllByText('شرح فایل')).toHaveLength(4);
+    expect(screen.queryByText('#کار')).toBeNull();
     const images=document.querySelectorAll('img');
     expect(images).toHaveLength(3);
     images.forEach((img,i)=>{
@@ -139,6 +139,19 @@ it('loads only media thumbnails, keeps metadata collapsed and falls back on erro
     expect(document.querySelector('audio')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('گزینه‌های نمونه 2'));
     expect(document.querySelector('audio')).toBeNull();
-    expect(screen.getByText('شرح فایل')).toBeTruthy();
+    expect(screen.getAllByText('شرح فایل')).toHaveLength(4);
+    expect(screen.getAllByText('ریشهٔ کمد')).toHaveLength(4);
+    expect(screen.getAllByText('نمونه 2')).toHaveLength(1);
     expect(screen.getByText('#کار')).toBeTruthy();
+});
+
+it('shows the channel title only when the destination tab is requested',async()=>{
+    const get=vi.spyOn(api,'get').mockImplementation(async url=>({data:url.endsWith('storage-channel')
+        ? {title:'آرشیو شخصی',channel_id:-100123}
+        : {items:[],folders:[],per_type:{},storage:'-100123'}}));
+    render(<QueryClientProvider client={new QueryClient()}><BotInbox close={vi.fn()}/></QueryClientProvider>);
+    fireEvent.click(await screen.findByText('مقصد و تأیید'));
+    expect(await screen.findByText('آرشیو شخصی')).toBeTruthy();
+    expect(screen.queryByText('-100123')).toBeNull();
+    expect(get).toHaveBeenCalledWith('/accounts/storage-channel');
 });

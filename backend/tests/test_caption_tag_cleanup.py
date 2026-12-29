@@ -11,3 +11,6 @@ def test_removes_deleted_value_from_tag_list():
 
 def test_removes_empty_tag_line():
     assert remove_tags_from_caption("برچسب: حذف‌شونده\nمتن", {"حذف‌شونده"}) == "متن"
+
+def test_removing_adjacent_tags_keeps_indentation_and_existing_spacing():
+    assert remove_tags_from_caption("    متن  اصلی #یک #دو بعدی", {"یک","دو"}) == "    متن  اصلی بعدی"

@@ -234,20 +234,25 @@ function OfflineTextSync() {
     const queryClient=useQueryClient();
     useEffect(() => {
         const sync = () => { if (isEffectivelyOnline()) { void syncOfflineTextOutbox(); void syncOfflineMutations(config=>api.request(config)); } };
-        const reconnect = () => {
-            if (!isEffectivelyOnline()) return;
+        // Checking -> online happens on every cold start and visibility probe.
+        // Only a real outage requires reconciling cached pages with the server.
+        let offline = !isEffectivelyOnline();
+        const reconnect = (event:Event) => {
+            const next=(event as CustomEvent).detail;
+            if (next==='offline') offline=true;
+            if (next!=='online' || !offline || !isEffectivelyOnline()) return;
+            offline=false;
             sync();
-            void queryClient.invalidateQueries({ refetchType: 'active' });
+            void queryClient.invalidateQueries({refetchType:'active'}, {cancelRefetch:false});
         };
         const finished=(event:Event)=>{const result=(event as CustomEvent<{synced:number;conflicts:number}>).detail;if(result?.synced){addToast(`${result.synced.toLocaleString('fa-IR')} تغییر آفلاین همگام شد.`);void queryClient.invalidateQueries()}if(result?.conflicts)addToast(`${result.conflicts.toLocaleString('fa-IR')} تغییر به‌خاطر نسخه جدیدتر آنلاین اعمال نشد.`,'error')};
         sync();
         const timer = window.setInterval(sync, 30000);
-        window.addEventListener('online', reconnect);
         window.addEventListener('komod-connectivity-changed', reconnect);
         window.addEventListener('komod-offline-sync-finished',finished);
         const onVisible=()=>{if(!document.hidden)sync()};
         document.addEventListener('visibilitychange', onVisible);
-        return () => { window.clearInterval(timer); window.removeEventListener('online', reconnect); window.removeEventListener('komod-connectivity-changed', reconnect); window.removeEventListener('komod-offline-sync-finished',finished); document.removeEventListener('visibilitychange', onVisible); };
+        return () => { window.clearInterval(timer); window.removeEventListener('komod-connectivity-changed', reconnect); window.removeEventListener('komod-offline-sync-finished',finished); document.removeEventListener('visibilitychange', onVisible); };
     }, [addToast,queryClient]);
     return null;
 }

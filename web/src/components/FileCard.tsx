@@ -3,7 +3,7 @@ import CoverImage from './CoverImage';
 /**
  * FileCard component - displays a single file in grid or list view
  */
-import { memo, useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { startTransition, memo, useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useCardHold } from './useCardHold';
 import { Play, MoreVertical, StickyNote, Film, Music, FileText, Image, Star, Pin, Link2 } from 'lucide-react';
 import { TelegramFile, formatPersianDate, formatFileSize, formatDuration, useUpdateFile } from '../lib/api';
@@ -51,7 +51,18 @@ const FilePage = memo(function FilePage({files,selected,transcripts,handlers,...
 export function LibraryCards({files,onSelect,onPlay,...props}:LibraryProps){
     const handlers=useRef({onSelect,onPlay});
     useLayoutEffect(()=>{handlers.current={onSelect,onPlay}});
-    return <LibraryPages {...props} files={files} handlers={handlers}/>;
+    // On narrow screens the first 20 grid cards already fill several screens.
+    // Paint them before mounting the rest of the first page at lower priority.
+    const [ready,setReady]=useState(()=>window.innerWidth>=640);
+    const defer=!ready && props.viewMode==='grid' && !props.selectionMode && files.length>20 && files.length<=50;
+    useEffect(()=>{
+        if(!defer)return;
+        let frame=requestAnimationFrame(()=>{
+            frame=requestAnimationFrame(()=>startTransition(()=>setReady(true)));
+        });
+        return ()=>cancelAnimationFrame(frame);
+    },[defer]);
+    return <LibraryPages {...props} files={defer?files.slice(0,20):files} handlers={handlers}/>;
 }
 
 // Parent updates such as typing or transfer progress only change callbacks.

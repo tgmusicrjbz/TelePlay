@@ -613,7 +613,15 @@ class StuckJobResponse(BaseModel):
     updated_at: datetime
 
 
+class TimingSummary(BaseModel):
+    label: str
+    count: int
+    p50: int
+    p95: int
+
+
 class AdminHealthResponse(BaseModel):
+    timings: list[TimingSummary] = Field(default_factory=list)
     checked_at: datetime
     overall: Literal["healthy", "warning", "error"]
     services: list[ServiceHealthItem] = Field(default_factory=list)

@@ -52,7 +52,7 @@ it('retries adding a captioned attachment without duplicating the upload',async(
     fireEvent.click(save);
     await waitFor(()=>expect(view.getByLabelText('متن پیام')).toHaveValue(''));
     expect(post.mock.calls.map(call=>call[0])).toEqual(['/files/upload','/packs/7/items','/packs/7/items']);
-    expect(put).toHaveBeenCalledWith('/files/54/description',{description:'عکس سفر'});
+    expect(put).toHaveBeenCalledWith('/files/54/description',{description:'عکس سفر'},{libraryManaged:true});
     view.unmount();
 });
 

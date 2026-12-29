@@ -82,7 +82,7 @@ export default function SharingScopePicker({ folders, folderIds, setFolderIds, f
     const reviewIds = fileIds.slice(0, Math.max(0, reviewLimit - folderIds.length));
     const missing = tab === 'review' ? reviewIds.filter(id => !names.current.has(id)) : [];
     const {data: reviewNames} = useQuery({
-        queryKey: ['sharing-file-names', missing],
+        queryKey: ['sharing-file-names', localStorage.getItem('komod-current-account'), localStorage.getItem('komod-active-workspace'), missing],
         enabled: missing.length > 0,
         queryFn: async ({signal}) => {
             const result = new Map<number,string>();

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import httpx
 import base64
 import hashlib
 from dataclasses import dataclass
@@ -568,13 +569,14 @@ class GeminiSTTProvider:
                 except Exception:
                     pass
 
-    def _text_request(self, key: str, content: str, instruction: str) -> str:
+    @staticmethod
+    def _text_payload(content: str, instruction: str) -> dict:
         system_instruction = (
             "You are an expert Persian and multilingual text editor. Apply the user's instruction to the supplied text. "
             "Preserve technical terms, English words, names, numbers and factual meaning unless the user explicitly asks otherwise. "
             "Return only the final edited text as clean Markdown. Do not explain your work and do not wrap the answer in a code fence."
         )
-        payload = {
+        return {
             "systemInstruction": {"parts": [{"text": system_instruction}]},
             "contents": [{"role": "user", "parts": [{"text": (
                 f"دستور کاربر:\n{instruction.strip()}\n\n"
@@ -583,6 +585,35 @@ class GeminiSTTProvider:
             )}]}],
             "generationConfig": {"temperature": 0.2},
         }
+
+    async def stream_answer(self, content: str, instruction: str):
+        """Only switch keys before the first visible chunk to avoid duplicate answers."""
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{self.text_model}:streamGenerateContent?alt=sse"
+        payload = self._text_payload(content, instruction)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client:
+            for key in self._ordered_keys():
+                async with client.stream("POST", endpoint, headers={"x-goog-api-key": key}, json=payload) as response:
+                    if response.status_code in {401, 403, 429, 500, 502, 503, 504}:
+                        continue
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        event = json.loads(line[5:])
+                        for candidate in event.get("candidates", [])[:1]:
+                            for part in candidate.get("content", {}).get("parts", []):
+                                if part.get("text") and not part.get("thought"):
+                                    yield part["text"]
+                            reason = candidate.get("finishReason")
+                            if reason == "STOP":
+                                return
+                            if reason:
+                                raise RuntimeError("Incomplete answer")
+                    break
+        raise RuntimeError("No complete answer")
+
+    def _text_request(self, key: str, content: str, instruction: str) -> str:
+        payload = self._text_payload(content, instruction)
         endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{self.text_model}:generateContent?{urlencode({'key': key})}"
         result, _ = self._json_request(Request(
             endpoint, data=json.dumps(payload).encode(),
