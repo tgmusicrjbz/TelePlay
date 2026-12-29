@@ -191,7 +191,19 @@ const requestResource = (path, destination, referrer = '') => new Promise(resolv
 });
 if ((await (await requestResource('/boot.js', 'script')).text()) === 'stale') throw new Error('Stale boot script');
 if (!(await requestResource('/?recover=1', 'document')).ok) throw new Error('Recovery lost offline navigation');
+// Truncated HTML may have valid headers and even the root and boot tags.
+const complete = await current.match('/index.html');
+const broken = new Response('<div id="root"></div><script src="/boot.js"></script>', {headers:{'Content-Type':'text/html'}});
+await current.put('/index.html',broken);
+if (!(await (await requestResource('/', 'document')).text()).includes('</html>')) throw new Error('Broken primary shell blocked its backup');
+await current.put('/',broken);
+await previous.put('/index.html',complete);
+if (!(await (await requestResource('/', 'document')).text()).includes('</html>')) throw new Error('Broken shell blocked a retained release');
+await previous.delete('/index.html');
 networkOnline = true;
+if (!(await (await requestResource('/', 'document')).text()).includes('</html>')) throw new Error('No fallback to network after cache corruption');
+await current.put('/index.html',complete);
+await current.put('/',complete);
 for (const type of ['style', 'script']) {
     const asset = coreAssets.find(name => name.endsWith(type === 'style' ? '.css' : '.js'));
     const expected = await (await current.match(asset)).text();

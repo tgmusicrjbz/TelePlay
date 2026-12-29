@@ -76,8 +76,24 @@ async function fetchShellResource(input, consume, timeout = 12000, alternate = f
 async function readShell(response) {
   if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) throw new Error('Shell unavailable');
   const html = await response.clone().text();
-  if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('Invalid shell');
+  if (response.status !== 200 || !html.includes('id="root"') || !html.includes('/boot.js')
+      || !html.includes('type="module"') || !html.includes('</html>')) throw new Error('Invalid shell');
   return { response, html };
+}
+
+// A cached response may be an interrupted write, a proxy page, or HTML from
+// the previous deployment. Try the second copy before abandoning this build.
+async function installedShell(name) {
+  const cache = await caches.open(name);
+  for (const path of ['/index.html', '/']) {
+    try {
+      const response = await cache.match(path);
+      if (!response) continue;
+      const {html} = await readShell(response);
+      if (name === CACHE_NAME && !html.includes(`name="komod-build-id" content="${BUILD_ID}"`)) continue;
+      return response;
+    } catch { /* The other copy can still work offline. */ }
+  }
 }
 
 async function cacheRequiredAsset(cache, asset) {
@@ -256,30 +272,24 @@ self.addEventListener('fetch', event => {
         } catch { /* Fall through to the last complete installation. */ }
       }
       try {
-        const cache = await caches.open(CACHE_NAME);
-        const cachedShell = await cache.match('/index.html') || await cache.match('/');
+        const cachedShell = await installedShell(CACHE_NAME);
         if (cachedShell) return cachedShell;
         const oldShells = (await caches.keys()).filter(key => key.startsWith('komod-shell-') && key !== CACHE_NAME);
         for (const previousShell of oldShells.reverse()) {
-          const previousCache = await caches.open(previousShell);
-          const previous = await previousCache.match('/index.html') || await previousCache.match('/');
+          const previous = await installedShell(previousShell);
           if (previous) return previous;
         }
       } catch { /* Cache storage can be unavailable in private WebViews. */ }
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
       try {
-        const response = await fetch(request, { cache: 'no-store', signal: controller.signal });
-        if (response.status >= 500) throw new Error('Server unavailable');
-        return response;
+        // A 200 from a captive portal or headers without the response body
+        // must not strand the user on an empty screen.
+        return (await fetchShellResource(request, readShell, 6500)).response;
       } catch {
         try {
           const offline = await (await caches.open(CACHE_NAME)).match('/offline.html');
           if (offline) return offline;
         } catch { /* The built-in retry link needs no storage or JavaScript. */ }
         return new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="theme-color" content="#7c3aed"><title>کمد آفلاین است</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b16;color:#f8fafc;font-family:system-ui;padding:24px;box-sizing:border-box}.c{max-width:360px;text-align:center;border:1px solid #ffffff18;background:#111827;padding:28px;border-radius:24px}a{text-decoration:none;border:0;border-radius:14px;padding:12px 18px;background:#7c3aed;color:white;font:inherit}</style><div class="c"><h1>کمد آفلاین است</h1><p>پوستهٔ آفلاین هنوز روی این دستگاه آماده نشده. پس از اولین بازشدن کامل با اینترنت، بدون اینترنت هم در دسترس خواهد بود.</p><a href="">تلاش دوباره</a></div><script async src="/offline.js"></script></html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-      } finally {
-        clearTimeout(timeout);
       }
     })());
     return;
@@ -293,8 +303,12 @@ self.addEventListener('fetch', event => {
   const repairing = critical && (url.searchParams.has('retry')
     || (request.referrer && new URL(request.referrer).searchParams.has('recover')));
   // Repair the original key so the next normal launch also gets the fresh CSS.
-  const cacheKey = repairing && url.pathname.startsWith('/assets/') && url.searchParams.has('retry')
-    ? url.pathname : request;
+  let cacheKey = request;
+  if (repairing && url.searchParams.has('retry') && (url.pathname.startsWith('/assets/') || url.pathname === '/boot.js')) {
+    const original = new URL(url);
+    original.searchParams.delete('retry');
+    cacheKey = original.href;
+  }
   const response = (async () => {
     let fallback;
     try {

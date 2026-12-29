@@ -1,3 +1,6 @@
+// A late first response can arrive after the entry module retried this script.
+if (!window.komodBootStarted) {
+window.komodBootStarted = true;
 // Register the offline shell before React or any lazy bundle starts. If a
 // later script fails, the next launch is still controlled by the worker.
 (() => {
@@ -82,10 +85,26 @@
 (() => {
   const recovery = document.getElementById('komod-recovery');
   const bootStatus = document.getElementById('komod-startup-status');
+  const root = document.getElementById('root');
+  if (!root || !bootStatus || !recovery) return;
+  root.setAttribute('data-starting', '');
+  const launch = new URL(location.href);
+  const alreadyRetried = launch.searchParams.has('recover');
+  // "interactive" spans both sides of DOMContentLoaded. The async script
+  // can arrive after the entry failed but before third-party scripts finish.
+  const parsed = document.readyState === 'complete'
+    || performance.getEntriesByType?.('navigation')[0]?.domContentLoadedEventStart;
+  const slow = /^(slow-)?2g$/.test(navigator.connection?.effectiveType);
   let ready = false;
   let recovering = false;
+  let failed = false;
+  let probe;
   let rootObserver;
-  const retryMarkup = recovery.innerHTML;
+  let retryTimer;
+  let stallTimer;
+  let styleTimer;
+  let attempts = 0;
+  const retryDelays = [2000, 5000, 10000];
   const storageBlocked = (() => {
     try {
       localStorage.getItem('access_token');
@@ -93,75 +112,93 @@
       return false;
     } catch { return true; }
   })();
-  const setBootStatus = (message, loading = true) => {
-    if (!bootStatus) return;
-    const copy = bootStatus.querySelector('[data-komod-startup-copy]');
-    const spinner = bootStatus.querySelector('.komod-boot-spinner');
-    if (copy) copy.textContent = message;
-    else bootStatus.textContent = message;
-    if (spinner) spinner.style.display = loading ? 'block' : 'none';
+  const setBootStatus = (message, loading = true, canRetry = false) => {
+    bootStatus.querySelector('[data-komod-startup-copy]').textContent = message;
+    bootStatus.querySelector('.komod-boot-spinner').style.display = loading ? 'block' : 'none';
+    recovery.hidden = !canRetry;
     bootStatus.style.display = 'flex';
   };
-  const root = document.getElementById('root');
-  const stylesReady = () => Boolean(root && getComputedStyle(root).getPropertyValue('--komod-shell-styles').trim() === 'ready');
-  const rootHasContent = () => Boolean(root?.childElementCount
+  const stylesReady = () => getComputedStyle(root).getPropertyValue('--komod-shell-styles').trim() === 'ready';
+  const rootHasContent = () => Boolean(root.childElementCount
     && !root.querySelector('[data-komod-boot]') && stylesReady());
   const finishReady = () => {
     if (ready) return;
     ready = true;
     rootObserver?.disconnect();
-    if (bootStatus) bootStatus.style.display = 'none';
-    if (recovery) recovery.style.display = 'none';
+    clearTimeout(stallTimer);
+    clearTimeout(styleTimer);
+    clearTimeout(retryTimer);
+    probe?.abort();
+    root.removeAttribute('data-starting');
+    bootStatus.style.display = 'none';
+    window.removeEventListener('komod-startup-error', onStartupError);
+    window.removeEventListener('online', onOnline);
     window.dispatchEvent(new Event('komod-app-ready'));
+    // Keep the loop guard through the first render and delayed startup effects.
+    // A future cold start should have its own retry budget.
+    if (alreadyRetried) setTimeout(() => {
+      if (document.querySelector('[data-komod-error]')) return;
+      const current = new URL(location.href);
+      if (current.searchParams.get('recover') !== launch.searchParams.get('recover')) return;
+      current.searchParams.delete('recover');
+      current.searchParams.delete('recover_reset');
+      try { history.replaceState(history.state, '', current); } catch { /* Embedded browser. */ }
+    }, 30000);
   };
-  if (root && 'MutationObserver' in window) {
-    rootObserver = new MutationObserver(() => { if (rootHasContent()) finishReady(); });
-    rootObserver.observe(root, { childList: true, subtree: true });
-  }
-  if (rootHasContent()) { finishReady(); return; }
-  const recoverApplication = async (silent = false) => {
-    if (recovering || ready) return;
-    recovering = true;
-    if (!silent) {
-      if (recovery) recovery.style.display = 'flex';
-      recovery.disabled = true;
-      recovery.innerHTML = '<span style="display:grid;width:28px;height:28px;place-items:center;border-radius:10px;background:rgb(168 85 247 / .16);color:rgb(216 180 254)"><span class="komod-boot-spinner" aria-hidden="true"></span></span><span>در حال بازیابی…</span>';
-      setBootStatus('در حال دریافت نسخهٔ سالم برنامه…');
+  const done = () => {
+    if (!ready && rootHasContent()) finishReady();
+    return ready;
+  };
+
+  async function recoverApplication(silent = false) {
+    if (recovering || done()) return;
+    failed = true;
+    clearTimeout(stallTimer);
+    clearTimeout(retryTimer);
+    if (silent && storageBlocked) {
+      setBootStatus('مرورگر اجازهٔ ذخیره‌سازی نمی‌دهد. دسترسی داده‌های سایت را فعال کن یا کمد را در مرورگر دیگری باز کن.', false, true);
+      return;
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
+    if (silent && (alreadyRetried || localStorage.getItem('komod-force-offline') === '1')) {
+      setBootStatus('برنامه باز نشد. دوباره تلاش کن.', false, true);
+      return;
+    }
+    if (!navigator.onLine) {
+      setBootStatus('اتصال قطع است. با برگشت اینترنت دوباره تلاش می‌کنیم.', false, true);
+      return;
+    }
+    recovering = true;
+    setBootStatus('در حال بازیابی کمد…');
+    probe = new AbortController();
+    const timer = setTimeout(() => probe.abort(), 6000);
     try {
-      // A health endpoint can be up while the frontend is missing. Only
-      // navigate after verifying the shell, and never delete offline caches.
+      // Verify the actual shell, keeping offline data and the current page
+      // intact while an intermittent network or server recovers.
       const response = await fetch(`/index.html?recover_probe=${Date.now()}`, {
-        cache: 'no-store', signal: controller.signal,
+        cache: 'no-store', signal: probe.signal,
       });
       if (!response.ok) throw new Error('Shell unavailable');
       const html = await response.text();
-      if (!html.includes('id="root"') || !html.includes('/boot.js')) throw new Error('Invalid shell');
+      if (!html.includes('id="root"') || !html.includes('/boot.js')
+          || !html.includes('type="module"') || !html.includes('</html>')) throw new Error('Invalid shell');
     } catch {
-      if (ready || rootHasContent()) return;
       recovering = false;
-      recovery.disabled = false;
-      recovery.innerHTML = retryMarkup;
-      recovery.style.display = 'flex';
-      setBootStatus('دریافت برنامه ممکن نشد. اتصال را بررسی کن و دوباره تلاش کن.', false);
+      if (done()) return;
+      if (!alreadyRetried && attempts < retryDelays.length) {
+        setBootStatus('ارتباط برقرار نشد. دوباره تلاش می‌کنیم…', true, true);
+        retryTimer = setTimeout(() => void recoverApplication(true), retryDelays[attempts++]);
+      } else {
+        setBootStatus('دریافت برنامه ممکن نشد. اتصال را بررسی کن و دوباره تلاش کن.', false, true);
+      }
       return;
     } finally {
       clearTimeout(timer);
+      probe = undefined;
     }
-    if (ready || rootHasContent()) return;
+    if (done()) return;
     const target = new URL(location.href);
-    // A URL marker survives disabled session storage and broken entry scripts.
-    if (silent && target.searchParams.has('recover')) {
-      recovering = false;
-      recovery.style.display = 'flex';
-      setBootStatus('برنامه هنوز باز نشده است. دوباره تلاش کن.', false);
-      return;
-    }
-    if (!silent && target.searchParams.has('recover') && navigator.serviceWorker?.controller) {
-      // A previous reload may still be controlled by the same broken worker.
-      // Release its registration without removing offline files or credentials.
+    if (!silent && alreadyRetried && navigator.serviceWorker?.controller) {
+      // Only a second, explicit recovery can release a broken registration.
       let workerTimeout;
       try {
         await Promise.race([
@@ -172,18 +209,51 @@
       finally { clearTimeout(workerTimeout); }
       target.searchParams.set('recover_reset', '1');
     }
-    if (ready || rootHasContent()) return;
+    if (done()) return;
     target.searchParams.set('recover', String(Date.now()));
     location.replace(target.toString());
-  };
+  }
 
-  // The stylesheet itself reveals the app. A React mount alone can happen
-  // even when Chromium has dropped the stylesheet and shows unstyled HTML.
+  function onStartupError(event) {
+    if (ready || alreadyRetried || storageBlocked) return;
+    event.preventDefault();
+    // React commits the boundary's pending marker before the next microtask.
+    queueMicrotask(() => void recoverApplication(true));
+  }
+  function onOnline() {
+    if (ready || storageBlocked || recovering) return;
+    if (failed) void recoverApplication(true);
+    else if (!stylesReady()) retryStyle();
+  }
+  window.addEventListener('komod-startup-error', onStartupError);
+  window.addEventListener('online', onOnline);
+  recovery.addEventListener('click', () => void recoverApplication());
+
+  // A slow but progressing download should get a full deadline for the
+  // workspace chunk after the entry module has mounted.
+  const armDeadline = () => {
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => void recoverApplication(true), slow ? 40000 : 20000);
+  };
+  let mounted = Boolean(root.childElementCount);
+  if ('MutationObserver' in window) {
+    rootObserver = new MutationObserver(() => {
+      if (done() || failed || mounted || !root.childElementCount) return;
+      mounted = true;
+      armDeadline();
+    });
+    rootObserver.observe(root, { childList: true, subtree: true });
+  }
+  if (done()) return;
+  armDeadline();
+
+  // The browser can wait forever for a blocking stylesheet, even before
+  // DOMContentLoaded. Watch each request, ignoring late events from old links.
   let stylesheet = document.querySelector('link[rel="stylesheet"][href^="/assets/index-"]');
   let styleAttempts = 0;
-  const retryStyle = () => {
-    if (!stylesheet?.isConnected || stylesReady() || !navigator.onLine) return;
-    if (styleAttempts >= 2) {
+  function retryStyle() {
+    if (done() || !stylesheet?.isConnected || stylesReady() || recovering) return;
+    if (styleAttempts >= 2 || !navigator.onLine) {
       void recoverApplication(true);
       return;
     }
@@ -194,57 +264,53 @@
     watchStyle(replacement);
     stylesheet.replaceWith(replacement);
     stylesheet = replacement;
-  };
+  }
   const watchStyle = link => {
-    link.addEventListener('load', () => {
-      if (rootHasContent()) finishReady();
-      else if (link === stylesheet && !stylesReady()) retryStyle();
-    }, { once: true });
-    link.addEventListener('error', retryStyle, { once: true });
+    clearTimeout(styleTimer);
+    const check = () => {
+      if (ready || stylesheet !== link) return;
+      clearTimeout(styleTimer);
+      if (!stylesReady()) retryStyle();
+      else if (!done() && !failed) armDeadline();
+    };
+    link.addEventListener('load', check, { once: true });
+    link.addEventListener('error', check, { once: true });
+    styleTimer = setTimeout(check, slow ? 24000 : 12000);
   };
-  if (stylesheet) {
+  if (stylesheet && !stylesReady()) {
     const initialStyle = stylesheet;
     watchStyle(initialStyle);
-    const recheckInitialStyle = () => {
-      if (document.readyState !== 'loading' && stylesheet === initialStyle) retryStyle();
+    const recheck = () => {
+      if (document.readyState !== 'loading' && stylesheet === initialStyle && !stylesReady()) retryStyle();
     };
-    // The deferred entry waits for blocking CSS, but Telegram and other
-    // third-party resources can delay window.load long after a CSS failure.
-    if (document.readyState === 'complete') recheckInitialStyle();
-    else {
-      document.addEventListener('DOMContentLoaded', recheckInitialStyle, { once: true });
-      window.addEventListener('load', recheckInitialStyle, { once: true });
-    }
+    if (parsed) recheck();
+    else document.addEventListener('DOMContentLoaded', recheck, { once: true });
   }
+
   window.addEventListener('error', event => {
     const script = event.target;
-    if (script instanceof HTMLScriptElement && script.type === 'module' && !ready && !storageBlocked) {
+    if (!ready && script instanceof HTMLScriptElement && script.type === 'module') {
       void recoverApplication(true);
     }
   }, true);
-  // A fast module failure may predate this async script. Once deferred
-  // modules have finished, a completely empty root warrants an early retry.
+  // The async boot script can miss an early module error. Don't wait for
+  // window.load, which also waits for optional third-party scripts.
   const checkEmptyRoot = () => setTimeout(() => {
-    if (!ready && !storageBlocked && !root?.childElementCount) void recoverApplication(true);
+    if (!ready && !failed && !root.childElementCount && stylesReady()) void recoverApplication(true);
   }, 1500);
-  if (document.readyState === 'complete') checkEmptyRoot();
-  else window.addEventListener('load', checkEmptyRoot, { once: true });
-  // Recover a stalled boot automatically, with a bounded reload count. Keep
-  // the manual button for a server that cannot be reached yet.
+  if (parsed) checkEmptyRoot();
+  else {
+    document.addEventListener('DOMContentLoaded', checkEmptyRoot, { once: true });
+    window.addEventListener('load', checkEmptyRoot, { once: true });
+  }
   setTimeout(() => {
-    if (ready || rootHasContent() || !bootStatus) return;
-    if (storageBlocked) {
-      setBootStatus('مرورگر اجازهٔ ذخیره‌سازی نمی‌دهد. دسترسی داده‌های سایت را فعال کن یا کمد را در مرورگر دیگری باز کن.', false);
-      recovery.style.display = 'flex';
-    } else setBootStatus('در حال آماده‌سازی کمد…');
+    if (done() || failed) return;
+    if (storageBlocked) void recoverApplication(true);
+    else setBootStatus('در حال آماده‌سازی کمد…');
   }, 3000);
   setTimeout(() => {
-    if (ready || rootHasContent() || !bootStatus) return;
-    if (!storageBlocked) void recoverApplication(true);
-  }, 40000);
-  setTimeout(() => {
-    if (!ready && !rootHasContent() && !recovering && recovery) recovery.style.display = 'flex';
+    if (!done() && !failed) setBootStatus('در حال آماده‌سازی کمد…', true, true);
   }, 12000);
-  window.addEventListener('online', () => { if (!ready && recovery.style.display === 'flex' && !rootHasContent()) void recoverApplication(true); });
-  recovery?.addEventListener('click', () => void recoverApplication());
 })();
+
+}

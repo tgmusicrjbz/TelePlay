@@ -28,7 +28,10 @@ const PublicSharePage = lazy(() => import('./components/PublicSharePage'));
 const FileBrowser = lazy(() => import('./components/FileBrowser'));
 const GroupCabinetPage = lazy(() => import('./components/GroupCabinetPage'));
 
-function LazyFallback(){return <div data-komod-boot="" dir="rtl" className="fixed inset-x-0 bottom-5 z-[400] mx-auto flex w-fit items-center gap-2 rounded-2xl border border-white/10 bg-dark-900/95 px-4 py-3 text-xs text-dark-200 shadow-2xl"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-300 border-t-transparent"/>در حال آماده‌سازی…</div>}
+// Only the route can hold startup open. A background overlay (for example
+// restoring a player) must never cause a working library to be reloaded.
+function LazyFallback({overlay=false}:{overlay?:boolean}){
+    return <div data-komod-boot={overlay?undefined:''} data-overlay-loading={overlay?'':undefined} role="status" dir="rtl" className="fixed inset-x-0 bottom-5 z-[400] mx-auto flex w-fit items-center gap-2 rounded-2xl border border-white/10 bg-dark-900/95 px-4 py-3 text-xs text-dark-200 shadow-2xl"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-300 border-t-transparent"/>در حال آماده‌سازی…</div>}
 
 function DeferredOverlays() {
     const previewFile = useAppStore(state => state.previewFile);
@@ -39,12 +42,12 @@ function DeferredOverlays() {
     const playlistFile = useAppStore(state => state.playlistFile);
     const playlistFiles = useAppStore(state => state.playlistFiles);
     return <>
-        <Suspense fallback={<LazyFallback/>}><SheetPresence>{contextMenu && <GlobalContextMenu activeContextMenu={contextMenu}/>}</SheetPresence></Suspense>
-        {previewFile && <Suspense fallback={<LazyFallback/>}><MediaPlayer /></Suspense>}
-        {contentPreviewFile && <Suspense fallback={<LazyFallback/>}><ContentPreview /></Suspense>}
-        {(playlistFile || playlistFiles.length > 0) && <Suspense fallback={<LazyFallback/>}><AddToPlaylistDialog /></Suspense>}
-        {detailsFile && <Suspense fallback={<LazyFallback/>}><FileDetailsSheet /></Suspense>}
-        {aiToolsFile && <Suspense fallback={<LazyFallback/>}><FileAIToolsModal /></Suspense>}
+        <Suspense fallback={<LazyFallback overlay/>}><SheetPresence>{contextMenu && <GlobalContextMenu activeContextMenu={contextMenu}/>}</SheetPresence></Suspense>
+        {previewFile && <Suspense fallback={<LazyFallback overlay/>}><MediaPlayer /></Suspense>}
+        {contentPreviewFile && <Suspense fallback={<LazyFallback overlay/>}><ContentPreview /></Suspense>}
+        {(playlistFile || playlistFiles.length > 0) && <Suspense fallback={<LazyFallback overlay/>}><AddToPlaylistDialog /></Suspense>}
+        {detailsFile && <Suspense fallback={<LazyFallback overlay/>}><FileDetailsSheet /></Suspense>}
+        {aiToolsFile && <Suspense fallback={<LazyFallback overlay/>}><FileAIToolsModal /></Suspense>}
     </>;
 }
 
@@ -225,7 +228,7 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
         finally{setTelegramOtpBusy(false)}
     };
     if(pendingInitData)return <div className="flex min-h-screen items-center justify-center bg-dark-950 p-4" dir="rtl"><form onSubmit={submitTelegramOtp} className="glass-card w-full max-w-sm p-6 text-center"><h1 className="text-lg font-bold">تأیید دومرحله‌ای</h1><p className="mt-2 text-xs leading-6 text-dark-400">کد ۶ رقمی برنامهٔ تأیید را برای ورود با تلگرام وارد کن.</p><input dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={telegramOtp} onChange={event=>setTelegramOtp(event.target.value.replace(/\D/g,'').slice(0,6))} className="input mt-5 w-full text-center font-mono tracking-[.35em]" placeholder="کد ۶ رقمی"/><button disabled={telegramOtp.length!==6||telegramOtpBusy} className="btn-primary mt-3 min-h-11 w-full disabled:opacity-40">{telegramOtpBusy?'در حال بررسی…':'تأیید و ورود'}</button>{telegramOtpError&&<p className="mt-3 text-xs text-red-300">{telegramOtpError}</p>}</form></div>;
-    if (!ready) return <div className="flex min-h-screen items-center justify-center bg-dark-950" dir="rtl"><div className="text-center"><div className="mx-auto mb-4 h-11 w-11 animate-spin rounded-full border-2 border-white/10 border-t-primary-400"/><p className="text-sm text-dark-300">در حال هماهنگ‌کردن حساب تلگرام…</p></div></div>;
+    if (!ready) return <div data-komod-boot="" className="flex min-h-screen items-center justify-center bg-dark-950" dir="rtl"><div className="text-center"><div className="mx-auto mb-4 h-11 w-11 animate-spin rounded-full border-2 border-white/10 border-t-primary-400"/><p className="text-sm text-dark-300">در حال هماهنگ‌کردن حساب تلگرام…</p></div></div>;
     return <>{children}</>;
 }
 

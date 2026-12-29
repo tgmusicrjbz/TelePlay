@@ -724,7 +724,7 @@ export default function FileBrowser() {
         activeSection==='files' && contentScope!=='files' && fileTypeFilter.length===0);
     // When the default drawer is flattened into the root, files and packs must
     // use the same effective location. Otherwise the «pack» filter looks empty.
-    const { data: packs = emptyPacks, isLoading: packsLoading, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery),
+    const { data: packs = emptyPacks, isLoading: packsLoading, error: packsError, refetch: refetchPacks } = usePacks(effectiveSearchQuery ? null : effectiveFolderId, Boolean(effectiveSearchQuery),
         !activeWorkspaceId && (showCreatePack || (activeSection==='files' && (contentScope!=='folders'||packFilterActive) && (!fileTypeFilter.length||packFilterActive)))
         && (currentFolderId!==null || rootFilesMode!=='files' || !!rootFolders));
     const filterText = searchQuery.trim().toLocaleLowerCase('fa');
@@ -1566,6 +1566,10 @@ export default function FileBrowser() {
     const shownFolderCount = showFolders ? visibleFolders?.length || 0 : 0;
     const shownPackCount = showPacks ? visiblePacks.length : 0;
     const shownFileCount = showFiles ? displayFiles?.length || 0 : 0;
+    const libraryError = Boolean((showFiles && filesError) || (showFolders && foldersError)
+        || (showPacks && packsError) || (hiddenOnly && folderTreeError));
+    const retryLibrary = () => queryClient.refetchQueries({ type:'active', predicate:query=>
+        query.state.status==='error' && ['files','folders','folderTree','packs'].includes(String(query.queryKey[0])) },{cancelRefetch:false});
     const transcriptFileIds = useMemo(() => new Set((globalSTTJobs || [])
         .filter(job => job.state === 'done' && (job.content || job.file_id))
         .map(job => job.source_file_id)), [globalSTTJobs]);
@@ -2183,7 +2187,7 @@ export default function FileBrowser() {
                                 </>
                             )}
                         </div>
-                    ) : (isLoading || filesFetching || foldersLoading || (hiddenOnly && folderTreeLoading)) && shownFolderCount+shownPackCount+shownFileCount===0 ? (
+                    ) : (isLoading || filesFetching || foldersLoading || (showPacks && packsLoading) || (hiddenOnly && folderTreeLoading)) && shownFolderCount+shownPackCount+shownFileCount===0 ? (
                         <div role="status" aria-live="polite" className="mx-auto w-full max-w-7xl animate-fade-in"><p className="mb-3 text-center text-xs text-dark-400">در حال بارگذاری محتویات کشو…</p><div aria-hidden="true" className={cabinetItemsLayout}>
                             {[...Array(10)].map((_, i) => (
                                 <div key={i} className={`bg-dark-800/50 rounded-xl animate-pulse ${viewMode==='list'?'h-16':'aspect-video'}`}></div>
@@ -2192,7 +2196,11 @@ export default function FileBrowser() {
                     ) : (
                         <>
                              {/* Unified View */}
-                             {shownFolderCount + shownPackCount + shownFileCount > 0 ? (
+                            {libraryError && !vaultAccessError && <div role="alert" className="mx-auto mb-3 flex max-w-7xl flex-wrap items-center justify-center gap-3 rounded-2xl bg-dark-900/65 p-3 text-sm text-dark-200">
+                                دریافت کامل فهرست ممکن نشد.
+                                <button className="btn-secondary min-h-11" onClick={()=>void retryLibrary()}>تلاش دوباره</button>
+                            </div>}
+                            {shownFolderCount + shownPackCount + shownFileCount > 0 ? (
                                 <div className="mx-auto max-w-7xl pb-20">
                                     {splitDrawerContents && <h2 className="mb-3 text-sm font-semibold text-dark-300">کشوها</h2>}
                                     <div className={cabinetItemsLayout}>
@@ -2206,7 +2214,7 @@ export default function FileBrowser() {
                                     </section>}
 
                                 </div>
-                            ) : (
+                            ) : libraryError ? null : (
                                 <EmptyState
                                     className="mx-auto w-full max-w-7xl animate-fade-in"
                                     icon={hiddenOnly ? <EyeOff /> : contentScope === 'folders' ? <FolderIcon /> : <Search />}

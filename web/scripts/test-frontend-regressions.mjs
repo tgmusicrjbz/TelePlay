@@ -103,6 +103,113 @@ async function verifyStyledStartup(indexSource, bootSource, bootStyles) {
     }
 }
 
+async function verifyStartupRecovery(html, source, css) {
+    const launch = (query = '', late = false) => {
+        const { window } = new JSDOM(html, { runScripts: 'outside-only', url: 'https://komod.test/' + query });
+        const { document } = window;
+        const root = document.getElementById('root');
+        const status = document.getElementById('komod-startup-status');
+        const retry = document.getElementById('komod-recovery');
+        const style = document.createElement('style');
+        style.textContent = css;
+        document.head.appendChild(style);
+        if (late) {
+            Object.defineProperty(document, 'readyState', { value: 'interactive' });
+            window.performance.getEntriesByType = () => [{ domContentLoadedEventStart: 100 }];
+        }
+        const timers = new Map();
+        window.setTimeout = (callback, delay) => { timers.set(callback, delay); return callback; };
+        window.clearTimeout = callback => timers.delete(callback);
+        const tick = async delay => {
+            const task = [...timers].find(([, ms]) => ms === delay)?.[0];
+            assert.ok(task, 'expected timer for ' + delay);
+            timers.delete(task);
+            task();
+            await new Promise(resolve => setImmediate(resolve));
+        };
+        window.eval(source);
+        return { window, root, status, retry, tick, timers };
+    };
+
+    {
+        const { window, tick } = launch('', true);
+        try {
+            let probes = 0;
+            window.fetch = async () => { probes++; return { ok: false }; };
+            await tick(1500);
+            assert.equal(probes, 1, 'a failed entry predating boot.js is detected before window.load');
+        } finally { window.close(); }
+    }
+    {
+        const { window, root, status, retry, tick } = launch();
+        try {
+            let signal;
+            window.fetch = (_, options) => { signal = options.signal; return new Promise(() => {}); };
+            root.innerHTML = '<div data-komod-boot>Loading</div>';
+            await tick(3000);
+            assert.equal(window.getComputedStyle(root.firstChild).display, 'none', 'only one initial spinner');
+            assert.equal(status.style.display, 'flex');
+            await tick(12000);
+            assert.ok(!retry.hidden && status.contains(retry));
+            await tick(20000);
+            assert.ok(signal && !signal.aborted);
+            root.innerHTML = '<main>Ready</main>';
+            await Promise.resolve();
+            assert.ok(signal.aborted, 'a late mount cancels recovery');
+            assert.equal(status.style.display, 'none');
+            root.innerHTML = '<div data-komod-boot>Later navigation</div>';
+            assert.notEqual(window.getComputedStyle(root.firstChild).display, 'none');
+        } finally { window.close(); }
+    }
+    {
+        const { window, root, status, retry, tick, timers } = launch();
+        try {
+            let probes = 0;
+            window.fetch = async () => { probes++; throw new Error('unreachable'); };
+            Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: false });
+            root.innerHTML = '<div data-komod-boot></div>';
+            window.dispatchEvent(new window.Event('komod-startup-error', { cancelable: true }));
+            await Promise.resolve();
+            assert.equal(probes, 0);
+            Object.defineProperty(window.navigator, 'onLine', { value: true });
+            window.dispatchEvent(new window.Event('online'));
+            window.dispatchEvent(new window.Event('online'));
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(probes, 1, 'concurrent events share one recovery');
+            await tick(2000);
+            await tick(5000);
+            await tick(10000);
+            assert.equal(probes, 4);
+            assert.ok(!retry.hidden && status.querySelector('.komod-boot-spinner').style.display === 'none');
+            assert.ok(![...timers.values()].some(ms => [2000,5000,10000,20000].includes(ms)));
+        } finally { window.close(); }
+    }
+    {
+        const {window, root, tick}=launch('?recover=123&recover_reset=1&tab=files#item');
+        try {
+            root.innerHTML='<main>Ready</main><div data-overlay-loading></div>';
+            await Promise.resolve();
+            assert.ok(!root.hasAttribute('data-starting'), 'a deferred overlay cannot stall the workspace');
+            await tick(30000);
+            assert.equal(window.location.search,'?tab=files');
+            assert.equal(window.location.hash,'#item');
+        } finally { window.close(); }
+    }
+    {
+        const { window, retry, tick } = launch('?recover=123');
+        try {
+            let probes = 0;
+            window.fetch = async () => { probes++; return { ok: false }; };
+            await tick(20000);
+            window.dispatchEvent(new window.Event('online'));
+            assert.equal(probes, 0, 'automatic recovery cannot loop after reload');
+            assert.equal(retry.hidden, false);
+            retry.click();
+            assert.equal(probes, 1, 'explicit retry is still available');
+        } finally { window.close(); }
+    }
+}
+
 await verifyCompactClasses();
 
 const vite = await createServer({
@@ -136,7 +243,7 @@ try {
     assert.equal(bootSource.includes('/index.html?recover_probe='), true, 'manual recovery must verify the application shell when health checks are slow');
     assert.equal(bootSource.includes('راه‌اندازی بیشتر از معمول طول کشیده؛ اتصال سرور یا VPN را بررسی کن.'), false, 'slow startup alone must not be mislabeled as an internet or VPN failure');
     assert.equal(workerSource.includes("url.searchParams.has('recover')"), true, 'manual recovery navigation must get a chance to bypass a stale cached shell');
-    assert.equal(bootSource.includes('new MutationObserver(() => { if (rootHasContent()) finishReady(); })'), true, 'startup status must disappear as soon as React renders');
+    await verifyStartupRecovery(indexSource, bootSource, bootStyles);
     assert.equal(workerSource.includes('}).then(() => self.skipWaiting())'), false, 'an update must not activate and reload an active player without confirmation');
     await verifyStyledStartup(indexSource, bootSource, bootStyles);
     const downloadActionIndex = contextMenuSource.indexOf('<ActionTile icon={<Download/>} label="دانلود"');

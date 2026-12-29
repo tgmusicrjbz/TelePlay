@@ -28,7 +28,8 @@ export async function originIsReachable(timeout = 5000): Promise<boolean> {
         });
         if (!response.ok) return false;
         const html = await response.text();
-        return html.includes('id="root"') && html.includes('/boot.js');
+        return response.status===200 && html.includes('id="root"') && html.includes('/boot.js')
+            && html.includes('type="module"') && html.includes('</html>');
     } catch {
         return false;
     } finally {

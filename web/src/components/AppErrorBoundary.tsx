@@ -1,7 +1,7 @@
 import React from 'react';
 import { recoverApplication } from '../lib/appRecovery';
 
-type State = { failed: boolean; errorId: string; recovering: 'retry'|'reset'|null };
+type State = { failed: boolean; errorId: string; recovering: 'startup'|'retry'|'reset'|null };
 
 export default class AppErrorBoundary extends React.Component<React.PropsWithChildren, State> {
     state: State = { failed: false, errorId: '', recovering: null };
@@ -15,8 +15,12 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
         // One automatic retry per navigation. Resetting local preferences
         // is reserved for an explicit user action.
         const params = new URLSearchParams(window.location.search);
-        if (!params.has('recover') && navigator.onLine && localStorage.getItem('komod-force-offline') !== '1') {
-            this.recover();
+        if (!params.has('recover') && localStorage.getItem('komod-force-offline') !== '1') {
+            // An initial lazy import can fail before the workspace mounts.
+            // Let the boot script verify connectivity and own the only retry.
+            const failure = new Event('komod-startup-error', { cancelable: true });
+            if (!window.dispatchEvent(failure)) this.setState({ recovering: 'startup' });
+            else if (navigator.onLine) this.recover();
         }
         const token=localStorage.getItem('access_token');
         if(!token)return;
@@ -37,10 +41,11 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
 
     render() {
         if (!this.state.failed) return this.props.children;
+        if (this.state.recovering === 'startup') return <div data-komod-boot="" />;
         if (this.state.recovering) return <main className="flex min-h-dvh items-center justify-center bg-dark-950" aria-busy="true"><span aria-label="در حال باز کردن برنامه" className="h-9 w-9 animate-spin rounded-full border-2 border-primary-400 border-t-transparent"/></main>;
         const offline = !navigator.onLine || localStorage.getItem('komod-force-offline') === '1';
         return (
-            <main dir="rtl" className="flex min-h-dvh items-center justify-center bg-dark-950 p-5 text-white">
+            <main data-komod-error="" dir="rtl" className="flex min-h-dvh items-center justify-center bg-dark-950 p-5 text-white">
                 <section className="w-full max-w-md rounded-3xl border border-white/10 bg-dark-900 p-6 text-center shadow-2xl">
                     <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-500/15 text-2xl">{offline ? '📴' : '🧰'}</div>
                     <h1 className="text-lg font-bold">{offline ? 'این بخش آفلاین آماده نشد' : 'این بخش درست باز نشد'}</h1>

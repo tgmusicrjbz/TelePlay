@@ -31,3 +31,15 @@ html #root {
   --komod-shell-styles: ready;
   visibility: visible;
 }
+
+/* The shell owns initial loading. Suspense still works on later navigations
+   and when the independent boot script is unavailable. */
+#root[data-starting] [data-overlay-loading],
+#root[data-starting] [data-komod-boot] {
+  display: none !important;
+}
+
+
+/* The link still works if both the stylesheet and the early boot script fail,
+   even when the JS entry has already put hidden content in the root. */
+html #root:not(:empty) ~ #komod-reload { display: none; }

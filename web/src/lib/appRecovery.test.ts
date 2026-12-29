@@ -24,9 +24,14 @@ describe('application recovery', () => {
         vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
             const url = String(input);
             if (url.startsWith('/health')) return new Response('', { status: 503 });
-            return new Response('<!doctype html><div id="root"></div><script src="/boot.js"></script>', { status: 200 });
+            return new Response('<!doctype html><html><div id="root"></div><script src="/boot.js"></script><script type="module" src="/assets/index-test.js"></script></html>', { status: 200 });
         });
         expect(await originIsReachable(100)).toBe(true);
+    });
+
+    it('rejects a truncated shell before resetting the working cache',async()=>{
+        vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response('<div id="root"></div><script src="/boot.js"></script>'));
+        expect(await originIsReachable(100)).toBe(false);
     });
 
     it('rejects a proxy login page even if health is green', async () => {

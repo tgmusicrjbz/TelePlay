@@ -634,6 +634,7 @@ export const useFiles = (folderId?: number | null, fileType?: string, search?: s
             const cacheKey = cacheable ? snapshotKey() : undefined;
             if(offlineRequested()) return (cacheKey?readJsonCache<FileListResponse>(cacheKey):undefined) || {files:[],total:0,page,per_page:50,search_mode:'exact' as const,suggestions:[]};
             const { data } = await api.get<FileListResponse>('/files', { params, signal });
+            if (!validFilePage(data)) throw new Error('پاسخ فهرست فایل‌ها ناقص است.');
             if(cacheKey)writeJsonCache(cacheKey,data);
             return data;
         },
@@ -1094,7 +1095,7 @@ export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = f
                         params:{folder_sort:sort, file_sort:firstPageSort}, signal,
                     });
                     if (signal.aborted) throw new axios.CanceledError();
-                    if (!Array.isArray(data?.folders) || !Array.isArray(data.page?.files)) throw new Error('Invalid library response');
+                    if (!validLibraryRows(data?.folders) || !validFilePage(data.page)) throw new Error('Invalid library response');
                     const key = [data.folder_id, undefined, undefined, 1, firstPageSort, false, false, false, false, false] as const;
                     client.setQueryData(['files', ...key], data.page);
                     writeJsonCache(libraryFileCacheKey(...key), data.page);
@@ -1106,6 +1107,7 @@ export const useFolders = (parentId?: number | null, sort = '', favoriteOnly = f
                 }
             }
             const { data } = await api.get<Folder[]>('/folders', { params, signal });
+            if (!validLibraryRows(data)) throw new Error('پاسخ فهرست کشوها ناقص است.');
             writeJsonCache(cacheKey,data);
             return data;
         },
@@ -1123,6 +1125,7 @@ export const useFolderTree = (includeHidden = false, enabled = true, mediaOnly =
             const cacheKey = snapshotKey();
             if(offlineRequested()) return readJsonCache<Folder[]>(cacheKey)||[];
             const { data } = await api.get<Folder[]>('/folders/tree', { params: { include_hidden:includeHidden||undefined, media_only:mediaOnly||undefined }, signal });
+            if (!validLibraryRows(data)) throw new Error('پاسخ فهرست کشوها ناقص است.');
             writeJsonCache(cacheKey,data);
             return data;
         },
@@ -1291,7 +1294,7 @@ export const useClearMediaStudioHistory=()=>{const client=useQueryClient();retur
 
 const packCacheScope = () => localStorage.getItem('komod-active-workspace') || cachedCurrentUser()?.id || 'guest';
 const packCacheKey = (parentFolderId:number|null,allFolders:boolean) => `komod-packs:${packCacheScope()}:${allFolders?'all':parentFolderId??'root'}`;
-const readPackCache = (key:string):PackSummary[]|undefined => { try { const raw=localStorage.getItem(key); return raw?JSON.parse(raw) as PackSummary[]:undefined } catch { return undefined } };
+const readPackCache = (key:string) => readJsonCache<PackSummary[]>(key);
 export const usePacks = (parentFolderId: number | null, allFolders = false, enabled = true) => {
     const snapshotKey = () => packCacheKey(parentFolderId,allFolders);
     return useQuery<PackSummary[]>({
@@ -1302,7 +1305,12 @@ export const usePacks = (parentFolderId: number | null, allFolders = false, enab
         queryFn: async () => {
             const cacheKey = snapshotKey();
             if(!isEffectivelyOnline())return readPackCache(cacheKey)||[];
-            try { const data=(await api.get<PackSummary[]>('/packs',{params:{parent_folder_id:parentFolderId??undefined,all_folders:allFolders||undefined}})).data;try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch{/* storage unavailable */}return data }
+            try {
+                const {data}=await api.get<PackSummary[]>('/packs',{params:{parent_folder_id:parentFolderId??undefined,all_folders:allFolders||undefined}});
+                if (!validLibraryRows(data)) throw new Error('پاسخ فهرست جعبه‌ها ناقص است.');
+                writeJsonCache(cacheKey,data);
+                return data;
+            }
             catch(error){const cached=readPackCache(cacheKey);if(cached)return cached;throw error}
         },
     });
@@ -1392,13 +1400,19 @@ const libraryFolderCacheKey = (parentId?:number|null,sort='',favoriteOnly=false,
 const libraryFolderTreeCacheKey = (includeHidden=false) => `komod-folder-tree:${playlistCacheScope()}:${Number(includeHidden)}`;
 const playlistCatalogCacheKey = () => `komod-playlists:${playlistCacheScope()}`;
 const playlistDetailCacheKey = (id: number) => `komod-playlist:${playlistCacheScope()}:${id}`;
+// A reverse proxy can serve its login page with HTTP 200. Never let an
+// invalid response replace the last usable snapshot or reach the renderer.
+const validLibraryRows = (rows:unknown) => Array.isArray(rows) && rows.every(item=>Number.isInteger(item?.id));
+const validFilePage = (page:FileListResponse) => validLibraryRows(page?.files)
+    && page.files.every(file=>typeof file.file_name==='string') && page.page>0 && page.per_page>0 && page.total>=0;
+
 const readJsonCache = <T>(key: string): T | undefined => {
     try {
         const raw = localStorage.getItem(key);
         if (!raw) return undefined;
         const data = JSON.parse(raw);
-        if (key.startsWith('komod-files:') && !Array.isArray(data?.files)) return undefined;
-        if (/^komod-(folders|folder-tree|playlists):/.test(key) && !Array.isArray(data)) return undefined;
+        if (key.startsWith('komod-files:') && !validFilePage(data)) return undefined;
+        if (/^komod-(folders|folder-tree|packs|playlists):/.test(key) && !validLibraryRows(data)) return undefined;
         return data as T;
     } catch { return undefined; }
 };
@@ -1756,7 +1770,11 @@ export const useTagSettings = (enabled=true) => useQuery<TagSettings>({
 export const useSavedFilters = (enabled=true) => useQuery<SavedFilter[]>({
     enabled,
     queryKey: ['saved-filters'],
-    queryFn: async () => (await api.get<SavedFilter[]>('/accounts/saved-filters')).data,
+    queryFn: async () => {
+        const {data}=await api.get<SavedFilter[]>('/accounts/saved-filters');
+        if (!Array.isArray(data)) throw new Error('پاسخ فیلترها ناقص است.');
+        return data;
+    },
 });
 
 export const useUpdateSavedFilters = () => {
