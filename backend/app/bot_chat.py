@@ -51,12 +51,19 @@ async def clear_private_chat(client, chat_id: int, through: int | None = None) -
     if through is not None:
         scope.append(Receipt.message_id <= through)
     async with async_session() as db:
-        # A direct STT request reads the original instead of archiving a copy.
-        active = await db.scalars(select(ProcessingJob.payload_json).join(User).where(
-            User.telegram_id == chat_id, ProcessingJob.kind == "stt",
+        # Direct conversions and pending save choices still need their messages.
+        active = await db.execute(select(ProcessingJob.kind, ProcessingJob.payload_json).join(User).where(
+            User.telegram_id == chat_id, ProcessingJob.kind.in_(("stt","tts","speech_review")),
             ProcessingJob.state.notin_(TERMINAL_STATES),
         ))
-        protected = {load_json_object(payload).get("private_message_id") for payload in active}
+        protected = set()
+        for kind, raw in active:
+            payload = load_json_object(raw)
+            if kind == "speech_review":
+                protected.update(payload.get(field) for field in ("source_id", "out_id", "panel"))
+            else:
+                protected.add(payload.get("private_message_id"))
+                protected.add((payload.get("bot_review") or {}).get("source_id"))
         ids = list(await db.scalars(select(Receipt.message_id).where(*scope).order_by(Receipt.message_id)))
         waiting = len(protected.intersection(ids))
         ids = [mid for mid in ids if mid not in protected]

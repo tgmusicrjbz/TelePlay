@@ -20,7 +20,6 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from urllib.parse import urlencode
 import os
 
-import logging
 logging.getLogger("pyrogram").setLevel(logging.INFO)
 
 from .config import get_settings
@@ -30,6 +29,7 @@ from .downloader import link_importer
 from .drive_importer import drive_importer
 from .drive_exporter import drive_exporter
 from .tts import tts_queue
+from . import speech_review
 from .stt import stt_queue
 from .monitoring import source_monitor_service, telegram_monitor_pool
 from .media_studio import media_studio
@@ -186,6 +186,10 @@ async def start_dependent_workers() -> None:
     # Recovery also supports users who configured only personal Gemini keys.
     await tts_queue.start()
     await stt_queue.start()
+    try:
+        await speech_review.recover()
+    except Exception:
+        logger.exception("Could not resume Telegram speech questions")
     if telegram_monitor_pool.available:
         try:
             await telegram_monitor_pool.start()
@@ -261,6 +265,7 @@ async def lifespan(app: FastAPI):
             await link_importer.stop()
             await tts_queue.stop()
             await stt_queue.stop()
+            await speech_review.stop()
             await stop_telegram_client()
             logger.info("Telegram client stopped")
 

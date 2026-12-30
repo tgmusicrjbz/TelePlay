@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from .telegram import tg_client, forward_to_storage_channel, delete_from_storage_channel
-from . import telegram
+from . import telegram, speech_review
 from .routers.folders import ensure_default_folder, resolve_incoming_folder
 from .database import async_session
 from .models import User, File, Folder, LoginCode, Playlist, PlaylistItem, BotUserState, TelegramDestination, TelegramGroupSettings, GroupCabinet, GroupCabinetItem, GroupCabinetMember, AppSetting, ProcessingJob
@@ -78,9 +78,9 @@ review_upload_modes: dict[int, bool] = {}
 link_delivery_modes: dict[int, str] = {}
 stt_ask_prompt_modes: dict[int, bool] = {}
 link_notify_modes: dict[int, bool] = {}
-tts_prompts: dict[int, tuple[int, float]] = {}
+tts_prompts: dict[int, tuple[int, float, str | None]] = {}
 pending_stt_modes: dict[int, str] = {}
-pending_stt_inline_prompts: dict[int, str] = {}
+pending_stt_inline_prompts: dict[int, str | None] = {}
 pending_private_stt_prompts: dict[int, tuple[int, str, datetime, dict]] = {}
 pending_group_actions: dict[tuple[int, int], tuple[str, datetime] | tuple[str, datetime, int] | tuple[str, datetime, int | None, int]] = {}
 pending_private_deliveries: dict[int, tuple[int, dict, float]] = {}
@@ -1075,7 +1075,9 @@ def cancel_request(uid, chat):
 async def cancel_command(client, message):
     if message.from_user:
         cancel_request(message.from_user.id, message.chat.id)
-        await reply_to_request(message, "انتظار برای ورودی لغو شد.",
+        if message.chat.id == message.from_user.id:
+            await speech_review.cancel(client,message.from_user.id)
+        await reply_to_request(message, "✖️ درخواست‌های در انتظار پاسخ لغو شدن.",
                                reply_markup=main_menu_keyboard(message.chat.id) if message.chat.id > 0 else None)
     message.stop_propagation()
 
@@ -1143,7 +1145,7 @@ def list_action_rows(telegram_id: int, target: str) -> list[list[InlineKeyboardB
         count = to_persian_digits(str(len(batch_selections.get(telegram_id, set()))))
         if not batch_selections.get(telegram_id):
             return [[button("لغو انتخاب", "batch_cancel")]]
-        return [[button(f"انتقال {count} فایل", "batch_move:0"), button("ویرایش مشترک", "batch_edit")],
+        return [[button(f"انتقال {count} فایل", "batch_move:0"), button("✏️ ویرایش مشترک", "batch_edit")],
                 [button("لغو انتخاب", "batch_cancel")], [button(f"حذف {count} فایل", "batch_delete", danger=True)]]
     return [[InlineKeyboardButton("☑️ انتخاب گروهی", callback_data=f"batch_start:{target}"), InlineKeyboardButton("↕️ مرتب‌سازی", callback_data=f"sort_open:{target}")]]
 
@@ -1228,7 +1230,7 @@ def remember_list(message, uid, target):
 
 
 async def prompt_search(client, panel, uid, refine=False):
-    prompt = await panel.reply("نام یا بخشی از توضیح را بفرست. مثلاً «جلسهٔ سوم»", reply_markup=input_keyboard())
+    prompt = await panel.reply("🔎 دنبال چی می‌گردی؟ اسم فایل یا بخشی از توضیحش رو بفرست.", reply_markup=input_keyboard())
     try:
         reply, action = await wait_for_input(client, panel.chat.id, uid, prompt, timeout=90)
         if action or not reply or not reply.text:
@@ -1319,7 +1321,7 @@ async def render_folder_page(message: Message, telegram_id: int, parent_id: int 
         text += "\nبا این فیلتر موردی پیدا نشد." if selected_types else "\nهنوز موردی در این مسیر نیست."
         buttons = [[b for b in row if not (b.callback_data or "").startswith("batch_start:")] for row in buttons]
         if selected_types:
-            buttons.insert(0,[button("پاک کردن فیلتر","reset_library")])
+            buttons.insert(0,[button("🧹 پاک کردن فیلتر","reset_library")])
     origin = panel_history[telegram_id, getattr(message, "id", None)].get("origin")
     if origin and parent:
         buttons.append([button("بازگشت به نتایج", origin)])
@@ -1357,7 +1359,7 @@ async def render_root_files(message: Message, telegram_id: int, page: int = 0) -
     if not total:
         text += "\nبا این فیلتر موردی پیدا نشد." if selected_types else "\nفایلی بیرون از کشوها نیست."
         if selected_types:
-            buttons.insert(0, [button("پاک کردن فیلتر", "reset_library")])
+            buttons.insert(0, [button("🧹 پاک کردن فیلتر", "reset_library")])
     await safe_edit(message, text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
@@ -1389,7 +1391,7 @@ async def render_recent_files(message: Message, telegram_id: int, page: int = 0)
     if not total:
         if selected_types:
             text += "\nبا این فیلتر موردی پیدا نشد."
-            buttons.insert(0, [button("پاک کردن فیلتر", "reset_library")])
+            buttons.insert(0, [button("🧹 پاک کردن فیلتر", "reset_library")])
         else:
             text += "\nکمد خالی است. فایل بفرست یا ورودی‌های منتظر تأیید را بررسی کن."
             buttons.insert(0, [inbox_button(telegram_id)])
@@ -1402,7 +1404,7 @@ def type_filter_keyboard(selected: set[str], context: str, include_folder: bool 
                       f"{context}_filter_toggle:{item}") for item in types]
     return keyboard(*[options[i:i+2] for i in range(0,len(options),2)],
                     [button("همهٔ نوع‌ها", f"{context}_filter_clear")],
-                    [button("اعمال فیلتر", f"{context}_filter_apply"), button("انصراف", f"{context}_filter_cancel")])
+                    [button("اعمال فیلتر", f"{context}_filter_apply"), button("↩️ انصراف", f"{context}_filter_cancel")])
 
 
 def search_type_keyboard(telegram_id=None):
@@ -1453,7 +1455,7 @@ async def render_search_results(message: Message, telegram_id: int, page: int = 
     if not total:
         text += "\nنتیجه‌ای پیدا نشد. عبارت یا نوع را تغییر بده."
         if selected_types:
-            buttons.insert(0, [button("پاک کردن فیلتر", "reset_search")])
+            buttons.insert(0, [button("🧹 پاک کردن فیلتر", "reset_search")])
     await message.edit(text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
@@ -1495,28 +1497,28 @@ def file_detail_keyboard(file: File, back_callback: str = "files:0") -> InlineKe
         InlineKeyboardButton("⬇️ دانلود", url=f"{settings.web_base_url}/l/{download_token}"),
     ]]
     if file.description and truncate_description(file.description) != file.description.strip():
-        rows.append([button("متن کامل", f"fulltext:{file.id}:0")])
+        rows.append([button("📄 متن کامل", f"fulltext:{file.id}:0")])
     if file.file_type in ("audio", "video"):
         rows.append([
             InlineKeyboardButton("📝 استخراج متن", callback_data=f"filestt:{file.id}"),
             InlineKeyboardButton("🎧 پلی‌لیست", callback_data=f"fileplaylist:{file.id}:0"),
         ])
     rows.extend([
-        [button("مدیریت فایل", f"filemore:{file.id}")],
+        [button("🛠️ مدیریت فایل", f"filemore:{file.id}")],
         [InlineKeyboardButton("↩️ نتایج جست‌وجو" if back_callback.startswith("search:") else "↩️ بازگشت", callback_data=back_callback)],
     ])
     return InlineKeyboardMarkup(rows)
 
 
 def file_more_keyboard(file: File, telegram_id: int, back_callback: str = "files:0") -> InlineKeyboardMarkup:
-    share = button("لغو لینک عمومی", f"unsharefile:{file.id}", danger=True) if file.public_hash else button("ساخت لینک عمومی", f"sharefile:{file.id}")
+    share = button("🔒 لغو لینک عمومی", f"unsharefile:{file.id}", danger=True) if file.public_hash else button("🔗 ساخت لینک عمومی", f"sharefile:{file.id}")
     return keyboard(
-        [button("تغییر نام",f"renamefile:{file.id}"),button("انتقال",f"move:{file.id}")],
-        [button("توضیحات",f"filedesc:{file.id}"), button("تگ‌ها",f"saveedit:tags:{file.id}")],
-        [button("ارسال به گوگل درایو",f"drive_file:{file.id}")],
-        [button("نمایش لینک عمومی", f"sharefile:{file.id}")] if file.public_hash else [],
-        [share], [button("بازگشت",f"openfile:{file.id}"),button("خانه","home")],
-        [button("حذف فایل",f"delfile:{file.id}",danger=True)])
+        [button("✏️ تغییر نام",f"renamefile:{file.id}"),button("🗂️ انتقال",f"move:{file.id}")],
+        [button("📝 توضیحات",f"filedesc:{file.id}"), button("🏷️ تگ‌ها",f"saveedit:tags:{file.id}")],
+        [button("☁️ ارسال به گوگل درایو",f"drive_file:{file.id}")],
+        [button("🌐 نمایش لینک عمومی", f"sharefile:{file.id}")] if file.public_hash else [],
+        [share], [button("↩️ بازگشت",f"openfile:{file.id}"),button("🏠 خانه","home")],
+        [button("🗑️ حذف فایل",f"delfile:{file.id}",danger=True)])
 
 
 def file_detail_keyboard_for_user(file: File, telegram_id: int) -> InlineKeyboardMarkup:
@@ -1526,7 +1528,7 @@ def file_detail_keyboard_for_user(file: File, telegram_id: int) -> InlineKeyboar
 def receipt_keyboard(file_id, uid):
     if not show_file_actions.get(uid, True):
         return None
-    return keyboard([button("مشاهدهٔ فایل", f"openfile:{file_id}"), button("ویرایش", f"saveedit:edit:{file_id}")])
+    return keyboard([button("👁 مشاهدهٔ فایل", f"openfile:{file_id}"), button("✏️ ویرایش", f"saveedit:edit:{file_id}")])
 
 
 def post_upload_keyboard(file, telegram_id):
@@ -1539,16 +1541,16 @@ def save_editor_keyboard(file_id, file=None, edit=False):
     pending = file is None or file.pending_review
     if edit:
         return keyboard(
-            [control("تغییر نام", "name"), button("تغییر کشو", f"saveedit:folder:{file_id}:0")],
-            [control("تگ‌ها", "tags"), control("توضیحات", "description")],
-            [control("حذف تگ‌ها", "cleartags", danger=True)] if file.tags_json not in (None, "", "[]") else [],
-            [control("حذف توضیحات", "cleardescription", danger=True)] if file.description else [],
-            [control("بازگشت" if pending else "پایان ویرایش", "panel" if pending else "done")])
+            [control("✏️ تغییر نام", "name"), button("📂 تغییر کشو", f"saveedit:folder:{file_id}:0")],
+            [control("🏷️ تگ‌ها", "tags"), control("📝 توضیحات", "description")],
+            [control("🗑️ حذف تگ‌ها", "cleartags", danger=True)] if file.tags_json not in (None, "", "[]") else [],
+            [control("🗑️ حذف توضیحات", "cleardescription", danger=True)] if file.description else [],
+            [control("↩️ بازگشت" if pending else "پایان ویرایش", "panel" if pending else "done")])
     if not pending:
-        return keyboard([control("ویرایش مشخصات", "edit"), control("پایان ویرایش", "done")])
-    return keyboard([control("تأیید و ذخیره در کمد", "done", primary=True)],
-                    [button("تغییر کشو", f"saveedit:folder:{file_id}:0"), control("ویرایش مشخصات", "edit")],
-                    [control("حذف از صف", "cancel", danger=True)])
+        return keyboard([control("✏️ ویرایش مشخصات", "edit"), control("✅ پایان ویرایش", "done")])
+    return keyboard([control("✅ تأیید و ذخیره در کمد", "done", primary=True)],
+                    [button("📂 تغییر کشو", f"saveedit:folder:{file_id}:0"), control("✏️ ویرایش مشخصات", "edit")],
+                    [control("🗑️ حذف از صف", "cancel", danger=True)])
 
 
 def upload_batch_keyboard(token, count, more=False):
@@ -1556,9 +1558,9 @@ def upload_batch_keyboard(token, count, more=False):
         return keyboard([button("توضیح برای همه", f"savebatch:description:{token}")],
             [button("حذف توضیحات همه", f"savebatch:cleardescription:{token}", danger=True)],
             [button("حذف تگ‌های همه", f"savebatch:cleartags:{token}", danger=True)],
-            [button("بازگشت", f"savebatch:panel:{token}")])
+            [button("↩️ بازگشت", f"savebatch:panel:{token}")])
     return keyboard([button(f"تأیید {to_persian_digits(count)} فایل", f"savebatch:done:{token}", primary=True)],
-                    [button("بررسی جداگانه", f"savebatch:list:{token}"), button("ویرایش مشترک", f"savebatch:more:{token}")])
+                    [button("🔎 بررسی جداگانه", f"savebatch:list:{token}"), button("✏️ ویرایش مشترک", f"savebatch:more:{token}")])
 
 
 async def show_upload_batch(panel, token, action="panel"):
@@ -1572,22 +1574,22 @@ async def show_upload_batch(panel, token, action="panel"):
     if not files:
         await safe_edit(panel, "موردی برای بررسی باقی نمانده است.")
         return
-    text = f"{to_persian_digits(len(files))} فایل منتظر تأیید\nمقصد • {escape_markdown(location)}"
+    text = f"📥 {to_persian_digits(len(files))} فایل منتظر تأیید\n📍 مقصد • {escape_markdown(location)}"
     markup = upload_batch_keyboard(token, len(files), action == "more")
     if action == "list" or action.startswith("list:"):
         page = int(action.partition(":")[2] or 0)
         page = min(max(0, page), (len(files) - 1) // PAGE_SIZE)
         markup = keyboard(*[[button(short_name(f.file_name), f"review_one:{f.id}")] for f in files[page * PAGE_SIZE:(page+1) * PAGE_SIZE]],
                           pagination_row(f"savebatch:list:{token}", page, len(files)) if len(files) > PAGE_SIZE else [],
-                          [inbox_button(uid, "همهٔ ورودی‌ها")], [button("بازگشت", f"savebatch:panel:{token}")])
+                          [inbox_button(uid, "همهٔ ورودی‌ها")], [button("↩️ بازگشت", f"savebatch:panel:{token}")])
     await safe_edit(panel, text, reply_markup=markup)
 
 
 async def save_editor_text(file: File, db, *, group_context=False):
     folder = await db.get(Folder, file.folder_id) if file.folder_id else None
     destination = await folder_path(db, folder) if folder else "بیرون از کشو"
-    state = "منتظر تأیید تو" if file.pending_review else "در کمد خودت ذخیره شد" if group_context else "در کمد ذخیره شد"
-    lines = [f"**{state}**", display_filename(file.file_name), "کشو: " + escape_markdown(short_name(destination, 90))]
+    state = "⏳ منتظر تأیید تو" if file.pending_review else "✅ در کمد خودت ذخیره شد" if group_context else "✅ در کمد ذخیره شد"
+    lines = [f"**{state}**", display_filename(file.file_name), "📍 کشو: " + escape_markdown(short_name(destination, 90))]
     if file.file_size:
         lines.append(format_size(file.file_size) + (f" • {format_duration(file.duration)}" if file.duration else ""))
     tags = _json_list(file.tags_json, [])
@@ -1599,15 +1601,16 @@ async def save_editor_text(file: File, db, *, group_context=False):
 
 
 def inbox_button(uid, label="بررسی در کمد"):
-    return get_web_app_button(uid, label, "/?bot_inbox=1")
+    return get_web_app_button(uid, "📥 " + label, "/?bot_inbox=1")
 
 
 def main_menu_keyboard(telegram_id, count=0):
     return keyboard(
-        [get_web_app_button(telegram_id, "باز کردن کمد", "/")],
+        [get_web_app_button(telegram_id, "🗄️ باز کردن کمد", "/")],
         [inbox_button(telegram_id, f"بررسی {to_persian_digits(count)} ورودی")] if count else [],
-        [button("مقصد فایل‌ها", "storage_target:0"), button("ابزارها", "bot_quick_tools")],
-        [button("تنظیمات و راهنما", "bot_settings")],
+        [button("🎙️ متن به صدا", "tts_menu:home"), button("📝 صدا به متن", "stt_start")],
+        [button("🔎 جست‌وجو", "search_choose"), button("📍 مقصد فایل‌ها", "storage_target:0")],
+        [button("📂 فایل‌ها و ابزارها", "bot_quick_tools"), button("⚙️ تنظیمات", "bot_settings")],
     )
 
 
@@ -1627,17 +1630,18 @@ async def home_view(uid, name=None):
                 destination = await folder_path(db, folder)
         mode = "بررسی در اپ" if state and state.app_only_review else (
             "با تأیید تو" if not state or state.review_uploads else "خودکار")
-    text = await bot_message("welcome", first_name=escape_markdown(name)) if name else "**کمد من**\nفایل، متن یا لینک بفرست."
-    return dict(text=f"{text}\n\nمقصد • {escape_markdown(short_name(destination, 70))}\nذخیره • {mode}",
+    text = await bot_message("welcome", first_name=escape_markdown(name)) if name else "🗄️ **کمد من**\nفایل، متن یا لینک رو همین‌جا بفرست."
+    return dict(text=f"{text}\n\n📍 مقصد • {escape_markdown(short_name(destination, 70))}\n💾 ذخیره • {mode}",
                 reply_markup=main_menu_keyboard(uid, count))
 
 
 async def render_bot_quick_tools(message):
-    await safe_edit(message, "**ابزارها**\nبرای دریافت از سایت، لینک را مستقیم بفرست.",
+    await safe_edit(message, "📂 **فایل‌ها و ابزارها**\nبرای دانلود از سایت، لینک رو همین‌جا بفرست.",
         reply_markup=keyboard(
-            [button("متن به صدا", "tts_menu:home"), button("صدا به متن", "stt_start")],
-            [button("لینک فایل", "help:link"), button("مرور و جست‌وجو", "browse")],
-            [button("خانه", "home")]))
+            [button("🕘 فایل‌های اخیر", "recent"), button("📚 همهٔ فایل‌ها", "files:0")],
+            [button("🗂 کشوها", "folders:0:0"), button("🎧 پلی‌لیست‌ها", "playlists:0")],
+            [button("🔗 لینک فایل", "help:link"), button("💡 راهنما", "show_help")],
+            [button("🏠 خانه", "home")]))
 
 
 async def render_bot_settings(message, telegram_id, section=""):
@@ -1647,31 +1651,35 @@ async def render_bot_settings(message, telegram_id, section=""):
         async with async_session() as db:
             state = await db.scalar(select(BotUserState).join(User).where(User.telegram_id == uid))
         option = "app" if state and state.app_only_review else "review" if review_upload_modes.get(uid, True) else "auto"
-        title = "دریافت فایل و یادداشت"
+        title = "📥 دریافت فایل و یادداشت"
         rows = [[button(("● " if key == option else "○ ") + label, "review:" + key)]
                 for key, label in (("app","بررسی فقط در اپ"), ("review","تأیید در چت یا اپ"), ("auto","ذخیرهٔ خودکار"))]
-        rows.extend([[button("مقصد فایل‌ها", "storage_target:0"), inbox_button(uid, "ورودی‌ها")],
-                     [button("دکمه‌های پس از ذخیره • " + switch(show_file_actions.get(uid, True)), "bot_toggle_file_actions")]])
+        rows.extend([[button("📍 مقصد فایل‌ها", "storage_target:0"), inbox_button(uid, "ورودی‌ها")],
+                     [button("🎛 دکمه‌های رسید • " + switch(show_file_actions.get(uid, True)), "bot_toggle_file_actions")]])
     elif section == "link":
-        title = "مقصد دریافت از سایت‌ها"
+        title = "🔗 مقصد دریافت از سایت‌ها"
         rows = [[button(("● " if key == link_delivery_modes.get(uid,"both") else "○ ") + label, "bot_link_delivery:" + key)]
                 for key, label in (("both","کمد و تلگرام"), ("library","فقط کمد"), ("telegram","فقط تلگرام"))]
-        rows.append([button("گزارش پایان دریافت • " + switch(link_notify_modes.get(uid, True)), "bot_toggle_link_notify")])
+        rows.append([button("🔔 گزارش پایان دریافت • " + switch(link_notify_modes.get(uid, True)), "bot_toggle_link_notify")])
     elif section == "voice":
-        title = "صدا و متن"
-        rows = [[button("تنظیمات ساخت صدا", "tts_menu:home")],
-                [button("پرسیدن شیوهٔ رونویسی • " + switch(stt_ask_prompt_modes.get(uid,False)), "bot_toggle_stt_prompt")]]
+        async with async_session() as db:
+            user = await db.scalar(select(User).where(User.telegram_id == uid))
+        auto = load_tts_settings(user).get("speech_timeout_save") is True
+        title = "🎙️ صدا و متن"
+        rows = [[button("🎚 تنظیمات ساخت صدا", "tts_menu:home")],
+                [button("⏳ بعد از ۵ دقیقه • " + ("ذخیرهٔ خروجی" if auto else "فقط چت"), "tts_menu:output")],
+                [button("💬 پرسش پیش از رونویسی • " + switch(stt_ask_prompt_modes.get(uid,False)), "bot_toggle_stt_prompt")]]
     elif section == "account":
-        title = "حساب و اتصال‌ها"
-        rows = [[get_web_app_button(uid, "باز کردن کمد", "/")], [button("راهنمای ورود و اتصال", "help:account")],
-                [button("پاک‌سازی گفت‌وگو", "clear_chat:ask", danger=True)],
-                [button("خروج از دستگاه‌ها", "logout_prompt", danger=True)]]
+        title = "👤 حساب و اتصال‌ها"
+        rows = [[get_web_app_button(uid, "🗄️ باز کردن کمد", "/")], [button("🔑 راهنمای ورود و اتصال", "help:account")],
+                [button("🧹 پاک‌سازی گفت‌وگو", "clear_chat:ask", danger=True)],
+                [button("🚪 خروج از دستگاه‌ها", "logout_prompt", danger=True)]]
     else:
-        title = "تنظیمات و راهنما"
-        rows = [[button("دریافت و تأیید", "prefs:save"), button("لینک و اعلان", "prefs:link")],
-                [button("صدا و متن", "prefs:voice"), button("حساب", "prefs:account")],
-                [button("راهنمای ربات", "show_help")]]
-    rows.append([button("بازگشت", "bot_settings") if section else button("خانه", "home")])
+        title = "⚙️ تنظیمات و راهنما"
+        rows = [[button("📥 دریافت و تأیید", "prefs:save"), button("🔔 لینک و اعلان", "prefs:link")],
+                [button("🎙️ صدا و متن", "prefs:voice"), button("👤 حساب", "prefs:account")],
+                [button("💡 راهنمای ربات", "show_help")]]
+    rows.append([button("↩️ بازگشت", "bot_settings") if section else button("🏠 خانه", "home")])
     await safe_edit(message, f"**{title}**", reply_markup=keyboard(*rows))
 
 
@@ -1683,10 +1691,10 @@ def help_view(topic=""):
     if topic in HELP_TOPICS:
         title, text, label, dest = HELP_TOPICS[topic]
         return dict(text=f"{title}\n\n{text}", parse_mode=enums.ParseMode.DISABLED,
-                    reply_markup=keyboard([button(label, dest)], [button("بازگشت", "show_help")]))
+                    reply_markup=keyboard([button(label, dest)], [button("↩️ بازگشت", "show_help")]))
     items = [button(entry[0], "help:" + key) for key, entry in HELP_TOPICS.items()]
-    return dict(text="**راهنمای کمد**\nکدام کار را می‌خواهی انجام بدهی؟",
-                reply_markup=keyboard(items[:2], items[2:4], items[4:], [button("راهنمای کامل", "help_full"), button("خانه", "home")]))
+    return dict(text="💡 **راهنمای کمد**\nبرای کدوم کار راهنمایی می‌خوای؟",
+                reply_markup=keyboard(items[:2], items[2:4], items[4:], [button("📖 راهنمای کامل", "help_full"), button("🏠 خانه", "home")]))
 
 
 
@@ -1739,13 +1747,13 @@ async def render_storage_target(message: Message, telegram_id: int, parent_id: i
         action = f"storage_target:{folder.id}:0" if has_children else f"storage_set:{folder.id}"
         buttons.append([button(label, action)])
     if len(folders) > PAGE_SIZE:
-        buttons.insert(0, [button("جست‌وجوی کشو", "drawer_find:0")])
+        buttons.insert(0, [button("🔎 جست‌وجوی کشو", "drawer_find:0")])
     if len(children) > PAGE_SIZE:
         buttons.append(pagination_row(f"storage_target:{parent_id or 0}", page, len(children)))
     if parent is not None:
         buttons.append([InlineKeyboardButton("⬆️ یک سطح بالاتر", callback_data=f"storage_target:{parent.parent_id or 0}:0")])
     if current_id:
-        buttons.append([button("طبق تنظیمات حساب", "storage_reset")])
+        buttons.append([button("⚙️ طبق تنظیمات حساب", "storage_reset")])
     buttons.append([InlineKeyboardButton("➕ ساخت کشوی تازه", callback_data=f"create_storage_folder:{parent_id or 0}")])
     buttons.append([InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")])
     current_name = path_for(folder_map.get(current_id)) if current_id else "طبق تنظیمات حساب"
@@ -1771,7 +1779,7 @@ def recent_files_view(files: list[File], telegram_id: int) -> tuple[str, InlineK
         [InlineKeyboardButton(f"{icons.get(file.file_type, '📎')} \u200e{file.file_name[:36]}\u200e", callback_data=f"openfile:{file.id}")]
         for file in files
     ]
-    buttons.append([button("همهٔ فایل‌ها","files:0"),button("بازگشت","browse")])
+    buttons.append([button("همهٔ فایل‌ها","files:0"),button("↩️ بازگشت","browse")])
     return "📁 **موارد اخیر**\nبرای دیدن جزئیات و مدیریتش، روی هر مورد بزن.", InlineKeyboardMarkup(buttons)
 
 
@@ -2261,7 +2269,7 @@ async def track_private_message(client, message: Message):
         await remember_messages(client, message.chat.id, [message.id])
 
 
-@tg_client.on_message(filters.private, group=-2)
+@tg_client.on_message(filters.private, group=-7)
 async def check_auth(client, message: Message):
     """Check if the user is authorized to use the bot."""
     async with async_session() as db:
@@ -2387,7 +2395,7 @@ async def start_command(client, message: Message):
 async def clear_command(client, message: Message):
     await reply_to_request(message,
         "پیام‌ها و فایل‌های قابل‌حذفِ ثبت‌شده در ۴۸ ساعت اخیر از این گفت‌وگو پاک شوند؟\n"
-        "فایل‌های کمد و ورودی‌های منتظر تأیید باقی می‌مانند. لینک موقت وابسته به پیام حذف‌شده ممکن است از کار بیفتد.",
+        "فایل‌های کمد، ورودی‌های منتظر تأیید و پیام‌های لازم برای تبدیل یا تصمیم ذخیره باقی می‌مونن. لینک موقت وابسته به پیام حذف‌شده ممکن است از کار بیفتد.",
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton("پاک کن", callback_data="clear_chat:confirm", style=enums.ButtonStyle.DANGER),
             InlineKeyboardButton("انصراف", callback_data="clear_chat:cancel"),
@@ -2420,7 +2428,7 @@ def speech_metadata(options):
 
 @tg_client.on_message(filters.command("tts") & filters.private)
 @react_to_request("👀")
-async def tts_command(client, message: Message):
+async def tts_command(client, message: Message, *, output_mode=None):
     """Create a voice from text, a replied message, or a text document."""
     user = await get_or_create_user(
         message.from_user.id, message.from_user.username,
@@ -2431,23 +2439,28 @@ async def tts_command(client, message: Message):
         await reply_to_request(message, await bot_message("tts_unavailable"))
         return
     options = command_options(str(message.text or message.caption or ""), user_tag_exclusions(user))
+    options["mode"] = options["mode"] or output_mode
+    tts_prompts.pop(message.from_user.id, None)
+    clear_stt_input(message.from_user.id)
     attached = bool(getattr(message, "document", None))
     source_message = message if attached else message.reply_to_message
-    source_text = options["clean_caption"]
-    if not source_text and source_message is not None and not attached:
+    source_text = "" if attached else options["clean_caption"]
+    document_source = None
+    if not source_text and source_message is not None and not attached and not getattr(source_message, "document", None):
         source_text = (source_message.text or source_message.caption or "").strip()
     if not source_text and source_message is not None and getattr(source_message, "document", None):
         try:
             source_text = await read_direct_tts_document(client, source_message)
+            document_source = source_message
         except ValueError as error:
             await reply_to_request(message, f"❌ {error}")
             return
-    if not source_text and attached:
-        await reply_to_request(message, "فایل متنی قابل خواندن نیست. یک فایل متنی مثل TXT یا Markdown بفرست.")
+    if not source_text and (attached or document_source):
+        await reply_to_request(message, "📄 نتونستم متن این فایل رو بخونم. یک فایل TXT یا Markdown بفرست.")
         return
     if not source_text:
         prompt = await reply_to_request(message, **tts_bot_settings_view(load_tts_settings(user)))
-        arm_tts_prompt(message.from_user.id, prompt)
+        arm_tts_prompt(message.from_user.id, prompt, options["mode"])
         return
     folder_id = await speech_destination(message, user, options)
     if folder_id is False:
@@ -2461,15 +2474,15 @@ async def tts_command(client, message: Message):
         except ValueError as error:
             await reply_to_request(message, f"⛔ {error}")
             return
-    output = "telegram" if message.caption or getattr(source_message, "document", None) else preferences.get("bot_output_mode", "save")
-    if options["mode"]:
-        output = "save" if options["mode"] == "save" else "telegram"
+    output = "save" if options["mode"] == "save" else "telegram"
+    review = speech_review.review_options(options, preferences, source=document_source,
+        media=getattr(document_source, "document", None), note=document_source is None)
     job = TTSJob(
         user_id=user.id, telegram_id=user.telegram_id, text=source_text,
         title=title_line[:80], folder_id=folder_id, output_metadata=speech_metadata(options),
         preferences=preferences, output_mode=output,
         api_keys=personal_keys,
-        request_message_id=message.id,
+        request_message_id=message.id, bot_review=review,
     )
     position = await tts_queue.enqueue(job)
     queue_note = f"\nنوبت {to_persian_digits(str(position))} در صف" if position > 1 else ""
@@ -2491,28 +2504,15 @@ async def stt_command(client, message: Message, source_message: Message | None =
     attached = any(getattr(message, name, None) for name in ("audio", "voice", "video", "video_note", "document"))
     replied = source_message or (message if attached else message.reply_to_message)
     options = explicit_options or command_options(str(message.text or message.caption or ""), user_tag_exclusions(user))
-    output_mode = explicit_output_mode or options["mode"] or "temporary"
+    output_mode = options["mode"] or explicit_output_mode or "temporary"
+    if output_mode == "ask":
+        output_mode = "temporary"
     custom_prompt = explicit_prompt.strip() if explicit_prompt is not None else options["clean_caption"]
-    option = options["mode"] or custom_prompt
     await load_user_ui_state(user.telegram_id)
+    clear_stt_input(message.from_user.id)
     if replied is None:
-        if option:
-            cancel_request(message.from_user.id, message.chat.id)
-            stt_deadlines[message.from_user.id] = time.monotonic() + 180
-            pending_stt_modes[message.from_user.id] = output_mode
-            pending_stt_inline_prompts[message.from_user.id] = custom_prompt
-            await reply_to_request(message, await bot_message("stt_waiting_upload") + "\nمهلت ارسال ۳ دقیقه است.", reply_markup=keyboard([button("لغو", "home")]))
-        else:
-            pending_stt_modes.pop(message.from_user.id, None)
-            pending_stt_inline_prompts.pop(message.from_user.id, None)
-            await reply_to_request(message,
-                "📝 خروجی متن را چطور می‌خواهی؟",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("فقط همین‌جا", callback_data="stt_mode:temporary"),
-                     InlineKeyboardButton("ذخیره در کمد", callback_data="stt_mode:save")],
-                    [InlineKeyboardButton("لغو", callback_data="home")],
-                ]),
-            )
+        arm_stt(message.from_user.id, options["mode"] or "ask", custom_prompt or None)
+        await reply_to_request(message, **stt_view(pending_stt_modes[message.from_user.id],custom_prompt))
         return
     media = next((getattr(replied, name, None) for name in ("audio", "voice", "video", "video_note", "document") if replied and getattr(replied, name, None)), None)
     if media is None:
@@ -2520,8 +2520,8 @@ async def stt_command(client, message: Message, source_message: Message | None =
         return
     if stt_ask_prompt_modes.get(message.from_user.id, False) and explicit_prompt is None and not custom_prompt:
         cancel_request(message.from_user.id, message.chat.id)
-        question = await reply_to_request(message, "در پاسخ به این پیام بگو با متن چه کنم. مثلاً «نکات اصلی را بنویس».",
-            reply_markup=keyboard([button("رونویسی ساده", "stt_plain"), button("لغو", "home")]))
+        question = await reply_to_request(message, "💬 متن رو چطور آماده کنم؟ تا ۳ دقیقه در پاسخ به همین پیام بنویس، مثلاً «نکات اصلی رو فهرست کن».",
+            reply_markup=keyboard([button("📝 رونویسی ساده", "stt_plain"), button("✖️ لغو", "home")]))
         options["question_id"] = question.id
         pending_private_stt_prompts[message.from_user.id] = (
             replied.id, output_mode, datetime.now(timezone.utc) + timedelta(minutes=3), options,
@@ -2559,6 +2559,7 @@ async def stt_command(client, message: Message, source_message: Message | None =
         api_keys=personal_keys, prompt=custom_prompt,
         stt_model=routed_stt_model, text_model=routed_text_model, stt_mode=preferences["stt_mode"],
         request_message_id=message.id,
+        bot_review=speech_review.review_options(options, preferences,source=replied,media=media,existing=source is not None),
     )
     position = await stt_queue.enqueue(job)
     queue_note = f"\nنوبت {to_persian_digits(str(position))} در صف" if position > 1 else ""
@@ -3198,21 +3199,46 @@ async def handle_pending_stt_media(client, message: Message):
     output_mode = pending_stt_modes.pop(message.from_user.id, None)
     if output_mode is None:
         return
-    prompt = pending_stt_inline_prompts.pop(message.from_user.id, "")
+    prompt = pending_stt_inline_prompts.pop(message.from_user.id, None)
     if stt_deadlines.pop(message.from_user.id, 0) <= time.monotonic():
         return
     options = command_options(caption)
+    if output_mode != "ask":
+        options["mode"] = output_mode
     try:
-        await stt_command(client, message, source_message=message, explicit_prompt=prompt or None,
+        await stt_command(client, message, source_message=message, explicit_prompt=prompt,
                           explicit_output_mode=output_mode, explicit_options=options)
     finally:
         if not options["save_source"]:
             message.stop_propagation()
 
 
+def clear_stt_input(uid):
+    pending_stt_modes.pop(uid, None)
+    pending_stt_inline_prompts.pop(uid, None)
+    stt_deadlines.pop(uid, None)
+    pending_private_stt_prompts.pop(uid, None)
+
+
+def arm_stt(uid, mode="ask", prompt=None):
+    cancel_request(uid, uid)
+    stt_deadlines[uid] = time.monotonic() + 180
+    pending_stt_modes[uid] = mode
+    pending_stt_inline_prompts[uid] = prompt
+
+
+def stt_view(mode="ask", prompt=""):
+    hint = {"save": "🗄️ خروجی رو مستقیم توی کمد ذخیره می‌کنم.",
+            "temporary": "💬 خروجی فقط توی چت می‌مونه."}.get(mode, "بعد از تحویل، اول برای ذخیرهٔ متن و بعد برای فایل اصلی ازت می‌پرسم.")
+    task = "خلاصه" if prompt == "خلاصه کن" else "دستور دلخواه" if prompt else "رونویسی"
+    return dict(text=f"📝 **صدا به متن**  •  {task}\n\nتا ۳ دقیقه ویس، فایل صوتی یا ویدیو بفرست.\n{hint}",
+        reply_markup=keyboard(
+            [button("🎧 رونویسی", "stt_task:plain"),button("💡 خلاصه کن", "stt_task:summary")] if mode == "ask" else [],
+            [button("⚙️ تنظیمات صدا و متن","prefs:voice"),button("✖️ لغو","home")]))
+
+
 def tts_bot_settings_view(preferences: dict, advanced=False) -> dict:
     voice = next((item for item in VOICE_OPTIONS if item["value"] == preferences.get("voice")), VOICE_OPTIONS[0])
-    output = "ذخیره در کمد" if preferences.get("bot_output_mode", "save") == "save" else "فقط ارسال در تلگرام"
     gender = {"all": "همه", "female": "زن", "male": "مرد"}.get(preferences.get("gender"), "همه")
     pitch = {"all": "همه", "low": "بم", "medium": "متعادل", "high": "زیر"}.get(preferences.get("pitch"), "همه")
     use_case = {
@@ -3221,25 +3247,25 @@ def tts_bot_settings_view(preferences: dict, advanced=False) -> dict:
     }.get(preferences.get("use_case"), "عمومی")
     speed = to_persian_digits(f"{preferences.get('speed',1):g}").replace(".", "٫")
     if advanced:
-        return dict(text="تنظیمات بیشتر صدا", reply_markup=keyboard(
-            [button("لحن", "tts_menu:styles"), button(f"سرعت {speed}×", "tts_menu:speed")],
-            [button(f"جنس صدا • {gender}", "tts_menu:gender"), button(f"زیر و بم • {pitch}", "tts_menu:pitch")],
-            [button(f"کاربرد • {use_case}", "tts_menu:usecase")],
-            [button("بیان خودکار • " + switch(preferences.get("auto_expression", True)), "tts_auto:toggle")],
-            [button("بازگشت", "tts_menu:home")]))
-    return dict(text=f"**متن به صدا**\n{voice['label']} • {speed}×\nخروجی • {output}\n\nتا ۵ دقیقه متن را در پاسخ به همین پیام بفرست یا بنویس /tts سلام",
-                reply_markup=keyboard([button("گوینده", "tts_menu:voices"), button("محل خروجی", "tts_menu:output")],
-                                      [button("تنظیمات بیشتر", "tts_menu:advanced")],
-                                      [button("بازگشت به ابزارها", "bot_quick_tools")]))
+        return dict(text="🎚️ تنظیمات بیشتر صدا", reply_markup=keyboard(
+            [button("🎭 لحن", "tts_menu:styles"), button("⏳ بعد از مهلت", "tts_menu:output")],
+            [button(f"👤 جنس صدا • {gender}", "tts_menu:gender"), button(f"🎚 زیر و بم • {pitch}", "tts_menu:pitch")],
+            [button(f"🎯 کاربرد • {use_case}", "tts_menu:usecase")],
+            [button("✨ بیان خودکار • " + switch(preferences.get("auto_expression", True)), "tts_auto:toggle")],
+            [button("↩️ بازگشت", "tts_menu:home")]))
+    return dict(text=f"🎙️ **متن به صدا**\n{voice['label']}  •  {speed}×\n\nتا ۵ دقیقه در پاسخ به همین پیام، متن یا فایل TXT و Markdown بفرست.\nبعد از شنیدن صدا می‌تونی برای ذخیره‌اش تصمیم بگیری.",
+                reply_markup=keyboard([button("🎤 گوینده", "tts_menu:voices"), button("⏱ سرعت", "tts_menu:speed")],
+                                      [button("🎚 تنظیمات بیشتر", "tts_menu:advanced")],
+                                      [button("↩️ بازگشت", "home")]))
 
 
-def arm_tts_prompt(uid, panel):
+def arm_tts_prompt(uid, panel, mode=None):
     if panel and panel.chat.id == uid:
         cancel_request(uid, uid)
-        tts_prompts[uid] = (panel.id, time.monotonic() + 300)
+        tts_prompts[uid] = (panel.id, time.monotonic() + 300, mode)
 
 
-@tg_client.on_message(filters.private & filters.text & ~filters.regex(r"^/"), group=-5)
+@tg_client.on_message(filters.private & (filters.text | filters.document) & ~filters.regex(r"^/"), group=-5)
 async def tts_reply(client, message):
     uid = message.from_user.id
     waiting = tts_prompts.get(uid)
@@ -3249,7 +3275,9 @@ async def tts_reply(client, message):
     if waiting[1] <= time.monotonic():
         await reply_to_request(message, "زمان پاسخ تمام شد. برای تبدیل، متن را با /tts بفرست.")
     else:
-        await tts_command(client, message)
+        await tts_command(client, message, output_mode=waiting[2])
+        if getattr(message, "document", None) and command_options(message.caption or "")["save_source"]:
+            return
     message.stop_propagation()
 
 
@@ -3273,7 +3301,7 @@ async def queue_drive(message, uid, file_id):
     async with async_session() as db:
         user=(await db.execute(select(User).where(User.telegram_id==uid))).scalar_one_or_none()
         if not user:
-            await reply_to_request(message,"اول با /start کمد را فعال کن.", reply_markup=keyboard([get_web_app_button(uid, "باز کردن کمد", "/")]))
+            await reply_to_request(message,"اول با /start کمد را فعال کن.", reply_markup=keyboard([get_web_app_button(uid, "🗄️ باز کردن کمد", "/")]))
             return
         _,credentials=active_credentials(user)
         scope=str((credentials or {}).get("scope") or "")
@@ -3298,7 +3326,7 @@ async def queue_drive(message, uid, file_id):
         owner_id=user.id
     try:
         await drive_exporter.enqueue(file_id=source_id,user_id=owner_id,title=source_name)
-        await reply_to_request(message,f"☁️ ارسال «{source_name}» به گوگل درایو شروع شد. وضعیت را در مرکز انتقال‌های کمد می‌بینی.", reply_markup=keyboard([get_web_app_button(uid, "باز کردن کمد", "/")]))
+        await reply_to_request(message,f"☁️ ارسال «{source_name}» به گوگل درایو شروع شد. وضعیت را در مرکز انتقال‌های کمد می‌بینی.", reply_markup=keyboard([get_web_app_button(uid, "🗄️ باز کردن کمد", "/")]))
     except Exception:
         logger.exception("Bot Drive upload could not be queued")
         await reply_to_request(message,"ثبت ارسال به گوگل درایو انجام نشد. اتصال حساب را در کمد بررسی کن و دوباره تلاش کن.")
@@ -3516,7 +3544,7 @@ async def search_command(client, message: Message):
     query = " ".join(message.command[1:]).strip()
     if not query:
         await load_user_ui_state(message.from_user.id)
-        panel = await reply_to_request(message, "جست‌وجو در کمد", reply_markup=keyboard([button("خانه","home")]))
+        panel = await reply_to_request(message, "جست‌وجو در کمد", reply_markup=keyboard([button("🏠 خانه","home")]))
         await prompt_search(client, panel, message.from_user.id)
         return
 
@@ -4198,7 +4226,7 @@ async def _process_upload_queue(user_id: int) -> None:
                     if len(auto_panels) > 1:
                         with contextlib.suppress(Exception):
                             await safe_edit(auto_panels[-1], f"{to_persian_digits(len(auto_panels))} فایل در کمد ذخیره شد.",
-                                reply_markup=keyboard([get_web_app_button(user_id, "باز کردن کمد", "/")])
+                                reply_markup=keyboard([get_web_app_button(user_id, "🗄️ باز کردن کمد", "/")])
                                 if show_file_actions.get(user_id, True) else None)
                             await remove_receipts(client, user_id, [msg.id for msg in auto_panels[:-1]])
                     auto_panels.clear()
@@ -4712,7 +4740,7 @@ async def preview_edits(panel, uid, action, value="", replacement="", batch_toke
             changes[file.id] = (old, new)
     back = f"savebatch:panel:{batch_token}" if batch_token else "batch_return"
     if not changes:
-        await safe_edit(panel, "چیزی برای تغییر نیست.", reply_markup=keyboard([button("بازگشت", back)]))
+        await safe_edit(panel, "چیزی برای تغییر نیست.", reply_markup=keyboard([button("↩️ بازگشت", back)]))
         return
     old, new = next(iter(changes.values()))
     token = requests.add(uid, uid, "edits", (batch_token, ids, field, changes), panel.id)
@@ -4722,7 +4750,7 @@ async def preview_edits(panel, uid, action, value="", replacement="", batch_toke
                     f"پس از تغییر • {short_name(str(new or 'خالی'), 100)}",
                     parse_mode=enums.ParseMode.DISABLED,
                     reply_markup=keyboard([button("تأیید تغییرات", f"approve:edits:{token}", danger=True)],
-                                          [button("انصراف", back)]))
+                                          [button("↩️ انصراف", back)]))
 
 
 async def apply_edits(callback, payload):
@@ -4757,7 +4785,7 @@ async def propose_channel(client, uid, group_id, channel_id, title):
     await client.send_message(uid, f"گروه • {group.title if group else group_id}\n"
         f"کانال فعلی • {old or 'پیش‌فرض'}\nمقصد تازه • {title or 'پیش‌فرض'}\nفایل‌های قبلی جابه‌جا نمی‌شوند.",
         parse_mode=enums.ParseMode.DISABLED, reply_markup=keyboard(
-            [button("تأیید تغییر کانال", f"approve:channel:{token}", danger=True)], [button("انصراف", "home")]))
+            [button("تأیید تغییر کانال", f"approve:channel:{token}", danger=True)], [button("↩️ انصراف", "home")]))
 
 
 async def apply_channel(client, callback, payload):
@@ -4799,14 +4827,28 @@ async def handle_callback(client, callback: CallbackQuery):
             (settings.restrict_users and callback.from_user.id not in settings.bootstrap_users and known_user is None and not group_settings_callback)):
         await callback.answer("اجازهٔ استفاده از این ربات رو نداری.", show_alert=True)
         return
-    if tts_prompts.get(uid, (None,))[0] == getattr(panel, "id", None):
+    if data in ("prefs:voice", "bot_quick_tools", "bot_settings", "tts_menu:home") and chat == uid:
+        clear_stt_input(uid)
+    tts_mode = None
+    waiting = tts_prompts.get(uid)
+    if waiting and chat == uid and waiting[0] == getattr(panel, "id", None):
         tts_prompts.pop(uid, None)
+        if data.startswith("tts_") and waiting[1] > time.monotonic():
+            tts_mode = waiting[2]
+            if tts_mode:
+                tts_prompts[uid] = waiting
     approved_share = False
     approved_revoke = None
     approved_delete = None
     approved_folder = None
     approved_file = None
     approved_quota = False
+    if data.startswith("speech:"):
+        parts = data.split(":")
+        if len(parts) != 4 or parts[2] not in ("out", "src"):
+            await callback.answer("این گزینه معتبر نیست.")
+            return
+        return await speech_review.decide(client,parts[1],parts[2],callback,parts[3])
     if data.startswith("approve:"):
         _, kind, token = data.split(":", 2)
         payload = requests.claim(token, uid, chat, kind, panel.id)
@@ -4867,7 +4909,7 @@ async def handle_callback(client, callback: CallbackQuery):
         elif data == "clear_chat:confirm":
             result = await clear_private_chat(client, callback.from_user.id, through=callback.message.id)
             await client.send_message(callback.from_user.id, to_persian_digits(
-                f"پاک‌سازی گفت‌وگو\nحذف شد • {result['deleted']}\nدر حال تبدیل • {result['waiting']}\nحذف نشد • {result['failed']}") +
+                f"پاک‌سازی گفت‌وگو\nحذف شد • {result['deleted']}\nمنتظر تبدیل یا تصمیم ذخیره • {result['waiting']}\nحذف نشد • {result['failed']}") +
                 ("\nبرای موارد باقی‌مانده بعداً /clear را بفرست." if result["failed"] or result["waiting"] else ""))
         return
 
@@ -4900,7 +4942,7 @@ async def handle_callback(client, callback: CallbackQuery):
                     file.is_hidden = False
                     file.pending_review = False
                 await db.commit()
-            await safe_edit(panel, f"{to_persian_digits(len(files))} فایل در کمد ذخیره شد.", reply_markup=keyboard([get_web_app_button(uid, "باز کردن کمد", "/")]))
+            await safe_edit(panel, f"{to_persian_digits(len(files))} فایل در کمد ذخیره شد.", reply_markup=keyboard([get_web_app_button(uid, "🗄️ باز کردن کمد", "/")]))
         await callback.answer()
         return
     if data == "cancel_edit":
@@ -4977,7 +5019,7 @@ async def handle_callback(client, callback: CallbackQuery):
                 rows = [[button(("● " if fid == file.folder_id else "") + short_name(paths[fid]), f"saveedit:to:{file_id}:{fid}")]
                         for fid in folders[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
                 if len(folders) > PAGE_SIZE:
-                    rows.insert(0, [button("جست‌وجوی کشو", f"drawer_find:{file_id}")])
+                    rows.insert(0, [button("🔎 جست‌وجوی کشو", f"drawer_find:{file_id}")])
                     rows.append(pagination_row(f"saveedit:folder:{file_id}", page, len(folders)))
                 rows.append([InlineKeyboardButton("📦 ریشهٔ کمد", callback_data=f"saveedit:to:{file_id}:0")])
                 rows.append([InlineKeyboardButton("↩️ بازگشت", callback_data=f"saveedit:panel:{file_id}")])
@@ -5218,7 +5260,7 @@ async def handle_callback(client, callback: CallbackQuery):
                     if delta_raw == "ask" or (delta_raw == "unlimited" and not approved_quota):
                         await panel.edit_text(f"سهمیهٔ {'گروه' if scope == 'group' else 'هر عضو'} برای {operation} نامحدود شود؟",
                             reply_markup=keyboard([request_button(callback, "quota", data.rsplit(":", 1)[0] + ":unlimited", "تأیید نامحدود", danger=True)],
-                                [button("انصراف", f"grpquota:{group_chat_id}:{operation}")]))
+                                [button("↩️ انصراف", f"grpquota:{group_chat_id}:{operation}")]))
                         await callback.answer()
                         return
                     current = int(getattr(group, field))
@@ -5585,7 +5627,7 @@ async def handle_callback(client, callback: CallbackQuery):
         elif action == "guide":
             pending_group_actions.pop((group_chat_id, callback.from_user.id), None)
             await panel.edit_text(group_tool_help(action) + "\n/save ذخیره در کمد شخصی • /link لینک فایل\nمدیریت در خصوصی ویژهٔ مدیران است.",
-                                  reply_markup=keyboard([button("بازگشت", "grpmenu:home")]))
+                                  reply_markup=keyboard([button("↩️ بازگشت", "grpmenu:home")]))
             await callback.answer()
         elif action == "usage":
             if not await is_group_manager(client, group_chat_id, callback.from_user.id):
@@ -5639,38 +5681,38 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
 
     elif data == "tts_menu:voices":
+        selected_voice = load_tts_settings(known_user).get("voice")
         rows = []
         for item in VOICE_OPTIONS:
-            rows.append([button(item["label"], f"tts_voice:{item['value']}")])
+            rows.append([button(("✅ " if selected_voice == item["value"] else "") + item["label"], f"tts_voice:{item['value']}")])
         rows.append([InlineKeyboardButton("↩️ تنظیمات صدا", callback_data="tts_menu:home")])
-        await callback.message.edit_text("🎤 گوینده را انتخاب کن:", reply_markup=InlineKeyboardMarkup(rows))
+        await callback.message.edit_text("🎤 دوست داری با کدوم صدا بخونم؟", reply_markup=InlineKeyboardMarkup(rows))
         await callback.answer()
 
     elif data == "tts_menu:speed":
-        await callback.message.edit_text("⏱ سرعت خواندن را انتخاب کن:", reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("۰٫۸×", callback_data="tts_speed:0.8"), InlineKeyboardButton("۱×", callback_data="tts_speed:1"), InlineKeyboardButton("۱٫۲×", callback_data="tts_speed:1.2")],
-            [InlineKeyboardButton("۱٫۵×", callback_data="tts_speed:1.5"), InlineKeyboardButton("۲×", callback_data="tts_speed:2")],
-            [InlineKeyboardButton("↩️ تنظیمات صدا", callback_data="tts_menu:home")],
-        ]))
+        speed = float(load_tts_settings(known_user).get("speed",1))
+        choices = [button(("✅ " if speed == value else "") + label, f"tts_speed:{value}")
+                   for value,label in ((0.8,"۰٫۸× آرام"),(1,"۱× معمولی"),(1.2,"۱٫۲×"),(1.5,"۱٫۵×"),(2,"۲× سریع"))]
+        await panel.edit_text("⏱ با چه سرعتی بخونم؟", reply_markup=keyboard(
+            choices[:2],choices[2:4],choices[4:],[button("↩️ بازگشت","tts_menu:home")]))
         await callback.answer()
 
     elif data == "tts_menu:output":
-        await callback.message.edit_text("📤 خروجی ربات کجا برود؟", reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("🗄️ ذخیره در کمد", callback_data="tts_output:save")],
-            [InlineKeyboardButton("📨 فقط تلگرام", callback_data="tts_output:telegram")],
-            [InlineKeyboardButton("↩️ تنظیمات صدا", callback_data="tts_menu:home")],
-        ]))
+        await panel.edit_text("⏳ **اگه تا ۵ دقیقه جواب ندادی**\nبرای خروجی متن به صدا و صدا به متن چی کار کنم؟\nفایل اصلی فقط با تأیید خودت ذخیره می‌شه.",
+            reply_markup=keyboard([button("💬 فقط توی چت بمونه", "tts_output:telegram")],
+                [button("🗄️ خروجی رو ذخیره کن", "tts_output:save")], [button("↩️ بازگشت", "prefs:voice")]))
         await callback.answer()
 
     elif data == "tts_menu:gender":
-        await callback.message.edit_text("👤 جنس صدا را انتخاب کن:", reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("همه", callback_data="tts_gender:all"), InlineKeyboardButton("زن", callback_data="tts_gender:female"), InlineKeyboardButton("مرد", callback_data="tts_gender:male")],
+        await callback.message.edit_text("👤 کدوم صدا رو ترجیح می‌دی؟", reply_markup=InlineKeyboardMarkup([
+            [button("👩 زن","tts_gender:female"),button("👨 مرد","tts_gender:male")],
+            [button("همهٔ صداها","tts_gender:all")],
             [InlineKeyboardButton("↩️ تنظیمات صدا", callback_data="tts_menu:home")],
         ]))
         await callback.answer()
 
     elif data == "tts_menu:pitch":
-        await callback.message.edit_text("🎚 زیر و بمی صدا را انتخاب کن:", reply_markup=InlineKeyboardMarkup([
+        await callback.message.edit_text("🎚 زیر و بمی صدا رو انتخاب کن.", reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("همه", callback_data="tts_pitch:all"), InlineKeyboardButton("بم", callback_data="tts_pitch:low")],
             [InlineKeyboardButton("متعادل", callback_data="tts_pitch:medium"), InlineKeyboardButton("زیر", callback_data="tts_pitch:high")],
             [InlineKeyboardButton("↩️ تنظیمات صدا", callback_data="tts_menu:home")],
@@ -5692,7 +5734,7 @@ async def handle_callback(client, callback: CallbackQuery):
         [InlineKeyboardButton("🙂 طبیعی", callback_data="tts_style:natural"), InlineKeyboardButton("🌙 آرام", callback_data="tts_style:calm")],
         [InlineKeyboardButton("⚡ پرانرژی", callback_data="tts_style:energetic"), InlineKeyboardButton("📰 رسمی", callback_data="tts_style:formal")],
         [InlineKeyboardButton("📖 داستانی", callback_data="tts_style:story"), InlineKeyboardButton("🎧 پادکست", callback_data="tts_style:podcast")],
-            [button("بازگشت", "tts_menu:advanced")]))
+            [button("↩️ بازگشت", "tts_menu:advanced")]))
         await callback.answer()
     elif data in ("tts_menu:home", "tts_menu:advanced"):
         async with async_session() as db:
@@ -5702,7 +5744,7 @@ async def handle_callback(client, callback: CallbackQuery):
         else:
             await callback.message.edit_text(**tts_bot_settings_view(load_tts_settings(user), data.endswith('advanced')))
             if data == "tts_menu:home":
-                arm_tts_prompt(uid, panel)
+                arm_tts_prompt(uid, panel, tts_mode)
             await callback.answer()
 
     elif data.startswith(("tts_voice:", "tts_speed:", "tts_output:", "tts_gender:", "tts_pitch:", "tts_usecase:", "tts_auto:")):
@@ -5719,6 +5761,7 @@ async def handle_callback(client, callback: CallbackQuery):
                 preferences["speed"] = float(selected)
             elif kind == "tts_output" and selected in {"save", "telegram"}:
                 preferences["bot_output_mode"] = selected
+                preferences["speech_timeout_save"] = selected == "save"
             elif kind == "tts_gender" and selected in {"all", "female", "male"}:
                 preferences["gender"] = selected
             elif kind == "tts_pitch" and selected in {"all", "low", "medium", "high"}:
@@ -5732,8 +5775,12 @@ async def handle_callback(client, callback: CallbackQuery):
                 return
             user.tts_settings_json = json.dumps(preferences, ensure_ascii=False)
             await db.commit()
+        if kind == "tts_output":
+            await render_bot_settings(panel, uid, "voice")
+            await callback.answer("✅ پیش‌فرض ذخیره شد.")
+            return
         await callback.message.edit_text(**tts_bot_settings_view(preferences))
-        arm_tts_prompt(uid, panel)
+        arm_tts_prompt(uid, panel, tts_mode)
         await callback.answer("ذخیره شد.")
 
     elif data.startswith("tts_style:"):
@@ -5760,7 +5807,7 @@ async def handle_callback(client, callback: CallbackQuery):
             user.tts_settings_json = json.dumps(preferences, ensure_ascii=False)
             await db.commit()
         await callback.message.edit_text(**tts_bot_settings_view(preferences))
-        arm_tts_prompt(uid, panel)
+        arm_tts_prompt(uid, panel, tts_mode)
         await callback.answer(f"لحن {preset[2]} انتخاب شد.")
 
     elif data == "bot_quick_tools":
@@ -5781,10 +5828,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await render_bot_settings(panel, uid, "save")
         await callback.answer("روش دریافت ذخیره شد.")
     elif data == "browse":
-        await safe_edit(panel, "مرور در گفت‌وگو", reply_markup=keyboard(
-            [button("جست‌وجو", "search_choose"),button("فایل‌های اخیر", "recent")],
-            [button("همهٔ فایل‌ها", "files:0"),button("کشوها", "folders:0:0")],
-            [button("پلی‌لیست‌ها", "playlists:0")], [button("بازگشت", "bot_quick_tools")]))
+        await render_bot_quick_tools(panel)
         await callback.answer()
     elif data == "recent":
         async with async_session() as db:
@@ -5796,7 +5840,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
     elif data == "logout_prompt":
         await safe_edit(panel, "نشست‌های همهٔ دستگاه‌ها باطل شوند؟",
-            reply_markup=keyboard([button("خروج از همهٔ دستگاه‌ها","logout_all_confirm",danger=True)], [button("انصراف","prefs:account")]))
+            reply_markup=keyboard([button("خروج از همهٔ دستگاه‌ها","logout_all_confirm",danger=True)], [button("↩️ انصراف","prefs:account")]))
         await callback.answer()
     elif data == "bot_settings":
         await render_bot_settings(callback.message, callback.from_user.id)
@@ -5861,34 +5905,12 @@ async def handle_callback(client, callback: CallbackQuery):
         await safe_delete(panel)
         source.from_user = callback.from_user
         await stt_command(client, source, source_message=source, explicit_prompt="", explicit_output_mode=prompt[1], explicit_options=prompt[3])
-    elif data == "stt_start":
-        pending_stt_modes.pop(callback.from_user.id, None)
-        pending_stt_inline_prompts.pop(callback.from_user.id, None)
-        await callback.message.edit_text(
-            "📝 **استخراج متن**\nاول مشخص کن خروجی کجا بماند.",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("فقط همین‌جا", callback_data="stt_mode:temporary"),
-                 InlineKeyboardButton("ذخیره در کمد", callback_data="stt_mode:save")],
-                [InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")],
-            ]),
-        )
-        await callback.answer()
-
-    elif data.startswith("stt_mode:"):
-        mode = data.split(":", 1)[1]
-        cancel_request(callback.from_user.id, callback.message.chat.id)
-        stt_deadlines[callback.from_user.id] = time.monotonic() + 180
-        pending_stt_modes[callback.from_user.id] = "temporary" if mode == "temporary" else "save"
-        selected_temporary = mode == "temporary"
-        await callback.message.edit_text(
-            "🎙️ تا ۳ دقیقهٔ دیگر صدا یا ویدیو را بفرست.\nخود فایل ورودی در کمد ذخیره نمی‌شود.",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton(f"{'✓ ' if selected_temporary else ''}فقط همین‌جا", callback_data="stt_mode:temporary"),
-                 InlineKeyboardButton(f"{'✓ ' if not selected_temporary else ''}ذخیره در کمد", callback_data="stt_mode:save")],
-                [InlineKeyboardButton("لغو", callback_data="home")],
-            ]),
-        )
-        await callback.answer("حالت انتخاب شد")
+    elif data == "stt_start" or data.startswith(("stt_mode:", "stt_task:")):
+        mode = data.partition(":")[2] if data in ("stt_mode:save", "stt_mode:temporary") else "ask"
+        prompt = {"stt_task:summary": "خلاصه کن", "stt_task:plain": ""}.get(data)
+        arm_stt(uid, mode, prompt)
+        await safe_edit(panel, **stt_view(mode, prompt))
+        await callback.answer("🎧 منتظر فایلت هستم.")
 
     elif data == "noop":
         await callback.answer()
@@ -5913,8 +5935,8 @@ async def handle_callback(client, callback: CallbackQuery):
             title = ("مقصد همین فایل" if file_id else "مقصد فایل‌های بعدی") if results else "کشویی پیدا نشد."
             if len(results) > PAGE_SIZE:
                 title += "\nبرای دیدن نتیجه‌های دیگر نام دقیق‌تری بفرست."
-            await safe_edit(panel, title, reply_markup=keyboard(*rows, [button("جست‌وجوی دوباره", data)],
-                [button("بازگشت", f"saveedit:folder:{file_id}:0" if file_id else "storage_target:0")]))
+            await safe_edit(panel, title, reply_markup=keyboard(*rows, [button("🔎 جست‌وجوی دوباره", data)],
+                [button("↩️ بازگشت", f"saveedit:folder:{file_id}:0" if file_id else "storage_target:0")]))
             await safe_delete(reply)
         finally:
             await safe_delete(prompt)
@@ -5993,7 +6015,7 @@ async def handle_callback(client, callback: CallbackQuery):
             "این فایل در کمد مشترک گروه قرار دارد.",
             reply_markup=keyboard([button("پخش در گروه", f"gcplay:{file_id}")],
                 [button("برداشتن از کمد گروه", f"gcremove:{file_id}:{page}", danger=True)] if await is_group_manager(client, chat, uid) else [],
-                [button("بازگشت", f"gpcabinet:{page}")]),
+                [button("↩️ بازگشت", f"gpcabinet:{page}")]),
         )
         await callback.answer()
 
@@ -6040,7 +6062,7 @@ async def handle_callback(client, callback: CallbackQuery):
         token = requests.add(uid, uid, "remove", (chat, item.cabinet_id, file_id, item.id, item.created_at, item.added_by_user_id))
         try:
             await client.send_message(uid, f"گروه • {panel.chat.title}\n{name}\nفقط از کمد گروه برداشته شود؟ اصل فایل باقی می‌ماند.",
-                parse_mode=enums.ParseMode.DISABLED, reply_markup=keyboard([button("تأیید برداشتن", f"approve:remove:{token}", danger=True)], [button("انصراف","home")]))
+                parse_mode=enums.ParseMode.DISABLED, reply_markup=keyboard([button("تأیید برداشتن", f"approve:remove:{token}", danger=True)], [button("↩️ انصراف","home")]))
             await callback.answer("تأیید را در خصوصی باز کن.", show_alert=True)
         except Exception:
             await callback.answer("ابتدا در خصوصی /start را بفرست.", show_alert=True)
@@ -6634,8 +6656,8 @@ async def handle_callback(client, callback: CallbackQuery):
         target = data.split(":", 1)[1]
         await safe_edit(panel, "مرتب‌سازی", reply_markup=keyboard(
             [button("جدیدترین","sort_quick:created:desc"),button("قدیمی‌ترین","sort_quick:created:asc")],
-            [button("نام","sort_quick:name:asc"),button("بیشترین حجم","sort_quick:size:desc")],
-            [button("چند معیار",f"sort_advanced:{target}")],[button("بازگشت",target)]))
+            [button("🔤 نام","sort_quick:name:asc"),button("بیشترین حجم","sort_quick:size:desc")],
+            [button("چند معیار",f"sort_advanced:{target}")],[button("↩️ بازگشت",target)]))
         await callback.answer()
     elif data.startswith("sort_advanced:"):
         target = data.split(":", 1)[1]
@@ -7091,7 +7113,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await safe_edit(panel, **help_view(data.partition(":")[2]))
         await callback.answer()
     elif data == "help_full":
-        await safe_edit(panel, await bot_message("help"), reply_markup=keyboard([button("بازگشت", "show_help")]))
+        await safe_edit(panel, await bot_message("help"), reply_markup=keyboard([button("↩️ بازگشت", "show_help")]))
         await callback.answer()
 
     elif data.startswith("fulltext:"):
@@ -7109,7 +7131,7 @@ async def handle_callback(client, callback: CallbackQuery):
         if index+1<len(chunks):
             links.append(button("بعدی",f"fulltext:{fid}:{index+1}"))
         await safe_edit(panel,chunks[index],parse_mode=enums.ParseMode.DISABLED,
-                        reply_markup=keyboard(links,[button("بازگشت",f"openfile:{fid}")]))
+                        reply_markup=keyboard(links,[button("↩️ بازگشت",f"openfile:{fid}")]))
         await callback.answer()
     elif data.startswith("drive_file:"):
         await callback.answer()
@@ -7167,8 +7189,10 @@ async def handle_callback(client, callback: CallbackQuery):
                 source_file_id=file.id,
                 title=f"📝 متن {source_name}"[:180],
                 folder_id=file.folder_id,
-                output_mode="save",
+                output_mode="temporary",
                 telegram_id=callback.from_user.id,
+                bot_review=speech_review.review_options({},preferences,existing=True),
+                request_message_id=panel.id,
                 api_keys=personal_keys,
                 stt_model=routed_stt_model,
                 text_model=routed_text_model,
@@ -7525,7 +7549,7 @@ async def handle_callback(client, callback: CallbackQuery):
                 text = f"«{display_filename(file_name)}» از کمد حذف شود؟" + deletion_impact(owner, bool(file.public_hash))
                 await safe_edit(panel, text, reply_markup=keyboard(
                     [request_button(callback, "file", (file.id, snapshot), "حذف از کمد", danger=True)],
-                    [button("انصراف", f"openfile:{file_id}")]))
+                    [button("↩️ انصراف", f"openfile:{file_id}")]))
                 await callback.answer()
                 return
             if approved_file != snapshot:
@@ -7691,7 +7715,7 @@ async def handle_callback(client, callback: CallbackQuery):
                     await safe_edit(callback.message,
                         f"«{display_filename(file.file_name)}»\nهرکس لینک عمومی را داشته باشد می‌تواند این فایل را ببیند و دانلود کند. لینک تا لغو دسترسی فعال است.",
                         reply_markup=keyboard([request_button(callback, "publish", file_id, "تأیید ساخت لینک عمومی", danger=True)],
-                                              [button("انصراف", f"filemore:{file_id}")]))
+                                              [button("↩️ انصراف", f"filemore:{file_id}")]))
                     await callback.answer()
                     return
                 file.public_hash = secrets.token_hex(16)
@@ -7740,7 +7764,7 @@ async def handle_callback(client, callback: CallbackQuery):
             if approved_revoke is None:
                 await safe_edit(panel, f"لینک عمومی «{display_filename(file.file_name)}» لغو شود؟\nاین لینک برای همه از کار می‌افتد. فایل در کمد می‌ماند.",
                     reply_markup=keyboard([request_button(callback, "revoke", (file_id, file.public_hash), "لغو لینک عمومی", danger=True)],
-                                          [button("انصراف", f"filemore:{file_id}")]))
+                                          [button("↩️ انصراف", f"filemore:{file_id}")]))
                 await callback.answer()
                 return
             if approved_revoke != file.public_hash:
@@ -7855,7 +7879,7 @@ async def folder_delete_view(db, folder, uid, panel_id=None):
         return button(label, f"approve:folder:{token}", danger=mode == "delete")
 
     return dict(text=text, reply_markup=keyboard([choice("keep", "حذف کشو و نگه‌داشتن محتوا")],
-        [choice("delete", "حذف کامل")], [button("انصراف", f"folder_actions:{folder.id}" if panel_id else "canceldel")]))
+        [choice("delete", "حذف کامل")], [button("↩️ انصراف", f"folder_actions:{folder.id}" if panel_id else "canceldel")]))
 
 
 @tg_client.on_message(filters.command("deletefolder") & filters.private)

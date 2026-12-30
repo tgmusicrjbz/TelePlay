@@ -1,6 +1,7 @@
 """Offline Telegram interaction regressions, with real ORM and fake transport."""
 
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -25,11 +26,11 @@ os.environ.setdefault("TELEGRAM_STORAGE_CHANNEL_ID", "-1001234567890")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import telegram
-from app.database import Base
-from app.models import File, Folder, Playlist, PlaylistItem, User
+from app import speech_review, telegram
 from app.bot_ui import Requests
+from app.database import Base
 from app.link_batch_reports import create_batch_report, list_batch_reports
+from app.models import File, Folder, Playlist, PlaylistItem, ProcessingJob, User
 
 
 def actions(markup):
@@ -64,7 +65,14 @@ class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(engine.dispose)
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
         self.addCleanup(patch.stopall)
-        for module in ("bot", "bot_messages", "link_batch_reports", "processing_jobs"):
+        self.addAsyncCleanup(speech_review.stop)
+        for module in (
+            "bot",
+            "bot_messages",
+            "link_batch_reports",
+            "processing_jobs",
+            "speech_review",
+        ):
             patch(f"app.{module}.async_session", self.sessions).start()
         patch.object(bot.settings, "auth_users_str", "").start()
         patch.object(bot.settings, "web_base_url", "https://example.test").start()
@@ -112,7 +120,10 @@ class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
     async def test_minimal_home_tools_settings_and_inbox(self):
         await self.press("home")
         markup = self.msg.edit.await_args.kwargs["reply_markup"]
-        self.assertEqual(sum(map(len, markup.inline_keyboard)), 4)
+        self.assertEqual(sum(map(len, markup.inline_keyboard)), 7)
+        self.assertTrue(
+            {"tts_menu:home", "stt_start", "search_choose"}.issubset(actions(markup))
+        )
         self.assertIn("bot_quick_tools", actions(markup))
         self.assertEqual(
             self.bot.inbox_button(111).web_app.url, "https://example.test/?bot_inbox=1"
@@ -476,7 +487,8 @@ class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         import json
-        from app.models import ProcessingJob, BotUserState
+
+        from app.models import BotUserState, ProcessingJob
 
         payload = dict(
             url="https://youtu.be/abcdefghijk",
@@ -511,3 +523,237 @@ class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(report.await_args.kwargs["notify"])
             markup = self.msg.edit_reply_markup.await_args.args[0]
             self.assertEqual(actions(markup), ["link_retry:other"])
+
+    async def offer_speech(
+        self, kind="stt", *, auto=False, note=False, explicit=None, existing=False
+    ):
+        self.client.edit_message_text = AsyncMock()
+        self.client.send_message.return_value = self.msg
+        patch.object(telegram, "tg_client", self.client).start()
+        src = Obj(
+            file_unique_id="1" if existing else "input",
+            file_name="درس.txt" if kind == "tts" else "درس.ogg",
+            file_id="input",
+            mime_type="text/plain" if kind == "tts" else "audio/ogg",
+            file_size=10,
+        )
+        out = Obj(
+            file_unique_id="output",
+            file_id="output",
+            mime_type="audio/ogg" if kind == "tts" else "text/markdown",
+            file_size=32,
+        )
+        original = Obj(
+            chat=self.msg.chat, id=90, copy=AsyncMock(return_value=Obj(id=590))
+        )
+        delivered = Obj(
+            chat=self.msg.chat, id=91, copy=AsyncMock(return_value=Obj(id=591))
+        )
+        setattr(original, "document" if kind == "tts" else "voice", src)
+        setattr(delivered, "voice" if kind == "tts" else "document", out)
+        self.client.get_messages = AsyncMock(
+            side_effect=lambda uid, mid: {90: original, 91: delivered}[mid]
+        )
+        descriptor = speech_review.review_options(
+            {"mode": explicit},
+            {"speech_timeout_save": auto},
+            source=None if note else original,
+            media=None if note else src,
+            note=note,
+        )
+        job = Obj(
+            id="a" * 32,
+            user_id=1,
+            telegram_id=111,
+            bot_review=descriptor,
+            text="متن اولیه",
+            folder_id=1,
+            output_metadata={"tags": ["نمونه"]},
+            title="آزمون",
+        )
+        async with self.sessions() as db:
+            db.add(
+                ProcessingJob(
+                    id=job.id,
+                    kind=kind,
+                    state="done",
+                    user_id=1,
+                    payload_json=json.dumps({"text": "متن اولیه"}),
+                    result_json=json.dumps({"content": "رونویسی"}),
+                )
+            )
+            await db.commit()
+        self.review_key = "sr_" + job.id
+        await speech_review.offer(job, kind, delivered)
+        return actions(self.client.send_message.await_args.kwargs["reply_markup"])
+
+    async def test_stt_output_then_input_in_same_panel(self):
+        yes, _no = await self.offer_speech()
+        self.assertIn(":out:", yes)
+        self.assertIn("۵ دقیقه", self.client.send_message.await_args.kwargs["text"])
+        self.assertEqual(
+            self.client.send_message.await_args.kwargs["reply_to_message_id"], 91
+        )
+        self.user.id = 999
+        await self.press(yes)
+        self.user.id = 111
+        self.msg.id = 2
+        await self.press(yes)
+        self.msg.id = 1
+        self.client.get_messages.assert_not_awaited()
+        await self.press(yes)
+        await self.press(yes)
+        edit = self.client.edit_message_text.await_args
+        self.assertEqual(edit.args[:2], (111, 1))
+        approve, skip = actions(edit.kwargs["reply_markup"])
+        self.assertIn(":src:", approve)
+        await self.press(skip)
+        async with self.sessions() as db:
+            saved = await db.scalar(select(File).where(File.file_unique_id == "output"))
+            self.assertEqual(
+                (saved.file_type, saved.folder_id, saved.search_text),
+                ("text", 1, "رونویسی"),
+            )
+            self.assertEqual(json.loads(saved.tags_json), ["نمونه"])
+            self.assertIsNone(await db.get(ProcessingJob, self.review_key))
+        self.client.get_messages.assert_awaited_once_with(111, 91)
+
+    async def test_tts_decline_output_and_save_document(self):
+        _yes, no = await self.offer_speech("tts")
+        await self.press(no)
+        approve, _skip = actions(
+            self.client.edit_message_text.await_args.kwargs["reply_markup"]
+        )
+        await self.press(approve)
+        await self.press(approve)
+        self.client.get_messages.assert_awaited_once_with(111, 90)
+        async with self.sessions() as db:
+            saved = await db.scalar(select(File).where(File.file_unique_id == "input"))
+            self.assertEqual(
+                (saved.file_name, saved.search_text), ("درس.txt", "متن اولیه")
+            )
+            self.assertEqual(len((await db.scalars(select(File))).all()), 3)
+
+    async def test_tts_text_source_saved_without_command(self):
+        await self.offer_speech("tts", note=True, explicit="temporary")
+        approve, _skip = actions(
+            self.client.send_message.await_args.kwargs["reply_markup"]
+        )
+        self.assertIn(":src:", approve)
+        self.client.send_message.return_value = Obj(id=152)
+        await self.press(approve)
+        self.assertEqual(self.client.send_message.await_args.args[1], "متن اولیه")
+        async with self.sessions() as db:
+            file = await db.scalar(select(File).where(File.file_id == "text:152"))
+            self.assertEqual(file.search_text, "متن اولیه")
+
+    async def test_two_unanswered_questions_close_automatically(self):
+        with patch.object(speech_review, "TIMEOUT", 0):
+            await self.offer_speech()
+            for _ in range(2):
+                timer = speech_review._timers.get(self.review_key)
+                if timer:
+                    await asyncio.wait_for(timer, timeout=5)
+        self.assertNotIn(self.review_key, speech_review._timers)
+        self.assertEqual(self.client.edit_message_text.await_count, 2)
+        final = self.client.edit_message_text.await_args.kwargs
+        self.assertIsNone(final["reply_markup"])
+        self.assertEqual(final["text"].count("مهلت تموم شد"), 2)
+        self.client.get_messages.assert_not_awaited()
+
+    async def test_missing_result_does_not_skip_original_question(self):
+        yes, _ = await self.offer_speech()
+        self.client.get_messages.side_effect = None
+        self.client.get_messages.return_value = None
+        with self.assertLogs("app.speech_review", level="ERROR"):
+            await self.press(yes)
+        view = self.client.edit_message_text.await_args.kwargs
+        self.assertIn("ذخیره نشد", view["text"])
+        self.assertIn("فایل اصلی", view["text"])
+        _, no = actions(view["reply_markup"])
+        await self.press(no)
+        self.assertIsNone(
+            self.client.edit_message_text.await_args.kwargs["reply_markup"]
+        )
+
+    async def test_explicit_tts_mode_survives_reply_and_voice_controls(self):
+        self.bot.arm_tts_prompt(111, self.msg, "temporary")
+        await self.press("tts_menu:speed")
+        await self.press("tts_speed:1")
+        message = Obj(
+            from_user=self.user,
+            reply_to_message_id=1,
+            stop_propagation=Mock(),
+            document=Obj(),
+            caption="[ذخیره]",
+        )
+        with patch.object(self.bot, "tts_command", AsyncMock()) as speak:
+            await self.bot.tts_reply(self.client, message)
+            speak.assert_awaited_once_with(
+                self.client, message, output_mode="temporary"
+            )
+            message.stop_propagation.assert_not_called()
+
+    async def test_timeout_after_restart_saves_only_opted_in_output(self):
+        await self.offer_speech("tts", auto=True)
+        await speech_review.stop()
+        await speech_review.recover()
+        self.assertIn(self.review_key, speech_review._timers)
+        with patch.object(speech_review, "time", Obj(time=lambda: 10000000000)):
+            await speech_review.decide(self.client, self.review_key, "out")
+        self.assertIn(self.review_key, speech_review._timers)
+        with patch.object(speech_review, "time", Obj(time=lambda: 10000000400)):
+            await speech_review.decide(self.client, self.review_key, "src")
+        self.client.get_messages.assert_awaited_once_with(111, 91)
+        async with self.sessions() as db:
+            self.assertIsNone(await db.get(ProcessingJob, self.review_key))
+            self.assertIsNotNone(
+                await db.scalar(select(File).where(File.file_unique_id == "output"))
+            )
+
+    async def test_default_timeout_does_not_save_late_taps(self):
+        yes, _no = await self.offer_speech()
+        with patch.object(speech_review, "time", Obj(time=lambda: 10000000000)):
+            await self.press(yes)
+        self.assertIn("مهلت", self.client.edit_message_text.await_args.kwargs["text"])
+        await speech_review.cancel(self.client, 111)
+        self.client.get_messages.assert_not_awaited()
+        self.assertIsNone(
+            self.client.edit_message_text.await_args.kwargs["reply_markup"]
+        )
+        async with self.sessions() as db:
+            self.assertIsNone(await db.get(ProcessingJob, self.review_key))
+
+    async def test_pending_text_note_is_not_offered_again(self):
+        async with self.sessions() as db:
+            note = await db.get(File, 1)
+            note.file_type = "text"
+            note.search_text = "متن اولیه"
+            note.is_hidden = note.pending_review = True
+            await db.commit()
+        _, no = await self.offer_speech("tts", note=True)
+        await self.press(no)
+        view = self.client.edit_message_text.await_args.kwargs
+        self.assertIn("صف بررسی", view["text"])
+        self.assertIsNone(view["reply_markup"])
+
+    async def test_existing_source_has_no_second_question(self):
+        _yes, no = await self.offer_speech(existing=True)
+        await self.press(no)
+        self.assertIsNone(
+            self.client.edit_message_text.await_args.kwargs["reply_markup"]
+        )
+        self.assertIn("از قبل", self.client.edit_message_text.await_args.kwargs["text"])
+
+    async def test_speech_shortcuts_and_timeout_preference(self):
+        await self.press("stt_start")
+        self.assertEqual(self.bot.pending_stt_modes[111], "ask")
+        await self.press("stt_task:summary")
+        self.assertEqual(self.bot.pending_stt_inline_prompts[111], "خلاصه کن")
+        await self.press("prefs:voice")
+        self.assertNotIn(111, self.bot.pending_stt_modes)
+        await self.press("tts_output:save")
+        async with self.sessions() as db:
+            self.assertTrue(
+                self.bot.load_tts_settings(await db.get(User, 1))["speech_timeout_save"]
+            )

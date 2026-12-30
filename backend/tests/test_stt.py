@@ -204,8 +204,9 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
                                  send_document=AsyncMock())
         queue = STTQueue(GeminiSTTProvider([]))
         job = STTJob(user.id, 0, "صدا", None, private_message_id=321, telegram_id=user.telegram_id,
-                     output_mode="temporary")
+                     output_mode="temporary", bot_review={"source_id": 321})
         with (
+            patch("app.stt.speech_review.offer", new_callable=AsyncMock) as offer,
             patch("app.stt.settings.transcribe_api_key", SecretStr("worker-test")),
             patch("app.stt.telegram.tg_client", client),
             patch("app.stt.transcribe_file", new_callable=AsyncMock, return_value="متن کامل."),
@@ -215,6 +216,7 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
                 await queue.queue.join()
             finally:
                 await queue.stop()
+        offer.assert_awaited_once_with(job, "stt", client.send_document.return_value)
         client.get_messages.assert_awaited_once_with(user.telegram_id, 321)
         self.assertEqual(client.send_document.await_args.args[0], user.telegram_id)
         self.assertEqual((await job_status(job.id, user.id, "stt"))["state"], "done")

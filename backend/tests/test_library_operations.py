@@ -2378,11 +2378,14 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             db.add(ProcessingJob(id="transcribing",user_id=self.user_id,kind="stt",state="queued",
                                  payload_json='{"private_message_id":20}'))
             await db.commit()
-        await remember_messages(client,111,[10,20,40])
+            db.add(ProcessingJob(id="review",user_id=self.user_id,kind="speech_review",state="out",
+                                 payload_json='{"source_id":14,"out_id":16,"panel":18}'))
+            await db.commit()
+        await remember_messages(client,111,[10,14,16,18,20,40])
         await remember_messages(client,222,[11])
         await remember_sent(client,SimpleNamespace(peer=raw.types.InputPeerUser(user_id=111,access_hash=1)),
                             raw.types.UpdateShortSentMessage(id=30, pts=1, pts_count=1, date=1))
-        self.assertEqual(await clear_private_chat(client,111,through=30),dict(deleted=2,failed=0,waiting=1))
+        self.assertEqual(await clear_private_chat(client,111,through=30),dict(deleted=2,failed=0,waiting=4))
         client.delete_messages.assert_awaited_once_with(111,[10,30],revoke=True)
         await clear_private_chat(client,111)
         client.delete_messages.assert_awaited_with(111,[40],revoke=True)
@@ -2467,6 +2470,8 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             await bot.tts_command(client,message)
             job = enqueue.await_args.args[0]
             self.assertEqual(job.text,"voice content")
+            self.assertEqual(job.bot_review["source_id"], 41)
+            self.assertFalse(job.bot_review["note"])
             self.assertEqual(job.title,"جلسه")
             self.assertEqual(job.output_mode,"telegram")
             self.assertEqual(job.output_metadata["tags"],["آموزش"])
@@ -2483,11 +2488,15 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
              patch.object(bot,"forward_to_storage_channel",new_callable=AsyncMock) as forward, \
              patch.object(bot,"acknowledge_request",new_callable=AsyncMock), \
              patch.object(bot,"consume_stt_quota",new_callable=AsyncMock):
+            bot.arm_stt(111, prompt="خلاصه کن")
             await bot.stt_command(client,message)
+            self.assertNotIn(111, bot.pending_stt_modes)
+            self.assertNotIn(111, bot.stt_deadlines)
             job=enqueue.await_args.args[0]
             forward.assert_not_awaited()
             self.assertEqual(job.private_message_id, message.id)
             self.assertEqual(job.prompt,"خلاصه")
+            self.assertEqual(job.bot_review["source_unique"],"input")
             self.assertEqual(job.output_mode,"temporary")
             async with async_session() as db:
                 self.assertIsNone(await db.get(File,job.source_file_id))
@@ -2912,7 +2921,7 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(settings, "auth_users_str", ""):
             await handle_callback(None, callback)
         quick_actions = [button.callback_data for row in callback.message.edit.await_args.kwargs["reply_markup"].inline_keyboard for button in row]
-        self.assertEqual(quick_actions, ["tts_menu:home", "stt_start", "help:link", "browse", "home"])
+        self.assertEqual(quick_actions, ["recent", "files:0", "folders:0:0", "playlists:0", "help:link", "show_help", "home"])
 
     async def test_main_client_failure_aborts_startup(self):
         client = SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("invalid credentials")), is_connected=False)
@@ -2997,15 +3006,15 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("۱. ↑" in button.text for button in sort_buttons))
         self.assertTrue(all(len(button.callback_data or "") <= 64 for button in sort_buttons))
         menu_labels = [button.text for row in main_menu_keyboard(111).inline_keyboard for button in row]
-        self.assertEqual(menu_labels, ["باز کردن کمد", "مقصد فایل‌ها", "ابزارها", "تنظیمات و راهنما"])
-        self.assertEqual([len(row) for row in main_menu_keyboard(111).inline_keyboard], [1, 2, 1])
+        self.assertEqual(menu_labels, ["🗄️ باز کردن کمد", "🎙️ متن به صدا", "📝 صدا به متن", "🔎 جست‌وجو", "📍 مقصد فایل‌ها", "📂 فایل‌ها و ابزارها", "⚙️ تنظیمات"])
+        self.assertEqual([len(row) for row in main_menu_keyboard(111).inline_keyboard], [1, 2, 2, 2])
         payload = encode_group_start_payload(-10055)
         self.assertEqual(payload, "group_n10055")
         self.assertEqual(decode_group_start_payload(payload), -10055)
         group_labels = [button.text for row in group_menu_keyboard().inline_keyboard for button in row]
         self.assertEqual(
             group_labels,
-            ["کمد گروه", "پلی‌لیست گروه", "ابزارهای گروه", "ارسال خصوصی", "راهنمای گروه", "⚙️ مدیریت خصوصی"],
+            ["🗄️ کمد گروه", "🎧 پلی‌لیست گروه", "🧰 ابزارهای گروه", "🔒 ارسال خصوصی", "💡 راهنمای گروه", "⚙️ مدیریت خصوصی"],
         )
         group_menu_with_chat = group_menu_keyboard(group_chat_id=-10055)
         self.assertTrue(all(button.web_app is None for row in group_menu_with_chat.inline_keyboard for button in row))

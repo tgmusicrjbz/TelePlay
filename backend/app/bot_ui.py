@@ -79,15 +79,15 @@ class Requests:
 def group_menu_keyboard(management_url=None, group_chat_id=None):
     return keyboard(
         [
-            button("کمد گروه", "grpmenu:cabinet"),
-            button("پلی‌لیست گروه", "grpmenu:playlists"),
+            button("🗄️ کمد گروه", "grpmenu:cabinet"),
+            button("🎧 پلی‌لیست گروه", "grpmenu:playlists"),
         ],
         [
-            button("ابزارهای گروه", "grpmenu:tools"),
-            button("ارسال خصوصی", "grpmenu:private"),
+            button("🧰 ابزارهای گروه", "grpmenu:tools"),
+            button("🔒 ارسال خصوصی", "grpmenu:private"),
         ],
         [
-            button("راهنمای گروه", "grpmenu:guide"),
+            button("💡 راهنمای گروه", "grpmenu:guide"),
             button("⚙️ مدیریت خصوصی", "grpmenu:settings"),
         ],
     )
@@ -95,50 +95,50 @@ def group_menu_keyboard(management_url=None, group_chat_id=None):
 
 def group_tools_keyboard():
     return keyboard(
-        [button("متن به صدا", "grpmenu:tts"), button("صدا به متن", "grpmenu:stt")],
+        [button("🎙️ متن به صدا", "grpmenu:tts"), button("📝 صدا به متن", "grpmenu:stt")],
         [
-            button("دریافت از سایت", "grpmenu:link"),
-            button("لینک فایل", "grpmenu:filelink"),
+            button("📥 دریافت از سایت", "grpmenu:link"),
+            button("🔗 لینک فایل", "grpmenu:filelink"),
         ],
-        [button("لغو درخواست", "grpmenu:cancel"), button("بازگشت", "grpmenu:home")],
+        [button("✖️ لغو درخواست", "grpmenu:cancel"), button("↩️ بازگشت", "grpmenu:home")],
     )
 
 
 HELP_TOPICS = {
     "save": (
-        "ذخیره و کشو",
+        "📂 ذخیره و کشو",
         "فایل یا متن را بفرست. اگر تأیید دستی روشن است، «تأیید و ذخیره» را بزن. برای یک پیام قبلی روی آن پاسخ بده و /save بفرست.\nدر پیام‌های ذخیره‌شده روی پیام پاسخ بده و بنویس @نام_ربات save.\n/target مقصد فایل‌های بعدی را تغییر می‌دهد.",
-        "انتخاب مقصد",
+        "📍 انتخاب مقصد",
         "storage_target:0",
     ),
     "find": (
-        "پیدا کردن فایل",
+        "🔍 پیدا کردن فایل",
         "نام یا بخشی از توضیح را جست‌وجو کن. نمونه‌ٔ سریع\n/search سفر\n/myfiles همهٔ فایل‌ها • /folders کشوها • /playlists پلی‌لیست‌ها\n/newfolder نام • /deletefolder نام • /file 12",
-        "جست‌وجو",
+        "🔍 جست‌وجو",
         "search_choose",
     ),
     "voice": (
-        "صدا و متن",
-        "برای ساخت صدا بنویس /tts سلام یا روی متن پاسخ بده. روی صوت یا ویدیو /stt بفرست. برای نگهداری نتیجه از /stt save یا /tts save و برای خروجی موقت از temp استفاده کن.",
-        "ابزارها",
-        "bot_quick_tools",
+        "🎙️ صدا و متن",
+        "برای ساخت صدا بنویس /tts سلام یا روی متن پاسخ بده. روی صدا یا ویدیو /stt بفرست.\n\nبعد از تحویل، اول برای ذخیرهٔ خروجی و بعد برای اصل می‌پرسم. هر سؤال ۵ دقیقه فرصت داره. پیش‌فرض فقط چته و می‌تونی برای خروجی تغییرش بدی.\n\nبا save یا temp بعد از دستور، انتخابت رو از قبل مشخص کن.",
+        "⚙️ تنظیمات صدا و متن",
+        "prefs:voice",
     ),
     "caption": (
-        "دستور در کپشن",
+        "✍️ دستور در کپشن",
         "دستور را اول کپشن یا در سطر جدا مثل [دستور: stt] بنویس. روی پیوست، نتیجه در چت می‌آید. برای نگهداری نتیجه /stt save و برای اصل فایل یک سطر [ذخیره] اضافه کن. سند متنی را با /tts بفرست.\n[کشو: درس‌ها/زبان]\n[نام: جلسه اول]\n[تگ: کلاس، زبان]\n[توضیح: تمرین]",
-        "تنظیم دریافت",
+        "📥 تنظیم دریافت",
         "prefs:save",
     ),
     "link": (
-        "لینک و دانلود",
+        "🔗 لینک و دانلود",
         "لینک یوتیوب، اینستاگرام، پینترست یا Castbox را مستقیم بفرست. برای فایل تلگرام روی آن پاسخ بده و /link بفرست. /playlink فقط پخش و /downloadlink فقط دانلود است. لینک موقت ۲۴ ساعت اعتبار دارد. لینک عمومی از مدیریت فایل ساخته می‌شود.",
-        "تنظیم لینک",
+        "🔗 تنظیم لینک",
         "prefs:link",
     ),
     "account": (
-        "حساب و اتصال‌ها",
+        "👤 حساب و اتصال‌ها",
         "/web باز کردن کمد در وب\n/login کد ورود یک‌بارمصرف • /logout_all خروج از دستگاه‌ها\n/instagram CODE اتصال با کد دریافتی در اینستاگرام\n/drive ارسال فایل به گوگل درایو\n/clear پاک‌سازی پیام‌های اخیر • /cancel لغو درخواست",
-        "حساب",
+        "👤 حساب",
         "prefs:account",
     ),
 }

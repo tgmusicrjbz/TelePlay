@@ -200,6 +200,32 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(queue.statuses[job.id]["stream_url"], "/api/tts/jobs/preview-job/audio")
         self.assertTrue(queue.audio_outputs[job.id].startswith(b"RIFF"))
 
+    async def test_private_audio_delivery_offers_review_for_sent_message(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        queue = TTSQueue(SimpleNamespace(
+            api_keys=["test"], synthesize=AsyncMock(return_value=wav_with_frames(bytes(8))),
+        ))
+        job = TTSJob(
+            user_id=1, telegram_id=2, text="سلام", title="نمونه", folder_id=None,
+            preferences=normalize_tts_settings({}), output_mode="telegram", id="chat-job",
+            bot_review={"note": True}, request_message_id=41,
+        )
+        queue.statuses[job.id] = {"id": job.id, "user_id": 1, "state": "queued"}
+        queue.controls[job.id] = {"paused": False, "cancelled": False}
+        sent = SimpleNamespace(id=42)
+        client = SimpleNamespace(send_audio=AsyncMock(return_value=sent))
+        with (
+            patch("app.tts.shutil.which", return_value=None),
+            patch("app.tts.telegram.tg_client", client),
+            patch("app.tts.speech_review.offer", new_callable=AsyncMock) as offer,
+        ):
+            await queue._process(job)
+        self.assertEqual(client.send_audio.await_args.kwargs["reply_to_message_id"], 41)
+        offer.assert_awaited_once_with(job, "tts", sent)
+        self.assertEqual(queue.statuses[job.id]["state"], "done")
+
     async def test_long_tts_chunks_are_synthesized_concurrently(self):
         class Provider:
             api_keys = ["test"]

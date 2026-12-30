@@ -22,7 +22,7 @@ class BotMessageDefinition:
 
 
 BOT_MESSAGE_DEFINITIONS = (
-    BotMessageDefinition("welcome", "پیام شروع", "عمومی", "🗄️ **سلام {first_name}!**\n\nفایل، متن یا لینک بفرست. برای مدیریت فایل‌ها کمد را باز کن.", ("first_name",)),
+    BotMessageDefinition("welcome", "پیام شروع", "عمومی", "👋 **سلام {first_name}!**\nفایل، متن یا لینک رو همین‌جا بفرست. برای دیدن همهٔ فایل‌هات، کمد رو باز کن.", ("first_name",)),
     BotMessageDefinition("access_denied", "دسترسی محدود", "عمومی", "🚫 **دسترسی محدوده**\n\nاین ربات فقط برای کاربرهای مجاز فعاله.\nبرای درخواست دسترسی این شناسه را برای مدیر کمد بفرست: `{telegram_id}`", ("telegram_id",)),
     BotMessageDefinition("file_access_denied", "عدم اجازه ذخیره فایل", "عمومی", "🚫 این حساب فعلاً اجازهٔ ذخیره فایل در کمد رو نداره.\nشناسه برای پیگیری با مدیر کمد: `{telegram_id}`", ("telegram_id",)),
     BotMessageDefinition("help", "راهنمای ربات", "عمومی", "💡 **راهنمای سریع کمد**\n\n📎 فایل، عکس، ویدیو یا متن را مستقیم بفرست تا ذخیره شود.\n🗄️ روی پیامی در پیوی یا گروه ریپلای کن و `/save` را بفرست تا به کمد اضافه شود.\n📥 با `/target` یا دکمهٔ منوی اصلی، کشوی فایل‌های بعدی را انتخاب کن.\n🔖 در Saved Messages روی پیام ریپلای کن و `@نام_ربات save` را بفرست.\n🔗 لینک یوتیوب، اینستاگرام، پینترست یا Castbox را بفرست تا دریافت شود؛ برای لینک پخش فایل تلگرام از `/link` روی فایل ریپلای‌شده استفاده کن.\n🎙 `/tts متن` برای ساخت صدا؛ یا روی یک متن ریپلای کن.\n📄 فایل `.txt` یا `.md` را با کپشن `/tts temp` بفرست تا بدون ذخیره در کمد به صدا تبدیل شود.\n📝 روی صدا یا ویدیو ریپلای کن و `/stt temp` را بفرست تا متن فقط در تلگرام برگردد.\n\nمرور، جست‌وجو و مدیریت فایل‌ها در مینی‌اپ کمد در دسترس است."),
@@ -38,7 +38,7 @@ BOT_MESSAGE_DEFINITIONS = (
     BotMessageDefinition("link_failed_group", "خطای دریافت لینک در گروه", "لینک‌ها", "❌ این لینک آماده نشد: {error}", ("error",)),
     BotMessageDefinition("tts_unavailable", "غیرفعال بودن متن به صدا", "متن و صدا", "تبدیل متن به صدا هنوز روی سرور فعال نشده."),
     BotMessageDefinition("tts_text_required", "نبودن متن برای تبدیل", "متن و صدا", "متن را بعد از `/tts` بنویس، روی پیام متنی ریپلای کن، یا یک فایل `.txt`/`.md` را با کپشن `/tts temp` بفرست. با `temp` خروجی فقط در تلگرام ارسال می‌شود و در کمد ذخیره نمی‌شود."),
-    BotMessageDefinition("tts_queued", "ثبت درخواست متن به صدا", "متن و صدا", "🎙️ متن در صف ساخت صداست.{queue_note}", ("queue_note",)),
+    BotMessageDefinition("tts_queued", "ثبت درخواست متن به صدا", "متن و صدا", "🎙️ متن رو گرفتم. صدا که آماده شد همین‌جا می‌فرستم.{queue_note}", ("queue_note",)),
     BotMessageDefinition("group_tts_output_caption", "متن زیر خروجی متن به صدا در گروه", "گروه‌ها", "{title}", ("title",)),
     BotMessageDefinition("stt_unavailable", "غیرفعال بودن صوت به متن", "متن و صدا", "استخراج متن هنوز روی سرور فعال نشده."),
     BotMessageDefinition("stt_waiting_upload", "انتظار برای صوت یا ویدیو", "متن و صدا", "🎙️ حالا صدا یا ویدیو را بفرست. خود فایل در کمد ذخیره نمی‌شود."),
@@ -50,7 +50,7 @@ BOT_MESSAGE_DEFINITIONS = (
     BotMessageDefinition("file_link_not_found", "پیدا نشدن فایل برای لینک", "لینک فایل", "فایل پیام اصلی در تلگرام در دسترس نیست یا حذف شده است."),
     BotMessageDefinition("file_links_private", "تحویل لینک فایل در ربات", "لینک فایل", "🔗 **{title}**", ("title",)),
     BotMessageDefinition("file_links_group", "تحویل لینک فایل در گروه", "لینک فایل", "🔗 **{title}**", ("title",)),
-    BotMessageDefinition("stt_queued", "ثبت درخواست صوت به متن", "متن و صدا", "📝 فایل در صف استخراج متن است.{queue_note}", ("queue_note",)),
+    BotMessageDefinition("stt_queued", "ثبت درخواست صوت به متن", "متن و صدا", "📝 فایل رو گرفتم. متن که آماده شد همین‌جا می‌فرستم.{queue_note}", ("queue_note",)),
     BotMessageDefinition("group_stt_output_caption", "متن زیر خروجی صوت به متن در گروه", "گروه‌ها", "{title}", ("title",)),
     BotMessageDefinition("folder_name_required", "نبودن نام کشو", "کشوها", "اسم کشو رو بعد از دستور بنویس؛ نمونه: `/newfolder فیلم‌ها`."),
     BotMessageDefinition("folder_name_invalid", "نام نامعتبر کشو", "کشوها", "اسم کشو باید بین ۱ تا ۲۵۵ نویسه باشه."),

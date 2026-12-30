@@ -28,6 +28,7 @@ from sqlalchemy import select
 from . import telegram
 from .config import get_settings
 from .database import async_session
+from . import speech_review
 from .models import File, Folder, TTSUsage, User
 from .gemini_catalog import is_transcriber
 from .gemini_keys import decrypt_user_keys
@@ -646,6 +647,7 @@ class STTJob:
     output_metadata: dict | None = None
     private_message_id: int | None = None
     lyrics_mode: bool = False
+    bot_review: dict | None = None
 
 
 class STTQueue:
@@ -704,6 +706,7 @@ class STTQueue:
                 output_caption=payload.get("output_caption"), status_chat_id=payload.get("status_chat_id"),
                 status_message_id=payload.get("status_message_id"),
                 request_message_id=payload.get("request_message_id"),
+                bot_review=payload.get("bot_review"),
             )
             status.update(state="queued", message="ادامه پس از راه‌اندازی دوباره", progress=0, output_mode=job.output_mode,
                           fingerprint=payload.get("fingerprint") or status.get("fingerprint"))
@@ -739,6 +742,7 @@ class STTQueue:
             "prompt": job.prompt,
             "post_prompts": job.post_prompts or [],
             "output_mode": job.output_mode,
+            "bot_review": job.bot_review,
             "output_metadata": job.output_metadata,
             "stt_model": job.stt_model,
             "text_model": job.text_model,
@@ -763,7 +767,7 @@ class STTQueue:
                      "text_model": job.text_model, "stt_mode": job.stt_mode, "lyrics_mode": job.lyrics_mode,
                      "output_metadata": job.output_metadata, "output_caption": job.output_caption, "status_chat_id": job.status_chat_id,
                      "status_message_id": job.status_message_id,
-                     "request_message_id": job.request_message_id, "fingerprint": fingerprint},
+                     "request_message_id": job.request_message_id, "bot_review": job.bot_review, "fingerprint": fingerprint},
             status=self.statuses[job.id],
         )
         self.durable_job_ids.add(job.id)
@@ -1054,7 +1058,7 @@ class STTQueue:
                     with tempfile.TemporaryDirectory(prefix="komod-stt-preview-") as directory:
                         path = Path(directory) / f"{sanitize_filename(job.title or 'متن')}.md"
                         path.write_text(markdown, encoding="utf-8")
-                        await telegram.tg_client.send_document(
+                        delivered = await telegram.tg_client.send_document(
                             job.telegram_id,
                             str(path),
                             caption=(job.output_caption if job.output_caption is not None else job.title)[:1024],
@@ -1062,18 +1066,22 @@ class STTQueue:
                         )
                 self.statuses[job.id].update(state="done", message="متن آماده است", progress=100, content=markdown, finished_at=datetime.utcnow().isoformat())
                 await self._persist_status(job.id)
+                if job.bot_review and job.telegram_id:
+                    await speech_review.offer(job, "stt", delivered)
                 return
             self.statuses[job.id].update(state="saving", message="ذخیره Markdown", progress=85)
             await self._persist_status(job.id)
             stored = await self._store(db, user, job, markdown)
             if job.telegram_id:
                 try:
-                    await telegram.tg_client.copy_message(
+                    delivered = await telegram.tg_client.copy_message(
                         job.telegram_id,
                         stored.storage_channel_id or settings.telegram_storage_channel_id,
                         stored.channel_message_id,
                         reply_to_message_id=job.request_message_id,
                     )
+                    if job.bot_review:
+                        await speech_review.offer(job, "stt", delivered)
                 except Exception:
                     self.statuses[job.id].update(delivery_failed=True)
                     logger.warning("STT output was saved but could not be sent to user %s", job.telegram_id, exc_info=True)
