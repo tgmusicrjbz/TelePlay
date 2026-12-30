@@ -148,7 +148,8 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("مدیریت «گروه آزمایش»", view["text"])
         rows = view["reply_markup"].inline_keyboard
-        self.assertEqual([len(row) for row in rows], [2, 1, 1, 1, 1, 1])
+        self.assertEqual([len(row) for row in rows], [2, 1, 2, 1, 1, 1])
+        self.assertEqual(rows[2][1].callback_data, "grpmanage:-1006:usage")
         self.assertEqual(rows[-2][0].callback_data, "gccfg:-1006:home")
         self.assertIsNone(rows[-2][0].web_app)
         self.assertTrue(all(
@@ -914,10 +915,10 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         client.send_message.assert_awaited_once_with(111, **view)
         self.assertEqual(callback.answer.await_args.args[0], "در حال فرستادن تنظیمات کمد…")
 
-    async def test_group_storage_command_persists_verified_channel(self):
+    async def test_group_storage_command_requires_private_confirmation(self):
         from app.telegram import build_clients
         build_clients()
-        from app.bot import group_storage_command
+        from app.bot import group_storage_command, handle_callback
         from app.models import GroupCabinet
 
         message = SimpleNamespace(
@@ -925,19 +926,29 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             from_user=SimpleNamespace(id=111, username="owner", first_name="مالک", last_name=None),
             chat=SimpleNamespace(id=-10081, title="گروه", type="supergroup"),
         )
-        client = SimpleNamespace()
+        client = SimpleNamespace(send_message=AsyncMock())
         with patch("app.bot.require_connected_group", new_callable=AsyncMock, return_value=True), patch(
             "app.bot.is_group_manager", new_callable=AsyncMock, return_value=True,
         ), patch(
             "app.bot.resolve_group_storage_channel", new_callable=AsyncMock,
             return_value=(-1009911, "آرشیو گروه"),
         ), patch("app.bot.reply_to_request", new_callable=AsyncMock) as reply:
-            await group_storage_command(client, message)
+            with patch("app.bot.temporary_group_notice", AsyncMock()):
+                await group_storage_command(client, message)
+            async with async_session() as db:
+                self.assertIsNone(await db.scalar(select(GroupCabinet).where(GroupCabinet.chat_id == -10081)))
+            call = client.send_message.await_args
+            self.assertEqual(call.args[0], 111)
+            self.assertIn("آرشیو گروه", call.args[1])
+            approval = call.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+            panel = SimpleNamespace(chat=SimpleNamespace(id=111), id=91, edit=AsyncMock())
+            with patch("app.bot.is_connected_group", AsyncMock(return_value=True)):
+                await handle_callback(client, SimpleNamespace(data=approval, from_user=message.from_user, message=panel, answer=AsyncMock()))
 
         async with async_session() as db:
             cabinet = (await db.execute(select(GroupCabinet).where(GroupCabinet.chat_id == -10081))).scalar_one()
             self.assertEqual(cabinet.storage_channel_id, -1009911)
-        self.assertIn("آرشیو گروه", reply.await_args.args[1])
+        panel.edit.assert_awaited_once()
 
     async def test_group_cabinet_member_roles_and_verified_storage_channel(self):
         from app import telegram
@@ -2221,11 +2232,15 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             await update_bot_upload_drawer(BotUploadDrawerUpdate(folder_id=self.folder_id), user, db)
             self.assertEqual(await get_active_drawer_id(user.telegram_id), self.folder_id)
         editor_actions = {button.callback_data for row in save_editor_keyboard(self.direct_file_id).inline_keyboard for button in row}
-        self.assertIn(f"saveedit:name:{self.direct_file_id}", editor_actions)
+        self.assertIn(f"saveedit:edit:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cancel:{self.direct_file_id}", editor_actions)
+        self.assertEqual(len(editor_actions), 4)
+        file = SimpleNamespace(pending_review=True, tags_json='["tag"]', description="note")
+        editor_actions = {b.callback_data for row in save_editor_keyboard(self.direct_file_id, file, True).inline_keyboard for b in row}
+        self.assertIn(f"saveedit:name:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cleartags:{self.direct_file_id}", editor_actions)
         self.assertIn(f"saveedit:cleardescription:{self.direct_file_id}", editor_actions)
-        batch_actions = {button.callback_data for row in upload_batch_keyboard("sample").inline_keyboard for button in row}
+        batch_actions = {button.callback_data for row in upload_batch_keyboard("sample", 2).inline_keyboard for button in row}
         self.assertIn("savebatch:done:sample", batch_actions)
 
     async def test_save_editor_renames_file_before_finishing(self):
@@ -2235,7 +2250,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
 
         message = SimpleNamespace(
             chat=SimpleNamespace(id=111), from_user=SimpleNamespace(id=111),
-            text="نام تازه.mp3", id=41, reply_to_message=None,
+            text="نام تازه.mp3", id=41, reply_to_message=SimpleNamespace(id=40),
             stop_propagation=Mock(),
         )
         client = SimpleNamespace(edit_message_text=AsyncMock())
@@ -2256,6 +2271,10 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         from app.bot import handle_callback
 
         panel = SimpleNamespace(chat=SimpleNamespace(id=111), edit=AsyncMock())
+        async with async_session() as db:
+            file = await db.get(File, self.direct_file_id)
+            file.pending_review = file.is_hidden = True
+            await db.commit()
         callback = SimpleNamespace(data=f"saveedit:cancel:{self.direct_file_id}",
                                    from_user=SimpleNamespace(id=111), message=panel, answer=AsyncMock())
         await handle_callback(None, callback)
@@ -2473,7 +2492,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             async with async_session() as db:
                 self.assertIsNone(await db.get(File,job.source_file_id))
 
-    async def test_app_only_upload_stays_pending_with_temporary_notice(self):
+    async def test_app_only_upload_stays_pending_with_inbox_shortcut(self):
         from app.telegram import build_clients
         build_clients()
         from app import bot
@@ -2490,15 +2509,13 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         forwarded = SimpleNamespace(id=904, video=media, audio=None, document=None, photo=None)
         with patch.object(bot, "forward_to_storage_channel", AsyncMock(return_value=forwarded)), \
              patch.object(bot, "review_upload_modes", {111: False}), \
-             patch.object(bot, "temporary_group_notice", AsyncMock()) as notice:
+             patch.object(bot, "reply_to_request", AsyncMock()) as notice:
             await bot.handle_file(None, message)
             await bot.upload_message_queues[111].join()
             notice.assert_awaited_once()
-            self.assertEqual(notice.await_args.kwargs["delay"], 7)
-            notice.reset_mock()
-            for _ in range(5):
-                await bot.inbox_notice(None, message, False)
-            self.assertEqual(notice.await_count, 3)
+            self.assertIn("بررسی در کمد", str(notice.await_args.kwargs["reply_markup"]))
+            await bot.inbox_notice(None, message, False)
+            notice.assert_awaited_once()
         async with async_session() as db:
             saved = await db.scalar(select(File).where(File.channel_message_id == 904))
             self.assertTrue(saved.is_hidden and saved.pending_review)
@@ -2530,7 +2547,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(saved.is_hidden)
             self.assertTrue(saved.pending_review)
             saved_id = saved.id
-        self.assertIn("کشو: Target", status.edit.await_args.args[0])
+        self.assertIn("کشو: Parent / Target", status.edit.await_args.args[0])
         callback = SimpleNamespace(data=f"saveedit:done:{saved_id}", from_user=SimpleNamespace(id=111),
                                    message=SimpleNamespace(chat=SimpleNamespace(id=111), edit=AsyncMock()), answer=AsyncMock())
         await handle_callback(None, callback)
@@ -2671,29 +2688,30 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         build_clients()
         from app.bot import pending_private_deliveries, pending_private_delivery_upload
 
-        pending_private_deliveries[111] = (
-            "sendto", 222, "@recipient", "@sender", "گروه آزمایش",
-            datetime.now(timezone.utc) + timedelta(minutes=5),
-        )
-        message = SimpleNamespace(
-            id=77,
-            from_user=SimpleNamespace(id=111),
-            chat=SimpleNamespace(id=111),
-            audio=None, voice=None, video=None, video_note=None, animation=None, photo=None,
-            document=SimpleNamespace(file_name="private.pdf"),
-            reply=AsyncMock(return_value=SimpleNamespace()),
-            stop_propagation=Mock(),
-        )
-        with patch("app.bot.telegram.copy_message_balanced", new_callable=AsyncMock) as copy_message:
-            await pending_private_delivery_upload(SimpleNamespace(), message)
+        from app.bot import handle_callback
+        import time
 
-        copy_message.assert_awaited_once_with(
-            chat_id=222,
-            from_chat_id=111,
-            message_id=77,
-            caption="🔐 ارسال خصوصی از @sender\n👥 گروه آزمایش",
-            protect_content=True,
-        )
+        pending_private_deliveries[111] = (71, dict(recipient=222, label="@recipient", sender="@sender",
+            group=-10081, title="گروه آزمایش", link=False), time.monotonic() + 300)
+        message = SimpleNamespace(id=77, caption="", from_user=SimpleNamespace(id=111), chat=SimpleNamespace(id=111),
+            document=SimpleNamespace(file_name="private.pdf"), stop_propagation=Mock(), continue_propagation=Mock())
+        client = SimpleNamespace(send_message=AsyncMock())
+        with patch("app.bot.telegram.copy_message_balanced", new_callable=AsyncMock) as copy_message, \
+             patch("app.bot.is_connected_group", AsyncMock(return_value=True)), \
+             patch("app.bot.resolve_group_private_recipient", AsyncMock(return_value=True)):
+            await pending_private_delivery_upload(client, message)
+            client.send_message.assert_not_awaited()
+            message.continue_propagation.assert_called_once()
+            message.reply_to_message_id = 71
+            await pending_private_delivery_upload(client, message)
+            copy_message.assert_not_awaited()
+            button = client.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+            callback = SimpleNamespace(message=SimpleNamespace(chat=message.chat, id=90, edit=AsyncMock()),
+                from_user=message.from_user, data=button.callback_data, answer=AsyncMock())
+            await handle_callback(client, callback)
+            await handle_callback(client, callback)
+        copy_message.assert_awaited_once_with(chat_id=222, from_chat_id=111, message_id=77,
+            caption="ارسال خصوصی از @sender\nگروه • گروه آزمایش", protect_content=True)
         message.stop_propagation.assert_called_once()
 
     async def test_group_panel_is_sent_only_to_requesting_manager_private_chat(self):
@@ -2894,7 +2912,7 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(settings, "auth_users_str", ""):
             await handle_callback(None, callback)
         quick_actions = [button.callback_data for row in callback.message.edit.await_args.kwargs["reply_markup"].inline_keyboard for button in row]
-        self.assertEqual(quick_actions, ["tts_menu:home", "stt_start", "home"])
+        self.assertEqual(quick_actions, ["tts_menu:home", "stt_start", "help:link", "browse", "home"])
 
     async def test_main_client_failure_aborts_startup(self):
         client = SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("invalid credentials")), is_connected=False)
@@ -2920,25 +2938,26 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
             set_bot_info_short_description=AsyncMock(), set_bot_info_description=AsyncMock(), is_connected=True,
         )
         await start_one_client(0, client)
-        await configure_main_client(client)
+        with patch("app.telegram._enable_guest_queries"):
+            await configure_main_client(client)
         command_sets = [call.args[0] for call in client.set_bot_commands.await_args_list]
         private_commands, group_commands = command_sets[-2:]
         self.assertEqual(
             [command.command for command in private_commands],
-            ["start", "save", "clear", "target", "tts", "stt", "link", "help"],
+            ["start", "save", "search", "myfiles", "target", "tts", "stt", "link", "cancel", "help"],
         )
         self.assertEqual(
             [command.command for command in group_commands],
-            ["komod", "save", "tts", "stt", "link"],
+            ["komod", "gplaylist", "save", "tts", "stt", "link", "cancel"],
         )
         self.assertTrue(all(command.description for commands in command_sets for command in commands))
         client.set_bot_name.assert_awaited_once_with("🗂 کمد | درایو ابری تلگرام")
         client.set_bot_info_short_description.assert_awaited_once_with(
-            "فایلات رو کشوبندی کن، فیلم و موزیکاتو بدون نیاز به دانلود استریم کن و همه‌چیز رو منظم نگه دار! 📦✨"
+            "فایل، متن یا لینک بفرست. در کمد مرتب کن، جست‌وجو کن و پخش کن."
         )
         profile_description = client.set_bot_info_description.await_args.args[0]
-        assert profile_description.startswith("به کُمُد 🗄 خوش اومدی!")
-        assert "جست‌وجوی تیزبین" in profile_description
+        self.assertIn("باز کردن کمد", profile_description)
+        self.assertIn("/search", profile_description)
 
         from app.telegram import build_clients
         build_clients()
@@ -2960,33 +2979,33 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
         more_callbacks = [button.callback_data for row in file_more_keyboard(file, 111, "search:2").inline_keyboard for button in row]
         self.assertIn("delfile:99", more_callbacks)
         self.assertIn("openfile:99", more_callbacks)
-        self.assertIn("bot_cycle_link_delivery", more_callbacks)
-        self.assertIn("bot_toggle_file_actions", more_callbacks)
+        self.assertNotIn("bot_cycle_link_delivery", more_callbacks)
+        self.assertNotIn("bot_toggle_file_actions", more_callbacks)
         self.assertTrue(all(len(button.callback_data or "") <= 64 for button in pagination_row("folders:123", 1, 30)))
         search_callbacks = [button.callback_data for row in search_type_keyboard().inline_keyboard for button in row]
         self.assertIn("search_filter_toggle:folder", search_callbacks)
         self.assertIn("search_filter_toggle:video", search_callbacks)
         self.assertIn("search_filter_apply", search_callbacks)
         search_rows = search_type_keyboard().inline_keyboard
-        self.assertEqual([len(row) for row in search_rows[:2]], [3, 3])
+        self.assertEqual([len(row) for row in search_rows[:3]], [2, 2, 2])
         library_buttons = type_filter_keyboard({"video", "image"}, "library").inline_keyboard
         selected_buttons = [button for row in library_buttons for button in row if (button.callback_data or "").startswith("library_filter_toggle:")]
-        self.assertEqual(sum("✅" in button.text for button in selected_buttons), 2)
+        self.assertEqual(sum("☑" in button.text for button in selected_buttons), 2)
         self.assertTrue(truncate_description("\n".join(["خط"] * 6)).endswith("…"))
         sort_drafts[111] = [("name", "asc"), ("type", "desc")]
         sort_buttons = [button for row in sort_keyboard(111).inline_keyboard for button in row]
         self.assertTrue(any("۱. ↑" in button.text for button in sort_buttons))
         self.assertTrue(all(len(button.callback_data or "") <= 64 for button in sort_buttons))
         menu_labels = [button.text for row in main_menu_keyboard(111).inline_keyboard for button in row]
-        self.assertEqual(menu_labels, ["🗄️ باز کردن کمد", "📥 محل ذخیرهٔ فایل بعدی", "🎙 ابزارهای فوری", "⚙️ تنظیمات بات"])
-        self.assertEqual([len(row) for row in main_menu_keyboard(111).inline_keyboard], [1, 1, 2])
+        self.assertEqual(menu_labels, ["باز کردن کمد", "مقصد فایل‌ها", "ابزارها", "تنظیمات و راهنما"])
+        self.assertEqual([len(row) for row in main_menu_keyboard(111).inline_keyboard], [1, 2, 1])
         payload = encode_group_start_payload(-10055)
         self.assertEqual(payload, "group_n10055")
         self.assertEqual(decode_group_start_payload(payload), -10055)
         group_labels = [button.text for row in group_menu_keyboard().inline_keyboard for button in row]
         self.assertEqual(
             group_labels,
-            ["🎙 متن به صدا", "📝 صوت به متن", "🔗 دریافت لینک", "📩 ارسال خصوصی", "🗄️ کمد گروه", "🎧 پلی‌لیست‌های گروه", "💡 راهنما", "⚙️ مدیریت خصوصی"],
+            ["کمد گروه", "پلی‌لیست گروه", "ابزارهای گروه", "ارسال خصوصی", "راهنمای گروه", "⚙️ مدیریت خصوصی"],
         )
         group_menu_with_chat = group_menu_keyboard(group_chat_id=-10055)
         self.assertTrue(all(button.web_app is None for row in group_menu_with_chat.inline_keyboard for button in row))
@@ -2997,7 +3016,7 @@ class TelegramStartupTests(unittest.IsolatedAsyncioTestCase):
             [button.text for row in help_keyboard(111).inline_keyboard for button in row],
             ["✨ ورود به نسخهٔ وب", "🚪 بازگشت به منوی اصلی"],
         )
-        self.assertIn("صفحه ۲ از ۴", [button.text for button in pagination_row("files", 1, 25)])
+        self.assertEqual([button.callback_data for button in pagination_row("files", 1, 25)], ["files:0", "files:2"])
         self.assertEqual(format_size(1024 * 1024), "۱.۰ مگابایت")
         self.assertEqual(format_duration(3660), "۱ ساعت و ۱ دقیقه")
 

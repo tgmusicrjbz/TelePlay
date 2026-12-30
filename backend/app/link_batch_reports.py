@@ -8,6 +8,7 @@ import json
 import logging
 
 from pyrogram.enums import ParseMode
+from .bot_ui import button, keyboard, short_name
 from sqlalchemy import select
 
 from . import telegram
@@ -20,9 +21,9 @@ _locks: dict[str, asyncio.Lock] = {}
 _terminal = {"done", "error", "cancelled"}
 
 
-async def create_batch_report(batch_id: str, user_id: int, telegram_id: int, job_ids: list[str], rejected: list[dict]) -> None:
+async def create_batch_report(batch_id: str, user_id: int, telegram_id: int, job_ids: list[str], rejected: list[dict], *, notify=True) -> None:
     status = {"id": batch_id, "state": "queued", "message": "در انتظار پایان دریافت‌ها", "created_at": datetime.utcnow().isoformat(), "items": [], "sent_to_bot": False}
-    await create_job(job_id=batch_id, user_id=user_id, kind="link_batch", title="گزارش افزودن با لینک", payload={"job_ids": job_ids, "rejected": rejected, "telegram_id": telegram_id}, status=status)
+    await create_job(job_id=batch_id, user_id=user_id, kind="link_batch", title="گزارش افزودن با لینک", payload={"job_ids": job_ids, "rejected": rejected, "telegram_id": telegram_id, "notify": notify}, status=status)
     await finish_batch_if_ready(batch_id)
 
 
@@ -34,7 +35,7 @@ async def finish_batch_if_ready(batch_id: str) -> None:
             if batch is None or batch.kind != "link_batch":
                 return
             previous_status = json.loads(batch.result_json)
-            if batch.state in _terminal and previous_status.get("sent_to_bot"):
+            if batch.state in _terminal and (previous_status.get("sent_to_bot") or previous_status.get("muted")):
                 return
             payload = json.loads(batch.payload_json)
             job_ids = payload.get("job_ids", [])
@@ -54,6 +55,18 @@ async def finish_batch_if_ready(batch_id: str) -> None:
             status.update(state="done", message="گزارش آماده شد", items=items, finished_at=datetime.utcnow().isoformat())
             telegram_id = int(payload["telegram_id"])
 
+        if not payload.get("notify", True):
+            status["muted"] = True
+            await update_job(batch_id, status)
+            _locks.pop(batch_id, None)
+            return
+        retry = []
+        for row in rows:
+            if row.state != "error":
+                continue
+            original = json.loads(row.payload_json)
+            if original.get("requester_telegram_id") == telegram_id and original.get("request_message_id"):
+                retry.append([button("تلاش دوباره • " + short_name(row.title or "لینک"), f"link_retry:{row.id}")])
         success = sum(item["state"] == "done" for item in items)
         failure = len(items) - success
         header = f"📋 گزارش افزودن با لینک\n✅ فایل موفق: {success}  ·  ⚠️ لینک ناموفق: {failure}\n"
@@ -76,8 +89,11 @@ async def finish_batch_if_ready(batch_id: str) -> None:
         try:
             if telegram.tg_client is None:
                 raise RuntimeError("ربات در دسترس نیست")
-            for chunk in chunks:
-                await telegram.tg_client.send_message(telegram_id, chunk, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+            for index, chunk in enumerate(chunks):
+                await telegram.tg_client.send_message(telegram_id, chunk, parse_mode=ParseMode.HTML, disable_web_page_preview=True,
+                    reply_markup=keyboard(*retry[:8]) if retry and index == len(chunks)-1 else None)
+            for i in range(8, len(retry), 8):
+                await telegram.tg_client.send_message(telegram_id, "لینک‌های ناموفق", reply_markup=keyboard(*retry[i:i+8]))
             status["sent_to_bot"] = True
         except Exception:
             logger.exception("Could not send link batch report %s", batch_id)
@@ -101,5 +117,6 @@ async def retry_pending_batch_reports() -> None:
     async with async_session() as db:
         rows = (await db.execute(select(ProcessingJob.id, ProcessingJob.result_json).where(ProcessingJob.kind == "link_batch", ProcessingJob.state == "done").order_by(ProcessingJob.created_at.desc()).limit(100))).all()
     for batch_id, result_json in rows:
-        if not json.loads(result_json).get("sent_to_bot"):
+        status = json.loads(result_json)
+        if not status.get("sent_to_bot") and not status.get("muted"):
             await finish_batch_if_ready(batch_id)

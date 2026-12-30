@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pyrogram import filters, enums
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, InlineQueryResultArticle, InputTextMessageContent
-from sqlalchemy import update, delete, func, select, or_, literal, union_all
+from sqlalchemy import delete, func, select, or_, literal, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -46,6 +46,8 @@ from .group_tools import consume_file_link_quota, consume_group_quota, ensure_gr
 from .bot_messages import bot_message
 from .bot_chat import remember_messages, clear_private_chat
 from .bot_link_feedback import acknowledge_link_request, acknowledge_request, react_to_request, reply_to_request
+from .bot_ui import HELP_TOPICS, Requests, button, group_menu_keyboard, group_tools_keyboard, keyboard, short_name
+from .routers.bot_inbox import drawer_paths
 from .instagram_inbox import pair_sender_with_telegram
 
 settings = get_settings()
@@ -54,10 +56,13 @@ pending_input_chats: set[int] = set()
 search_queries: dict[int, str] = {}
 library_filters: dict[int, set[str]] = {}
 search_filters: dict[int, set[str]] = {}
-filter_return_targets: dict[int, str] = {}
-filter_previous: dict[tuple[int, str], set[str]] = {}
-search_filter_returns: dict[int, str] = {}
-input_action_queues: dict[int, asyncio.Queue[str]] = {}
+
+input_action_queues: dict[tuple[int, int], tuple[int, asyncio.Queue]] = {}
+requests = Requests()
+stt_deadlines: dict[int, float] = {}
+panel_history = {}
+filter_drafts = {}
+shuffle_sessions = {}
 upload_message_queues: dict[int, asyncio.Queue[tuple[object, Message, Message | None]]] = {}
 upload_workers: dict[int, asyncio.Task] = {}
 detail_back_targets: dict[int, str] = {}
@@ -73,15 +78,16 @@ review_upload_modes: dict[int, bool] = {}
 link_delivery_modes: dict[int, str] = {}
 stt_ask_prompt_modes: dict[int, bool] = {}
 link_notify_modes: dict[int, bool] = {}
+tts_prompts: dict[int, tuple[int, float]] = {}
 pending_stt_modes: dict[int, str] = {}
 pending_stt_inline_prompts: dict[int, str] = {}
 pending_private_stt_prompts: dict[int, tuple[int, str, datetime, dict]] = {}
-pending_group_actions: dict[tuple[int, int], tuple[str, datetime] | tuple[str, datetime, int]] = {}
-pending_private_deliveries: dict[int, tuple[str, int, str, str, str, datetime]] = {}
+pending_group_actions: dict[tuple[int, int], tuple[str, datetime] | tuple[str, datetime, int] | tuple[str, datetime, int | None, int]] = {}
+pending_private_deliveries: dict[int, tuple[int, dict, float]] = {}
 pending_link_quality: dict[str, dict] = {}
 pending_save_edits: dict[tuple[int, int], tuple[int, str, int, int, datetime]] = {}
 save_editor_group_context: dict[int, bool] = {}
-upload_batches: dict[str, tuple[int, list[int], list[int], datetime]] = {}
+upload_batches: dict[str, tuple[int, list[int], datetime]] = {}
 pending_batch_description: dict[int, tuple[str, int, int, datetime]] = {}
 claimed_link_retries: set[str] = set()
 loaded_ui_state_users: set[int] = set()
@@ -117,7 +123,7 @@ def youtube_quality_keyboard(token: str) -> InlineKeyboardMarkup:
         InlineKeyboardButton(label, callback_data=f"link_quality:{token}:{quality}")
         for label, quality in YOUTUBE_QUALITY_OPTIONS
     ]
-    return InlineKeyboardMarkup([buttons[:2], buttons[2:4], buttons[4:]])
+    return keyboard([buttons[0]], buttons[1:3], buttons[3:], [button("لغو دریافت", f"link_quality:{token}:cancel")])
 
 
 async def castbox_bot_metadata(url: str) -> tuple[str | None, str | None]:
@@ -419,27 +425,6 @@ def group_mini_app_button(chat_id: int) -> InlineKeyboardButton | None:
     return InlineKeyboardButton("🌐 کمد گروه در مینی‌اپ", web_app=WebAppInfo(url=f"{base_url}/?group_cabinet={chat_id}"))
 
 
-def group_menu_keyboard(management_url: str | None = None, group_chat_id: int | None = None) -> InlineKeyboardMarkup:
-    # Keep this as a real callback. Direct t.me deep links are unreliable in
-    # several Telegram clients and give no callback acknowledgement when they
-    # fail to open. The callback sends a private native panel and only uses a
-    # deep link as the final fallback for users who have never started the bot.
-    management_button = InlineKeyboardButton("⚙️ مدیریت خصوصی", callback_data="grpmenu:settings")
-    rows = [
-        [InlineKeyboardButton("🎙 متن به صدا", callback_data="grpmenu:tts"),
-         InlineKeyboardButton("📝 صوت به متن", callback_data="grpmenu:stt")],
-        [InlineKeyboardButton("🔗 دریافت لینک", callback_data="grpmenu:link"),
-         InlineKeyboardButton("📩 ارسال خصوصی", callback_data="grpmenu:private")],
-        [InlineKeyboardButton("🗄️ کمد گروه", callback_data="grpmenu:cabinet"),
-         InlineKeyboardButton("🎧 پلی‌لیست‌های گروه", callback_data="grpmenu:playlists")],
-        [InlineKeyboardButton("💡 راهنما", callback_data="grpmenu:guide"), management_button],
-    ]
-    # Telegram rejects WebApp buttons in group messages (they are supported
-    # for private chats). The native cabinet callback remains available in
-    # the group menu; the authenticated mini-app can be opened from private
-    # chat where Telegram supplies WebApp initData.
-    return InlineKeyboardMarkup(rows)
-
 
 def group_menu_text() -> str:
     return (
@@ -463,7 +448,9 @@ def group_tool_help(action: str) -> str:
         "🗄️ **کمد اختصاصی گروه**\n"
         "از منوی کمد گروه فایل‌ها را برای همهٔ اعضا ثبت کن؛ فایل‌های صوتی و ویدیویی را می‌توانی با ریپلای اضافه کنی.\n\n"
         "📩 **ارسال خصوصی**\n"
-        "روی فایل ریپلای کن و `/sendto @username` یا `/privatelink @username` را بفرست."
+        "روی فایل پاسخ بده و /sendto @username یا /privatelink @username را بفرست. ارسال را در خصوصی تأیید کن.\n\n"
+        "برای لینک موقت روی فایل /link بفرست. برای ذخیره در کمد خودت /save را بفرست.\n"
+        "برای لغو درخواست فعلی /cancel را بفرست."
     )
 
 
@@ -518,11 +505,11 @@ async def group_settings_view(
         personal_usage = "نامحدود" if is_global_admin(telegram_user_id) else _quota_text(member_used, member_limit)
         lines.append(f"{'🟢' if enabled else '⚪'} {label} · گروه {_quota_text(group_used, group_limit)} · شما {personal_usage}")
         toggle_buttons.append(InlineKeyboardButton(
-            f"{'🟢' if enabled else '⚪'} {label.split(' ', 1)[1]}", callback_data=f"grpq:{chat_id}:{operation}:toggle:0"
+            f"{label.split(' ', 1)[1]} • {switch(enabled)}", callback_data=f"grpq:{chat_id}:{operation}:toggle:0"
         ))
     voice_label=next((item["label"] for item in VOICE_OPTIONS if item["value"]==voice),voice)
     lines.extend(("", f"🎤 گوینده پیش‌فرض: {voice_label}"))
-    rows = [toggle_buttons[:2], toggle_buttons[2:], [InlineKeyboardButton("🎚 تنظیم سهمیه‌ها", callback_data=f"grpquota:{chat_id}:menu")],
+    rows = [toggle_buttons[:2], toggle_buttons[2:], [button("سهمیه‌ها", f"grpquota:{chat_id}:menu"), button("گزارش مصرف", f"grpmanage:{chat_id}:usage")],
             [InlineKeyboardButton(f"🎤 {voice_label.split(' · ')[0]}",callback_data=f"grpvoice:{chat_id}:menu")],
             [InlineKeyboardButton("🗄️ کمد، اعضا و کانال", callback_data=f"gccfg:{chat_id}:home")]]
     if back_to_group_menu:
@@ -627,7 +614,7 @@ async def group_cabinet_members_view(chat_id: int, actor: object, page: int = 0)
         )).all()
     page = min(max(page, 0), max(0, (len(rows) - 1) // PAGE_SIZE))
     shown = rows[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-    role_icons = {"owner": "👑", "editor": "✏️", "viewer": "👁"}
+    role_icons = {"owner": "مالک", "editor": "ویرایشگر", "viewer": "مشاهده‌گر"}
     buttons = []
     for membership, user in shown:
         name = user.display_name or " ".join(part for part in (user.first_name, user.last_name) if part) or (f"@{user.username}" if user.username else str(user.telegram_id))
@@ -817,17 +804,14 @@ async def group_quota_view(chat_id: int, operation: str) -> dict:
     group_limit = int(getattr(group, f"{operation}_daily_limit") or 0)
     member_limit = int(getattr(group, f"member_{operation}_daily_limit") or 0)
     text = (
-        f"🎚 سهمیه {labels[operation]}\n\n"
+        f"سهمیهٔ {labels[operation]} • {group.title or chat_id}\n\n"
         f"کل گروه در روز: {to_persian_digits(group_limit) if group_limit else 'نامحدود'}\n"
         f"هر عضو در روز: {to_persian_digits(member_limit) if member_limit else 'نامحدود'}"
     )
     rows = [
-        [InlineKeyboardButton("−۵", callback_data=f"grpq:{chat_id}:{operation}:group:-5"),
-         InlineKeyboardButton("کل گروه", callback_data="noop"),
-         InlineKeyboardButton("+۵", callback_data=f"grpq:{chat_id}:{operation}:group:5")],
-        [InlineKeyboardButton("−۱", callback_data=f"grpq:{chat_id}:{operation}:member:-1"),
-         InlineKeyboardButton("هر عضو", callback_data="noop"),
-         InlineKeyboardButton("+۱", callback_data=f"grpq:{chat_id}:{operation}:member:1")],
+        [button("کل گروه −۵", f"grpq:{chat_id}:{operation}:group:-5"), button("کل گروه +۵", f"grpq:{chat_id}:{operation}:group:5")],
+        [button("هر عضو −۱", f"grpq:{chat_id}:{operation}:member:-1"), button("هر عضو +۱", f"grpq:{chat_id}:{operation}:member:1")],
+        [button("گروه نامحدود", f"grpq:{chat_id}:{operation}:group:ask"), button("عضو نامحدود", f"grpq:{chat_id}:{operation}:member:ask")],
         [InlineKeyboardButton("↩️ فهرست سهمیه‌ها", callback_data=f"grpquota:{chat_id}:menu")],
     ]
     return {"text": text, "reply_markup": InlineKeyboardMarkup(rows), "parse_mode": enums.ParseMode.DISABLED}
@@ -939,7 +923,8 @@ async def persist_user_ui_state(telegram_id: int) -> None:
             state = BotUserState(user_id=user.id)
             db.add(state)
         state.current_drawer_id = current_drawers.get(telegram_id)
-        state.upload_drawer_id = upload_drawers.get(telegram_id)
+        # The mini-app can update the destination independently.
+        # Only set_upload_drawer writes this column.
         state.show_file_actions = show_file_actions.get(telegram_id, True)
         state.review_uploads = review_upload_modes.get(telegram_id, True)
         state.link_delivery_mode = link_delivery_modes.get(telegram_id, "both")
@@ -975,28 +960,35 @@ async def get_active_drawer_id(telegram_id: int) -> int | None:
         folder = (await db.execute(owned_folder(folder_id, telegram_id))).scalar_one_or_none()
     if folder is None:
         upload_drawers[telegram_id] = None
-        await persist_user_ui_state(telegram_id)
+        await set_upload_drawer(telegram_id, None)
         return None
     return folder_id
 
 
 async def set_upload_drawer(telegram_id: int, folder_id: int | None) -> None:
-    await load_user_ui_state(telegram_id)
+    await load_user_ui_state(telegram_id, force=True)
+    async with async_session() as db:
+        state = await db.scalar(select(BotUserState).join(User).where(User.telegram_id == telegram_id))
+        if state:
+            state.upload_drawer_id = folder_id
+            await db.commit()
     upload_drawers[telegram_id] = folder_id
-    await persist_user_ui_state(telegram_id)
 
 
-def get_web_app_button(telegram_id: int, text: str = "🌐 Open Web") -> InlineKeyboardButton:
+def get_web_app_button(telegram_id: int, text: str = "باز کردن کمد", target: str = "") -> InlineKeyboardButton:
     """Open the authenticated web app directly from Telegram."""
-    from urllib.parse import quote
-    token = create_telegram_login_token(telegram_id)
-    encoded_token = quote(token, safe='')
     base_url = settings.web_base_url.strip().rstrip('/')
     if base_url.startswith('http://'):
         return InlineKeyboardButton(text, callback_data="get_web_link")
     if not base_url.startswith(('http://', 'https://')):
         base_url = f"https://{base_url}"
-    web_url = f"{base_url}/auth?token={encoded_token}"
+    # Persistent mini-app shortcuts use the signed Telegram launch data, as
+    # the chat menu does. Browser logins still use a short-lived proof.
+    if target in ("/", "/?bot_inbox=1"):
+        web_url = base_url + target
+    else:
+        token = quote(create_telegram_login_token(telegram_id), safe="")
+        web_url = f"{base_url}/auth?token={token}"
     return InlineKeyboardButton(text, web_app=WebAppInfo(url=web_url))
 
 
@@ -1058,24 +1050,65 @@ def input_keyboard(*, allow_clear: bool = False) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([row])
 
 
-async def wait_for_input(client, chat_id: int, timeout: int = 120) -> tuple[Message | None, str | None]:
-    """Wait for either a user message or an inline action from the prompt."""
-    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=1)
-    input_action_queues[chat_id] = queue
-    message_task = asyncio.create_task(client.wait_for_message(chat_id=chat_id, timeout=timeout))
-    action_task = asyncio.create_task(queue.get())
+def is_answer(message, prompt_id):
+    return (getattr(message, "reply_to_message_id", None) or
+            getattr(getattr(message, "reply_to_message", None), "id", None)) == prompt_id
+
+
+def cancel_request(uid, chat):
+    pending_group_actions.pop((chat, uid), None)
+    pending_save_edits.pop((chat, uid), None)
+    waiting = input_action_queues.pop((chat, uid), None)
+    if waiting and waiting[1].empty():
+        waiting[1].put_nowait((None, "cancel"))
+    if uid == chat:
+        for states in (tts_prompts, pending_stt_modes, pending_stt_inline_prompts, pending_private_stt_prompts,
+                       stt_deadlines, pending_batch_description, pending_private_deliveries):
+            states.pop(uid, None)
+    requests.cancel(uid, chat)
+    for token, link in list(pending_link_quality.items()):
+        if link["chat_id"] == chat and link["requester_id"] == uid:
+            pending_link_quality.pop(token, None)
+
+
+@tg_client.on_message(filters.command("cancel") & (filters.private | filters.group), group=-8)
+async def cancel_command(client, message):
+    if message.from_user:
+        cancel_request(message.from_user.id, message.chat.id)
+        await reply_to_request(message, "انتظار برای ورودی لغو شد.",
+                               reply_markup=main_menu_keyboard(message.chat.id) if message.chat.id > 0 else None)
+    message.stop_propagation()
+
+
+@tg_client.on_message((filters.private | filters.group) & filters.incoming, group=-6)
+async def collect_input(client, message):
+    if not message.from_user or str(message.text or message.caption or "").startswith("/"):
+        return
+    key = (message.chat.id, message.from_user.id)
+    waiting = input_action_queues.get(key)
+    replying = getattr(message, "reply_to_message_id", None) or getattr(message, "reply_to_message", None)
+    if not waiting or ((key[0] != key[1] or replying) and not is_answer(message, waiting[0])):
+        return
+    if not message.text and not is_answer(message, waiting[0]):
+        return
+    if not waiting[1].full():
+        waiting[1].put_nowait((message, None))
+        message.stop_propagation()
+
+
+async def wait_for_input(client, chat_id, uid, prompt, timeout=120):
+    key = (chat_id, uid)
+    cancel_request(uid, chat_id)
+    queue = asyncio.Queue(maxsize=1)
+    input_action_queues[key] = (prompt.id, queue)
     try:
-        done, _ = await asyncio.wait({message_task, action_task}, return_when=asyncio.FIRST_COMPLETED)
-        if action_task in done:
-            return None, action_task.result()
-        return message_task.result(), None
+        return await asyncio.wait_for(queue.get(), timeout)
+    except asyncio.TimeoutError:
+        await client.send_message(chat_id, "زمان پاسخ تمام شد. برای ادامه دوباره همان دکمه را بزن.")
+        return None, "cancel"
     finally:
-        input_action_queues.pop(chat_id, None)
-        for task in (message_task, action_task):
-            if not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
+        if input_action_queues.get(key) == (prompt.id, queue):
+            input_action_queues.pop(key, None)
 
 
 def truncate_description(value: str, max_chars: int = 360, max_lines: int = 4) -> str:
@@ -1091,16 +1124,16 @@ def pagination_row(prefix: str, page: int, total: int) -> list[InlineKeyboardBut
     pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     row = []
     if page > 0:
-        row.append(InlineKeyboardButton("◀️ قبلی", callback_data=f"{prefix}:{page - 1}"))
-    row.append(InlineKeyboardButton(f"صفحه {to_persian_digits(str(page + 1))} از {to_persian_digits(str(pages))}", callback_data="noop"))
+        row.append(button(f"قبلی • {to_persian_digits(page)} از {to_persian_digits(pages)}", f"{prefix}:{page - 1}"))
     if page + 1 < pages:
-        row.append(InlineKeyboardButton("▶️ بعدی", callback_data=f"{prefix}:{page + 1}"))
+        row.append(button(f"بعدی • {to_persian_digits(page + 2)} از {to_persian_digits(pages)}", f"{prefix}:{page + 1}"))
     return row
 
 
 def file_list_button(file: File, telegram_id: int) -> InlineKeyboardButton:
     selected = file.id in batch_selections.get(telegram_id, set())
-    label = f"{'✅ ' if selected else ''}{FILE_ICONS.get(file.file_type, '📎')} \u200e{file.file_name[:38]}\u200e"
+    mark = ("☑ " if selected else "☐ ") if telegram_id in batch_return_targets else ""
+    label = f"{mark}{FILE_ICONS.get(file.file_type, '📎')} \u200e{short_name(file.file_name)}\u200e"
     callback_data = f"batch_toggle:{file.id}" if telegram_id in batch_return_targets else f"openfile:{file.id}"
     return InlineKeyboardButton(label, callback_data=callback_data)
 
@@ -1108,11 +1141,10 @@ def file_list_button(file: File, telegram_id: int) -> InlineKeyboardButton:
 def list_action_rows(telegram_id: int, target: str) -> list[list[InlineKeyboardButton]]:
     if telegram_id in batch_return_targets:
         count = to_persian_digits(str(len(batch_selections.get(telegram_id, set()))))
-        return [
-            [InlineKeyboardButton(f"☑️ انتخاب‌شده‌ها: {count} مورد", callback_data="noop")],
-            [InlineKeyboardButton("🗃️ انتقال به کشو", callback_data="batch_move:0"), InlineKeyboardButton("✏️ ویرایش نام/متن", callback_data="batch_edit")],
-            [InlineKeyboardButton("🗑️ حذف گروهی", callback_data="batch_delete", style=enums.ButtonStyle.DANGER), InlineKeyboardButton("✖️ انصراف از انتخاب", callback_data="batch_cancel")],
-        ]
+        if not batch_selections.get(telegram_id):
+            return [[button("لغو انتخاب", "batch_cancel")]]
+        return [[button(f"انتقال {count} فایل", "batch_move:0"), button("ویرایش مشترک", "batch_edit")],
+                [button("لغو انتخاب", "batch_cancel")], [button(f"حذف {count} فایل", "batch_delete", danger=True)]]
     return [[InlineKeyboardButton("☑️ انتخاب گروهی", callback_data=f"batch_start:{target}"), InlineKeyboardButton("↕️ مرتب‌سازی", callback_data=f"sort_open:{target}")]]
 
 
@@ -1180,6 +1212,37 @@ async def _library_page(db, telegram_id, page, files=None, folders=None):
     return shown, total, page, counts.get("folder", 0)
 
 
+def remember_list(message, uid, target):
+    key = (uid, getattr(message, "id", None))
+    previous = panel_history.get(key, {})
+    if len(panel_history) >= 4096:
+        panel_history.pop(next(iter(panel_history)))
+    panel_history[key] = dict(target=target, query=search_queries.get(uid),
+        search=set(search_filters.get(uid, ())), library=set(library_filters.get(uid, ())),
+        sort=list(sort_preferences.get(uid, [("created", "desc")])),
+        origin=(previous.get("target") if previous.get("target", "").startswith("search:") else previous.get("origin"))
+        if target.startswith("folders:") else None)
+    detail_back_targets[uid] = target
+    if uid in batch_return_targets and target != "recent":
+        batch_return_targets[uid] = target
+
+
+async def prompt_search(client, panel, uid, refine=False):
+    prompt = await panel.reply("نام یا بخشی از توضیح را بفرست. مثلاً «جلسهٔ سوم»", reply_markup=input_keyboard())
+    try:
+        reply, action = await wait_for_input(client, panel.chat.id, uid, prompt, timeout=90)
+        if action or not reply or not reply.text:
+            return
+        search_queries[uid] = reply.text.strip()[:100]
+        if not refine:
+            search_filters[uid] = set()
+        await persist_user_ui_state(uid)
+        await render_search_results(panel, uid)
+        await safe_delete(reply)
+    finally:
+        await safe_delete(prompt)
+
+
 async def render_folder_page(message: Message, telegram_id: int, parent_id: int | None = None, page: int = 0) -> None:
     await load_user_ui_state(telegram_id)
     detail_back_targets[telegram_id] = f"folders:{parent_id or 0}:{page}"
@@ -1217,15 +1280,13 @@ async def render_folder_page(message: Message, telegram_id: int, parent_id: int 
 
     buttons = []
     root_items = [item for kind, item in current_items if kind == "root"]
+    remember_list(message, telegram_id, f"folders:{parent_id or 0}:{page}")
     folder_items = [item for kind, item in current_items if kind == "folder"]
     file_items = [item for kind, item in current_items if kind == "file"]
     for item in root_items:
         buttons.append([InlineKeyboardButton(f"📦 فایل‌های بیرون از کشو ({to_persian_digits(str(item))})", callback_data="rootfiles:0")])
-    for index in range(0, len(folder_items), 2):
-        buttons.append([
-            InlineKeyboardButton(f"🗃️ {folder.name[:22]}", callback_data=f"folder:{folder.id}:0")
-            for folder in folder_items[index:index + 2]
-        ])
+    for folder in folder_items:
+        buttons.append([button("🗃️ " + short_name(folder.name), f"folder:{folder.id}:0")])
     buttons.extend([[file_list_button(item, telegram_id)] for item in file_items])
     if total > PAGE_SIZE:
         buttons.append(pagination_row(f"folders:{parent_id or 0}", page, total))
@@ -1255,8 +1316,14 @@ async def render_folder_page(message: Message, telegram_id: int, parent_id: int 
     if parent and parent.description:
         text += f"\n\n📝 توضیحات: {escape_markdown(parent.description[:700])}"
     if not total:
-        text += "\n\nاین کشو هنوز خالیه! فایلی بفرست تا بذارمش سر جاش." if parent else "\n\nکمدت هنوز کشویی نداره؛ یکی بساز تا فایل‌هات مرتب‌تر بشن."
-    await safe_edit(message, text, reply_markup=InlineKeyboardMarkup(buttons))
+        text += "\nبا این فیلتر موردی پیدا نشد." if selected_types else "\nهنوز موردی در این مسیر نیست."
+        buttons = [[b for b in row if not (b.callback_data or "").startswith("batch_start:")] for row in buttons]
+        if selected_types:
+            buttons.insert(0,[button("پاک کردن فیلتر","reset_library")])
+    origin = panel_history[telegram_id, getattr(message, "id", None)].get("origin")
+    if origin and parent:
+        buttons.append([button("بازگشت به نتایج", origin)])
+    await safe_edit(message, text, reply_markup=keyboard(*buttons))
 
 
 async def render_root_files(message: Message, telegram_id: int, page: int = 0) -> None:
@@ -1272,11 +1339,13 @@ async def render_root_files(message: Message, telegram_id: int, page: int = 0) -
         if selected_types:
             query = query.where(File.file_type.in_(selected_types))
         entries, total, page, _ = await _library_page(db, telegram_id, page, query)
+    remember_list(message, telegram_id, f"rootfiles:{page}")
     shown = [item for _, item in entries]
     buttons = [[file_list_button(file, telegram_id)] for file in shown]
     if total > PAGE_SIZE:
         buttons.append(pagination_row("rootfiles", page, total))
-    buttons.extend(list_action_rows(telegram_id, f"rootfiles:{page}"))
+    if total or telegram_id in batch_return_targets:
+        buttons.extend(list_action_rows(telegram_id, f"rootfiles:{page}"))
     if telegram_id not in batch_return_targets:
         buttons.extend([
             [InlineKeyboardButton("☑️ فیلتر نوع", callback_data="library_filter:rootfiles")],
@@ -1286,7 +1355,9 @@ async def render_root_files(message: Message, telegram_id: int, page: int = 0) -
     if selected_types:
         text += "\n☑️ نوع‌ها: " + "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
     if not total:
-        text += "\n\nفایلی با این فیلتر پیدا نشد."
+        text += "\nبا این فیلتر موردی پیدا نشد." if selected_types else "\nفایلی بیرون از کشوها نیست."
+        if selected_types:
+            buttons.insert(0, [button("پاک کردن فیلتر", "reset_library")])
     await safe_edit(message, text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
@@ -1303,40 +1374,40 @@ async def render_recent_files(message: Message, telegram_id: int, page: int = 0)
         if selected_types:
             query = query.where(File.file_type.in_(selected_types))
         entries, total, page, _ = await _library_page(db, telegram_id, page, query)
+    remember_list(message, telegram_id, f"files:{page}")
     shown = [item for _, item in entries]
     buttons = [[file_list_button(file, telegram_id)] for file in shown]
     if total > PAGE_SIZE:
         buttons.append(pagination_row("files", page, total))
-    buttons.extend(list_action_rows(telegram_id, f"files:{page}"))
+    if total or telegram_id in batch_return_targets:
+        buttons.extend(list_action_rows(telegram_id, f"files:{page}"))
     if telegram_id not in batch_return_targets:
         buttons.extend([[InlineKeyboardButton("🔍 جست‌وجو", callback_data="search_choose"), InlineKeyboardButton("☑️ فیلتر نوع", callback_data="library_filter:files")], [InlineKeyboardButton("🗄️ کشوهای من", callback_data="folders:0:0"), InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")]])
     text = "📦 **همه‌ی فایل‌های کمد**"
     if selected_types:
         text += "\n☑️ نوع‌ها: " + "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
     if not total:
-        text += "\n\nهنوز چیزی ذخیره نکردی؛ یه فایل، عکس یا متن برام بفرست."
+        if selected_types:
+            text += "\nبا این فیلتر موردی پیدا نشد."
+            buttons.insert(0, [button("پاک کردن فیلتر", "reset_library")])
+        else:
+            text += "\nکمد خالی است. فایل بفرست یا ورودی‌های منتظر تأیید را بررسی کن."
+            buttons.insert(0, [inbox_button(telegram_id)])
     await message.edit(text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
 def type_filter_keyboard(selected: set[str], context: str, include_folder: bool = False) -> InlineKeyboardMarkup:
     types = ["video", "audio", "image", "text", "document"] + (["folder"] if include_folder else [])
-    buttons = []
-    for index in range(0, len(types), 3):
-        row = []
-        for item in types[index:index + 3]:
-            icon = "🗃️" if item == "folder" else FILE_ICONS[item]
-            mark = "✅ " if item in selected else ""
-            row.append(InlineKeyboardButton(f"{mark}{icon} {TYPE_LABELS[item]}", callback_data=f"{context}_filter_toggle:{item}"))
-        buttons.append(row)
-    buttons.append([InlineKeyboardButton("🧹 پاک‌کردن انتخاب‌ها", callback_data=f"{context}_filter_clear"), InlineKeyboardButton("✅ همهٔ موارد", callback_data=f"{context}_filter_all")])
-    apply_label = "➡️ ادامه" if context == "search" else "💾 اعمال فیلتر"
-    buttons.append([InlineKeyboardButton("↩️ انصراف", callback_data=f"{context}_filter_cancel"), InlineKeyboardButton(apply_label, callback_data=f"{context}_filter_apply")])
-    return InlineKeyboardMarkup(buttons)
+    options = [button(("☑ " if item in selected else "☐ ") + TYPE_LABELS[item],
+                      f"{context}_filter_toggle:{item}") for item in types]
+    return keyboard(*[options[i:i+2] for i in range(0,len(options),2)],
+                    [button("همهٔ نوع‌ها", f"{context}_filter_clear")],
+                    [button("اعمال فیلتر", f"{context}_filter_apply"), button("انصراف", f"{context}_filter_cancel")])
 
 
-def search_type_keyboard(telegram_id: int | None = None) -> InlineKeyboardMarkup:
-    selected = search_filters.get(telegram_id, set()) if telegram_id is not None else set()
-    return type_filter_keyboard(selected, "search", include_folder=True)
+def search_type_keyboard(telegram_id=None):
+    return type_filter_keyboard(search_filters.get(telegram_id, set()), "search", True)
+
 
 
 async def render_search_results(message: Message, telegram_id: int, page: int = 0) -> None:
@@ -1361,7 +1432,7 @@ async def render_search_results(message: Message, telegram_id: int, page: int = 
             or_(Folder.name.ilike(pattern, escape="\\"), Folder.description.ilike(pattern, escape="\\")),
         ) if user and include_folders else None
         shown, total, page, _ = await _library_page(db, telegram_id, page, file_stmt, folder_stmt)
-    detail_back_targets[telegram_id] = f"search:{page}"
+    remember_list(message, telegram_id, f"search:{page}")
     buttons = []
     for kind, item in shown:
         if kind == "folder":
@@ -1370,7 +1441,8 @@ async def render_search_results(message: Message, telegram_id: int, page: int = 
             buttons.append([file_list_button(item, telegram_id)])
     if total > PAGE_SIZE:
         buttons.append(pagination_row("search", page, total))
-    buttons.extend(list_action_rows(telegram_id, f"search:{page}"))
+    if total or telegram_id in batch_return_targets:
+        buttons.extend(list_action_rows(telegram_id, f"search:{page}"))
     if telegram_id not in batch_return_targets:
         buttons.extend([
             [InlineKeyboardButton("🔍 عبارت تازه", callback_data="search_again"), InlineKeyboardButton("☑️ تغییر نوع‌ها", callback_data="search_refine")],
@@ -1379,7 +1451,9 @@ async def render_search_results(message: Message, telegram_id: int, page: int = 
     selected_label = "همهٔ موارد" if not selected_types else "، ".join(TYPE_LABELS[item] for item in sorted(selected_types))
     text = f"🔍 **نتایج «{escape_markdown(query)}»**\nنوع‌ها: {selected_label} · {to_persian_digits(str(total))} مورد"
     if not total:
-        text += "\n\nکمد رو گشتم ولی چیزی پیدا نکردم! عبارتت یا دسته‌بندی رو تغییر بده 🌱"
+        text += "\nنتیجه‌ای پیدا نشد. عبارت یا نوع را تغییر بده."
+        if selected_types:
+            buttons.insert(0, [button("پاک کردن فیلتر", "reset_search")])
     await message.edit(text, reply_markup=InlineKeyboardMarkup(buttons))
 
 
@@ -1405,152 +1479,215 @@ def file_detail_text(file: File) -> str:
     text += f"\n🕰 آخرین تغییر: {format_jalali(file.updated_at)}"
     if file.description:
         text += f"\n\n📝 **توضیحات:**\n{escape_markdown(truncate_description(file.description))}"
+
+    tags = _json_list(getattr(file, "tags_json", None), [])
+    if tags:
+        text += "\n" + escape_markdown(" ".join("#" + item for item in tags))
     return text
 
-
 def file_detail_keyboard(file: File, back_callback: str = "files:0") -> InlineKeyboardMarkup:
-    preview_label = {
-        "audio": "▶️ پخش",
-        "video": "▶️ پخش",
-        "image": "🖼 نمایش",
-        "text": "📖 باز کردن",
-    }.get(file.file_type, "👁 پیش‌نمایش")
+    playable = file.file_type in ("audio", "video")
+    preview_label = {"image": "نمایش عکس", "text": "خواندن متن"}.get(file.file_type, "پخش در تلگرام" if playable else "دریافت در تلگرام")
     play_token = create_short_link_token("file", file.user_id, file.id, False)
     download_token = create_short_link_token("file", file.user_id, file.id, True)
     rows = [[InlineKeyboardButton(preview_label, callback_data=f"preview:{file.id}")], [
-        InlineKeyboardButton("▶️ پخش", url=f"{settings.web_base_url}/p/{play_token}"),
+        InlineKeyboardButton("پخش در وب" if playable else "مشاهده در وب", url=f"{settings.web_base_url}/p/{play_token}"),
         InlineKeyboardButton("⬇️ دانلود", url=f"{settings.web_base_url}/l/{download_token}"),
     ]]
+    if file.description and truncate_description(file.description) != file.description.strip():
+        rows.append([button("متن کامل", f"fulltext:{file.id}:0")])
     if file.file_type in ("audio", "video"):
         rows.append([
             InlineKeyboardButton("📝 استخراج متن", callback_data=f"filestt:{file.id}"),
             InlineKeyboardButton("🎧 پلی‌لیست", callback_data=f"fileplaylist:{file.id}:0"),
         ])
     rows.extend([
-        [InlineKeyboardButton("••• کارهای بیشتر", callback_data=f"filemore:{file.id}")],
+        [button("مدیریت فایل", f"filemore:{file.id}")],
         [InlineKeyboardButton("↩️ نتایج جست‌وجو" if back_callback.startswith("search:") else "↩️ بازگشت", callback_data=back_callback)],
     ])
     return InlineKeyboardMarkup(rows)
 
 
 def file_more_keyboard(file: File, telegram_id: int, back_callback: str = "files:0") -> InlineKeyboardMarkup:
-    share_button = InlineKeyboardButton(
-        "🔒 لغو لینک عمومی" if file.public_hash else "🔗 ساخت لینک عمومی",
-        callback_data=f"unsharefile:{file.id}" if file.public_hash else f"sharefile:{file.id}",
-    )
-    description_row = [InlineKeyboardButton(
-        "✏️ ویرایش توضیحات" if file.description else "📝 افزودن توضیحات",
-        callback_data=f"filedesc:{file.id}",
-    )]
-    if file.description:
-        description_row.append(InlineKeyboardButton("🧹 حذف توضیحات", callback_data=f"clearfiledesc:{file.id}"))
-    mode = link_delivery_modes.get(telegram_id, "both")
-    mode_label = {"both": "تلگرام و کمد", "library": "فقط کمد", "telegram": "فقط تلگرام"}.get(mode, "تلگرام و کمد")
-    actions = show_file_actions.get(telegram_id, True)
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("✏️ تغییر نام", callback_data=f"renamefile:{file.id}"),
-         InlineKeyboardButton("🗃️ انتقال", callback_data=f"move:{file.id}")],
-        description_row,
-        [share_button],
-        [InlineKeyboardButton(f"🔗 خروجی لینک: {mode_label}", callback_data="bot_cycle_link_delivery")],
-        [InlineKeyboardButton(f"🎛 دکمه‌های فایل: {'روشن' if actions else 'خاموش'}", callback_data="bot_toggle_file_actions")],
-        [InlineKeyboardButton("🗑️ حذف فایل", callback_data=f"delfile:{file.id}")],
-        [InlineKeyboardButton("↩️ کارهای اصلی", callback_data=f"openfile:{file.id}"),
-         InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")],
-    ])
+    share = button("لغو لینک عمومی", f"unsharefile:{file.id}", danger=True) if file.public_hash else button("ساخت لینک عمومی", f"sharefile:{file.id}")
+    return keyboard(
+        [button("تغییر نام",f"renamefile:{file.id}"),button("انتقال",f"move:{file.id}")],
+        [button("توضیحات",f"filedesc:{file.id}"), button("تگ‌ها",f"saveedit:tags:{file.id}")],
+        [button("ارسال به گوگل درایو",f"drive_file:{file.id}")],
+        [button("نمایش لینک عمومی", f"sharefile:{file.id}")] if file.public_hash else [],
+        [share], [button("بازگشت",f"openfile:{file.id}"),button("خانه","home")],
+        [button("حذف فایل",f"delfile:{file.id}",danger=True)])
 
 
 def file_detail_keyboard_for_user(file: File, telegram_id: int) -> InlineKeyboardMarkup:
     return file_detail_keyboard(file, detail_back_targets.get(telegram_id, "files:0"))
 
 
-def post_upload_keyboard(file: File, telegram_id: int) -> InlineKeyboardMarkup | None:
-    return save_editor_keyboard(file.id)
+def receipt_keyboard(file_id, uid):
+    if not show_file_actions.get(uid, True):
+        return None
+    return keyboard([button("مشاهدهٔ فایل", f"openfile:{file_id}"), button("ویرایش", f"saveedit:edit:{file_id}")])
 
 
-def save_editor_keyboard(file_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🗃️ انتخاب کشو", callback_data=f"saveedit:folder:{file_id}:0")],
-        [InlineKeyboardButton("✏️ تغییر نام", callback_data=f"saveedit:name:{file_id}")],
-        [InlineKeyboardButton("🏷️ تنظیم تگ‌ها", callback_data=f"saveedit:tags:{file_id}"),
-         InlineKeyboardButton("📝 توضیحات", callback_data=f"saveedit:description:{file_id}")],
-        [InlineKeyboardButton("🧹 حذف تگ‌ها", callback_data=f"saveedit:cleartags:{file_id}"),
-         InlineKeyboardButton("🧹 حذف توضیحات", callback_data=f"saveedit:cleardescription:{file_id}")],
-        [InlineKeyboardButton("✅ تمام", callback_data=f"saveedit:done:{file_id}"),
-         InlineKeyboardButton("✖️ لغو ذخیره", callback_data=f"saveedit:cancel:{file_id}")],
-    ])
+def post_upload_keyboard(file, telegram_id):
+    return save_editor_keyboard(file.id) if file.pending_review else receipt_keyboard(file.id, telegram_id)
 
 
-def upload_batch_keyboard(token: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📝 توضیح برای همه", callback_data=f"savebatch:description:{token}")],
-        [InlineKeyboardButton("🧹 حذف توضیحات همه", callback_data=f"savebatch:cleardescription:{token}"),
-         InlineKeyboardButton("🧹 حذف تگ‌های همه", callback_data=f"savebatch:cleartags:{token}")],
-        [InlineKeyboardButton("✅ تمام برای همه", callback_data=f"savebatch:done:{token}")],
-    ])
+def save_editor_keyboard(file_id, file=None, edit=False):
+    def control(label, action, **kwargs):
+        return button(label, f"saveedit:{action}:{file_id}", **kwargs)
+    pending = file is None or file.pending_review
+    if edit:
+        return keyboard(
+            [control("تغییر نام", "name"), button("تغییر کشو", f"saveedit:folder:{file_id}:0")],
+            [control("تگ‌ها", "tags"), control("توضیحات", "description")],
+            [control("حذف تگ‌ها", "cleartags", danger=True)] if file.tags_json not in (None, "", "[]") else [],
+            [control("حذف توضیحات", "cleardescription", danger=True)] if file.description else [],
+            [control("بازگشت" if pending else "پایان ویرایش", "panel" if pending else "done")])
+    if not pending:
+        return keyboard([control("ویرایش مشخصات", "edit"), control("پایان ویرایش", "done")])
+    return keyboard([control("تأیید و ذخیره در کمد", "done", primary=True)],
+                    [button("تغییر کشو", f"saveedit:folder:{file_id}:0"), control("ویرایش مشخصات", "edit")],
+                    [control("حذف از صف", "cancel", danger=True)])
 
 
-async def save_editor_text(file: File, db, *, group_context: bool = False) -> str:
+def upload_batch_keyboard(token, count, more=False):
+    if more:
+        return keyboard([button("توضیح برای همه", f"savebatch:description:{token}")],
+            [button("حذف توضیحات همه", f"savebatch:cleardescription:{token}", danger=True)],
+            [button("حذف تگ‌های همه", f"savebatch:cleartags:{token}", danger=True)],
+            [button("بازگشت", f"savebatch:panel:{token}")])
+    return keyboard([button(f"تأیید {to_persian_digits(count)} فایل", f"savebatch:done:{token}", primary=True)],
+                    [button("بررسی جداگانه", f"savebatch:list:{token}"), button("ویرایش مشترک", f"savebatch:more:{token}")])
+
+
+async def show_upload_batch(panel, token, action="panel"):
+    uid, ids, _ = upload_batches[token]
+    async with async_session() as db:
+        files = (await db.scalars(select(File).join(User).where(User.telegram_id == uid, File.id.in_(ids),
+            File.pending_review.is_(True)).order_by(File.id))).all()
+        paths = {f.folder_id for f in files}
+        folder = await db.get(Folder, files[0].folder_id) if files and files[0].folder_id else None
+        location = (await folder_path(db, folder) if folder else "بیرون از کشو") if len(paths) == 1 else f"{to_persian_digits(len(paths))} مقصد"
+    if not files:
+        await safe_edit(panel, "موردی برای بررسی باقی نمانده است.")
+        return
+    text = f"{to_persian_digits(len(files))} فایل منتظر تأیید\nمقصد • {escape_markdown(location)}"
+    markup = upload_batch_keyboard(token, len(files), action == "more")
+    if action == "list" or action.startswith("list:"):
+        page = int(action.partition(":")[2] or 0)
+        page = min(max(0, page), (len(files) - 1) // PAGE_SIZE)
+        markup = keyboard(*[[button(short_name(f.file_name), f"review_one:{f.id}")] for f in files[page * PAGE_SIZE:(page+1) * PAGE_SIZE]],
+                          pagination_row(f"savebatch:list:{token}", page, len(files)) if len(files) > PAGE_SIZE else [],
+                          [inbox_button(uid, "همهٔ ورودی‌ها")], [button("بازگشت", f"savebatch:panel:{token}")])
+    await safe_edit(panel, text, reply_markup=markup)
+
+
+async def save_editor_text(file: File, db, *, group_context=False):
     folder = await db.get(Folder, file.folder_id) if file.folder_id else None
-    try:
-        tags = json.loads(file.tags_json or "[]")
-    except (ValueError, TypeError):
-        tags = []
-    tag_line = "، ".join(f"#{tag}" for tag in tags) if tags else "بدون تگ"
-    state_line = "⏳ **آمادهٔ بررسی؛ برای نمایش در کمد «تمام» را بزن**" if file.is_hidden else ("✅ **در کمد خودت ذخیره شد**" if group_context else "✅ **در کمد ذخیره شد**")
-    return (f"{state_line}\n{FILE_ICONS.get(file.file_type, '📎')} {display_filename(file.file_name)}"
-            f"\n🗃️ کشو: {escape_markdown(folder.name) if folder else 'ریشهٔ کمد'}"
-            f"\n🏷️ تگ‌ها: {escape_markdown(tag_line)}"
-            f"\n📝 توضیحات: {escape_markdown(truncate_description(file.description)) if file.description else 'بدون توضیح'}"
-            "\n\nاز دکمه‌ها برای تنظیم همین مورد استفاده کن.")
+    destination = await folder_path(db, folder) if folder else "بیرون از کشو"
+    state = "منتظر تأیید تو" if file.pending_review else "در کمد خودت ذخیره شد" if group_context else "در کمد ذخیره شد"
+    lines = [f"**{state}**", display_filename(file.file_name), "کشو: " + escape_markdown(short_name(destination, 90))]
+    if file.file_size:
+        lines.append(format_size(file.file_size) + (f" • {format_duration(file.duration)}" if file.duration else ""))
+    tags = _json_list(file.tags_json, [])
+    if tags:
+        lines.append(escape_markdown(" ".join(f"#{t}" for t in tags)))
+    if file.description:
+        lines.append(escape_markdown(truncate_description(file.description)))
+    return "\n".join(lines)
 
 
-def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [get_web_app_button(telegram_id, "🗄️ باز کردن کمد")],
-        [InlineKeyboardButton("📥 محل ذخیرهٔ فایل بعدی", callback_data="storage_target:0")],
-        [InlineKeyboardButton("🎙 ابزارهای فوری", callback_data="bot_quick_tools"),
-         InlineKeyboardButton("⚙️ تنظیمات بات", callback_data="bot_settings")],
-    ])
+def inbox_button(uid, label="بررسی در کمد"):
+    return get_web_app_button(uid, label, "/?bot_inbox=1")
 
 
-async def render_bot_quick_tools(message: Message) -> None:
-    await safe_edit(
-        message,
-        "🎙 **ابزارهای فوری**\nساخت صدا و استخراج متن را همین‌جا انجام بده. برای فایل‌ها و مدیریت کمد، مینی‌اپ را باز کن.",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("🎙 ساخت صدا از متن", callback_data="tts_menu:home")],
-            [InlineKeyboardButton("📝 استخراج متن از صدا", callback_data="stt_start")],
-            [InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")],
-        ]),
+def main_menu_keyboard(telegram_id, count=0):
+    return keyboard(
+        [get_web_app_button(telegram_id, "باز کردن کمد", "/")],
+        [inbox_button(telegram_id, f"بررسی {to_persian_digits(count)} ورودی")] if count else [],
+        [button("مقصد فایل‌ها", "storage_target:0"), button("ابزارها", "bot_quick_tools")],
+        [button("تنظیمات و راهنما", "bot_settings")],
     )
 
 
-async def render_bot_settings(message: Message, telegram_id: int) -> None:
-    await load_user_ui_state(telegram_id)
-    actions = show_file_actions.get(telegram_id, True)
-    review_uploads = review_upload_modes.get(telegram_id, True)
-    mode = link_delivery_modes.get(telegram_id, "both")
-    mode_label = {"both": "تلگرام و کمد", "library": "فقط کمد", "telegram": "فقط تلگرام"}[mode]
-    ask_prompt = stt_ask_prompt_modes.get(telegram_id, False)
-    link_notify = link_notify_modes.get(telegram_id, True)
-    await safe_edit(
-        message,
-        "⚙️ **تنظیم فایل و لینک**\nرفتار فایل‌های ذخیره‌شده و لینک‌ها.",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton(f"دکمه‌های فایل: {'روشن' if actions else 'خاموش'}", callback_data="bot_toggle_file_actions")],
-            [InlineKeyboardButton(f"پس از دریافت فایل: {'بررسی و زدن تمام' if review_uploads else 'ذخیرهٔ خودکار'}", callback_data="bot_toggle_review_uploads")],
-            [InlineKeyboardButton("📥 انتخاب محل ذخیره فایل‌ها", callback_data="storage_target:0")],
-            [InlineKeyboardButton("هم کمد، هم تلگرام" + (" ✓" if mode == "both" else ""), callback_data="bot_link_delivery:both")],
-            [InlineKeyboardButton("فقط کمد" + (" ✓" if mode == "library" else ""), callback_data="bot_link_delivery:library"),
-             InlineKeyboardButton("فقط تلگرام" + (" ✓" if mode == "telegram" else ""), callback_data="bot_link_delivery:telegram")],
-            [InlineKeyboardButton(f"📝 پرسیدن پرامپت صوت به متن: {'روشن' if ask_prompt else 'خاموش'}", callback_data="bot_toggle_stt_prompt")],
-            [InlineKeyboardButton(f"🔔 پیام پایان دریافت لینک: {'روشن' if link_notify else 'خاموش'}", callback_data="bot_toggle_link_notify")],
-            [InlineKeyboardButton("💡 راهنما", callback_data="show_help")],
-            [InlineKeyboardButton("پاک‌سازی گفت‌وگو", callback_data="clear_chat:ask")],
-            [InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")],
-        ]),
-    )
+async def home_view(uid, name=None):
+    await load_user_ui_state(uid)
+    async with async_session() as db:
+        user = await db.scalar(select(User).where(User.telegram_id == uid))
+        if not user:
+            return dict(text="کمد من\nبرای شروع /start را بفرست.", reply_markup=main_menu_keyboard(uid))
+        state = await db.get(BotUserState, user.id)
+        count = await db.scalar(select(func.count(File.id)).where(
+            File.user_id == user.id, File.is_hidden.is_(True), File.pending_review.is_(True)))
+        destination = "طبق تنظیمات حساب"
+        if state and state.upload_drawer_id:
+            folder = await db.get(Folder, state.upload_drawer_id)
+            if folder and folder.user_id == user.id and not folder.is_hidden:
+                destination = await folder_path(db, folder)
+        mode = "بررسی در اپ" if state and state.app_only_review else (
+            "با تأیید تو" if not state or state.review_uploads else "خودکار")
+    text = await bot_message("welcome", first_name=escape_markdown(name)) if name else "**کمد من**\nفایل، متن یا لینک بفرست."
+    return dict(text=f"{text}\n\nمقصد • {escape_markdown(short_name(destination, 70))}\nذخیره • {mode}",
+                reply_markup=main_menu_keyboard(uid, count))
+
+
+async def render_bot_quick_tools(message):
+    await safe_edit(message, "**ابزارها**\nبرای دریافت از سایت، لینک را مستقیم بفرست.",
+        reply_markup=keyboard(
+            [button("متن به صدا", "tts_menu:home"), button("صدا به متن", "stt_start")],
+            [button("لینک فایل", "help:link"), button("مرور و جست‌وجو", "browse")],
+            [button("خانه", "home")]))
+
+
+async def render_bot_settings(message, telegram_id, section=""):
+    uid = telegram_id
+    await load_user_ui_state(uid)
+    if section == "save":
+        async with async_session() as db:
+            state = await db.scalar(select(BotUserState).join(User).where(User.telegram_id == uid))
+        option = "app" if state and state.app_only_review else "review" if review_upload_modes.get(uid, True) else "auto"
+        title = "دریافت فایل و یادداشت"
+        rows = [[button(("● " if key == option else "○ ") + label, "review:" + key)]
+                for key, label in (("app","بررسی فقط در اپ"), ("review","تأیید در چت یا اپ"), ("auto","ذخیرهٔ خودکار"))]
+        rows.extend([[button("مقصد فایل‌ها", "storage_target:0"), inbox_button(uid, "ورودی‌ها")],
+                     [button("دکمه‌های پس از ذخیره • " + switch(show_file_actions.get(uid, True)), "bot_toggle_file_actions")]])
+    elif section == "link":
+        title = "مقصد دریافت از سایت‌ها"
+        rows = [[button(("● " if key == link_delivery_modes.get(uid,"both") else "○ ") + label, "bot_link_delivery:" + key)]
+                for key, label in (("both","کمد و تلگرام"), ("library","فقط کمد"), ("telegram","فقط تلگرام"))]
+        rows.append([button("گزارش پایان دریافت • " + switch(link_notify_modes.get(uid, True)), "bot_toggle_link_notify")])
+    elif section == "voice":
+        title = "صدا و متن"
+        rows = [[button("تنظیمات ساخت صدا", "tts_menu:home")],
+                [button("پرسیدن شیوهٔ رونویسی • " + switch(stt_ask_prompt_modes.get(uid,False)), "bot_toggle_stt_prompt")]]
+    elif section == "account":
+        title = "حساب و اتصال‌ها"
+        rows = [[get_web_app_button(uid, "باز کردن کمد", "/")], [button("راهنمای ورود و اتصال", "help:account")],
+                [button("پاک‌سازی گفت‌وگو", "clear_chat:ask", danger=True)],
+                [button("خروج از دستگاه‌ها", "logout_prompt", danger=True)]]
+    else:
+        title = "تنظیمات و راهنما"
+        rows = [[button("دریافت و تأیید", "prefs:save"), button("لینک و اعلان", "prefs:link")],
+                [button("صدا و متن", "prefs:voice"), button("حساب", "prefs:account")],
+                [button("راهنمای ربات", "show_help")]]
+    rows.append([button("بازگشت", "bot_settings") if section else button("خانه", "home")])
+    await safe_edit(message, f"**{title}**", reply_markup=keyboard(*rows))
+
+
+def switch(value):
+    return "روشن" if value else "خاموش"
+
+
+def help_view(topic=""):
+    if topic in HELP_TOPICS:
+        title, text, label, dest = HELP_TOPICS[topic]
+        return dict(text=f"{title}\n\n{text}", parse_mode=enums.ParseMode.DISABLED,
+                    reply_markup=keyboard([button(label, dest)], [button("بازگشت", "show_help")]))
+    items = [button(entry[0], "help:" + key) for key, entry in HELP_TOPICS.items()]
+    return dict(text="**راهنمای کمد**\nکدام کار را می‌خواهی انجام بدهی؟",
+                reply_markup=keyboard(items[:2], items[2:4], items[4:], [button("راهنمای کامل", "help_full"), button("خانه", "home")]))
+
 
 
 async def render_storage_target(message: Message, telegram_id: int, parent_id: int | None = None, page: int = 0) -> None:
@@ -1595,22 +1732,26 @@ async def render_storage_target(message: Message, telegram_id: int, parent_id: i
             callback_data=f"storage_set:{parent.id}",
         )])
     for folder in shown:
-        marker = "📂" if folder.id in child_parent_ids else "📁"
+        has_children = folder.id in child_parent_ids
+        marker = "● " if folder.id == current_id else ""
         suffix = " · پیش‌فرض" if folder.is_default else ""
-        buttons.append([InlineKeyboardButton(
-            f"{marker} {folder.name[:42]}{suffix}",
-            callback_data=f"storage_target:{folder.id}:0",
-        ), InlineKeyboardButton("✅ انتخاب", callback_data=f"storage_set:{folder.id}")])
+        label = f"{marker}{short_name(folder.name, 30)}{suffix}" + (" ‹" if has_children else "")
+        action = f"storage_target:{folder.id}:0" if has_children else f"storage_set:{folder.id}"
+        buttons.append([button(label, action)])
+    if len(folders) > PAGE_SIZE:
+        buttons.insert(0, [button("جست‌وجوی کشو", "drawer_find:0")])
     if len(children) > PAGE_SIZE:
         buttons.append(pagination_row(f"storage_target:{parent_id or 0}", page, len(children)))
     if parent is not None:
         buttons.append([InlineKeyboardButton("⬆️ یک سطح بالاتر", callback_data=f"storage_target:{parent.parent_id or 0}:0")])
+    if current_id:
+        buttons.append([button("طبق تنظیمات حساب", "storage_reset")])
     buttons.append([InlineKeyboardButton("➕ ساخت کشوی تازه", callback_data=f"create_storage_folder:{parent_id or 0}")])
     buttons.append([InlineKeyboardButton("↩️ منوی اصلی", callback_data="home")])
-    current_name = path_for(folder_map.get(current_id)) if current_id else "کشوی پیش‌فرض"
+    current_name = path_for(folder_map.get(current_id)) if current_id else "طبق تنظیمات حساب"
     await safe_edit(
         message,
-        f"📥 **محل ذخیرهٔ فایل‌های بعدی**\nالان: **{escape_markdown(current_name)}**\nمسیر باز: **{escape_markdown(path_for(parent))}**\n\nکشویی را باز کن و «انتخاب همین کشو» را بزن.",
+        f"📥 **محل ذخیرهٔ فایل‌های بعدی**\nالان: **{escape_markdown(current_name)}**\nمسیر باز: **{escape_markdown(path_for(parent))}**\n\nکشوی مقصد را انتخاب کن. علامت ‹ یعنی این کشو زیرکشو دارد.",
         reply_markup=InlineKeyboardMarkup(buttons),
     )
 
@@ -1630,8 +1771,7 @@ def recent_files_view(files: list[File], telegram_id: int) -> tuple[str, InlineK
         [InlineKeyboardButton(f"{icons.get(file.file_type, '📎')} \u200e{file.file_name[:36]}\u200e", callback_data=f"openfile:{file.id}")]
         for file in files
     ]
-    buttons.append([InlineKeyboardButton("🗄️ کشوها", callback_data="back_folders"),
-                    get_web_app_button(telegram_id, "🌐 نسخهٔ وب")])
+    buttons.append([button("همهٔ فایل‌ها","files:0"),button("بازگشت","browse")])
     return "📁 **موارد اخیر**\nبرای دیدن جزئیات و مدیریتش، روی هر مورد بزن.", InlineKeyboardMarkup(buttons)
 
 
@@ -1680,8 +1820,8 @@ async def render_playlist_detail(message: Message, telegram_id: int, playlist_id
     if len(items) > page_size:
         buttons.append(pagination_row(f"playlist:{playlist.id}", page, len(items)))
     buttons.extend([
-        [InlineKeyboardButton("▶️ پخش همه (از اول)", callback_data=f"plplay:{playlist.id}:0")],
-        [InlineKeyboardButton("🔀 پخش شافل", callback_data=f"plshuffle:{playlist.id}"), InlineKeyboardButton("➕ افزودن فایل", callback_data=f"pladd:{playlist.id}:0")],
+        [InlineKeyboardButton("پخش از ابتدا", callback_data=f"plplay:{playlist.id}:0")],
+        [InlineKeyboardButton("پخش تصادفی", callback_data=f"plshuffle:{playlist.id}"), InlineKeyboardButton("➕ افزودن فایل", callback_data=f"pladd:{playlist.id}:0")],
         [InlineKeyboardButton("⚙️ تنظیمات نام و توضیح", callback_data=f"plsettings:{playlist.id}"), InlineKeyboardButton("🗑️ حذف پلی‌لیست", callback_data=f"pldelete:{playlist.id}", style=enums.ButtonStyle.DANGER)],
         [InlineKeyboardButton("↩️ لیست پلی‌لیست‌ها", callback_data="playlists:0"), InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")],
     ])
@@ -1788,6 +1928,45 @@ async def render_group_cabinet(message: Message, chat_id: int, page: int = 0, ac
     if not items:
         text += "\n\nهنوز فایلی در کمد گروه نیست. روی یک فایل صوتی یا ویدیویی ریپلای کن و افزودن را بزن."
     await safe_edit(message, text, reply_markup=InlineKeyboardMarkup(buttons))
+
+
+async def change_group_reference(client, callback, kind, payload):
+    group_id, cabinet_id, file_id, item_id, created_at, author = payload
+    uid, panel = callback.from_user.id, callback.message
+    if not await is_connected_group(group_id) or not await is_group_manager(client, group_id, uid):
+        await callback.answer("دسترسی مدیریت لازم است.", show_alert=True)
+        return
+    async with async_session() as db:
+        cabinet = await db.scalar(select(GroupCabinet).where(GroupCabinet.chat_id == group_id,
+            GroupCabinet.id == cabinet_id).with_for_update())
+        item = await db.scalar(select(GroupCabinetItem).where(GroupCabinetItem.cabinet_id == cabinet_id,
+            GroupCabinetItem.file_id == file_id))
+        file = await db.get(File, file_id)
+        if not cabinet or not file:
+            await callback.answer("فایل یا کمد دیگر در دسترس نیست.", show_alert=True)
+            return
+        if kind == "remove":
+            if not item or (item.id, item.created_at) != (item_id, created_at):
+                await callback.answer("فهرست تغییر کرده است. دوباره آن را باز کن.", show_alert=True)
+                return
+            await db.delete(item)
+            await db.commit()
+            await safe_edit(panel, "از کمد گروه برداشته شد. اصل فایل باقی ماند.",
+                reply_markup=keyboard([request_button(callback, "restore", payload, "بازگردانی تا ۵ دقیقه")]))
+        elif item:
+            await safe_edit(panel, "این فایل در کمد گروه هست.")
+        else:
+            if cabinet.max_storage_bytes:
+                used = await db.scalar(select(func.sum(File.file_size)).join(GroupCabinetItem,
+                    GroupCabinetItem.file_id == File.id).where(GroupCabinetItem.cabinet_id == cabinet_id))
+                if (used or 0) + file.file_size > cabinet.max_storage_bytes:
+                    await callback.answer("فضای کمد گروه کافی نیست.", show_alert=True)
+                    return
+            db.add(GroupCabinetItem(cabinet_id=cabinet_id, file_id=file_id,
+                                    created_at=created_at, added_by_user_id=author))
+            await db.commit()
+            await safe_edit(panel, "فایل به کمد گروه برگشت.")
+    await callback.answer()
 
 
 async def add_to_group_cabinet(file_id: int, chat_id: int, telegram_user_id: int) -> bool:
@@ -2003,7 +2182,7 @@ def group_playlist_player_keyboard(playlist_id: int, index: int, item_count: int
          InlineKeyboardButton(f"{to_persian_digits(str(index + 1))} / {to_persian_digits(str(item_count))}", callback_data="noop"),
          InlineKeyboardButton("بعدی ⏭", callback_data=f"gplplay:{playlist_id}:{next_index}")],
         [InlineKeyboardButton("↩️ فهرست", callback_data=f"gplaylist:{playlist_id}:{index // PAGE_SIZE}"),
-         InlineKeyboardButton("✕ بستن", callback_data="gplclose", style=enums.ButtonStyle.DANGER)],
+         InlineKeyboardButton("بستن پیام", callback_data="gplclose")],
     ])
 
 
@@ -2025,37 +2204,44 @@ async def send_group_playlist_media(client, callback: CallbackQuery, playlist_id
         asyncio.create_task(delete_preview_later(client, preview.chat.id, preview.id, 3600))
         if any(getattr(callback.message, name, None) for name in ("audio", "voice", "video", "video_note", "document")):
             await safe_delete(callback.message)
-        await callback.answer(f"در حال پخش: {group_playlist_item_name(item)[:40]}")
+        await callback.answer("پیام پخش تا یک ساعت در دسترس است.")
     except Exception:
         logger.exception("Could not preview group playlist item %s", item.file.id)
         await callback.answer("پخش این مورد در گروه ممکن نشد.", show_alert=True)
 
 
-async def send_playlist_media(client, callback: CallbackQuery, playlist_id: int, index: int) -> None:
+async def send_playlist_media(client, callback: CallbackQuery, playlist_id: int, index: int, shuffle_key=None) -> None:
     async with async_session() as db:
         playlist = (await db.execute(owned_playlist(playlist_id, callback.from_user.id))).scalar_one_or_none()
     if playlist is None or not playlist.items:
         await callback.answer("پلی‌لیست خالیه یا پیدا نشد.", show_alert=True)
         return
     items = sorted(playlist.items, key=lambda item: (item.position, item.id))
+    if shuffle_key:
+        session = shuffle_sessions.get((callback.from_user.id, shuffle_key))
+        if not session or session[0] != playlist_id or session[2] <= time.monotonic():
+            await callback.answer("پخش تصادفی تمام شده. دوباره آن را شروع کن.", show_alert=True)
+            return
+        ranks = session[1]
+        items.sort(key=lambda i: ranks.get(i.file_id, len(items)))
+    prefix = f"plrandom:{playlist_id}:{shuffle_key}" if shuffle_key else f"plplay:{playlist_id}"
     index %= len(items)
     item = items[index]
     previous_index = (index - 1) % len(items)
     next_index = (index + 1) % len(items)
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("⏭️ بعدی", callback_data=f"plplay:{playlist_id}:{next_index}"),
-         InlineKeyboardButton(f"{to_persian_digits(str(index + 1))}/{to_persian_digits(str(len(items)))}", callback_data="noop"),
-         InlineKeyboardButton("⏮️ قبلی", callback_data=f"plplay:{playlist_id}:{previous_index}")],
-        [InlineKeyboardButton("↩️ برگشت به پلی‌لیست", callback_data=f"plback:{playlist_id}:{index // PAGE_SIZE}"),
-         InlineKeyboardButton("✖️ بستن پیام", callback_data="plclose")],
+        [button("قبلی", f"{prefix}:{previous_index}"),
+         button(f"{to_persian_digits(index + 1)} / {to_persian_digits(len(items))}", "noop"),
+         button("بعدی", f"{prefix}:{next_index}")],
+        [button("فهرست", f"plback:{playlist_id}:{index // PAGE_SIZE}"), button("بستن پیام", "plclose")],
     ])
     try:
         preview = await client.copy_message(callback.message.chat.id, item.file.storage_channel_id or settings.telegram_storage_channel_id, item.file.channel_message_id)
         await safe_edit_reply_markup(preview, keyboard)
-        asyncio.create_task(delete_preview_later(client, preview.chat.id, preview.id))
+        asyncio.create_task(delete_preview_later(client, preview.chat.id, preview.id, 3600))
         if callback.message.video or callback.message.audio or callback.message.document:
             await safe_delete(callback.message)
-        await callback.answer(f"در حال پخش: {item.file.file_name[:40]}")
+        await callback.answer("پیام پخش تا یک ساعت در دسترس است.")
     except Exception as error:
         logger.exception("Could not preview playlist item %s: %s", item.file.id, error)
         await callback.answer("پخش این مورد در تلگرام ممکن نشد.", show_alert=True)
@@ -2104,6 +2290,7 @@ async def check_auth(client, message: Message):
 @react_to_request("🤝")
 async def start_command(client, message: Message):
     """Welcome message and bot instructions. Also handles deep-linked login codes."""
+    cancel_request(message.from_user.id, message.from_user.id)
     payload = message.command[1].strip() if len(message.command) > 1 else ""
     group_chat_id = decode_group_start_payload(payload) if payload else None
     if group_chat_id is not None:
@@ -2190,18 +2377,17 @@ async def start_command(client, message: Message):
                 else:
                      await reply_to_request(message, await bot_message("login_code_expired"))
                      return
+        await reply_to_request(message, "این پیوند معتبر نیست. برای ورود کد تازه بگیر یا /start را بدون کد بفرست.")
+        return
 
-    await reply_to_request(message,
-        await bot_message("welcome", first_name=message.from_user.first_name or "رفیق"),
-        reply_markup=main_menu_keyboard(message.from_user.id),
-    )
+    await reply_to_request(message, **await home_view(message.from_user.id, message.from_user.first_name or "دوست من"))
 
 
 @tg_client.on_message(filters.command(["clear", "clearchat"]) & filters.private)
 async def clear_command(client, message: Message):
     await reply_to_request(message,
         "پیام‌ها و فایل‌های قابل‌حذفِ ثبت‌شده در ۴۸ ساعت اخیر از این گفت‌وگو پاک شوند؟\n"
-        "فایل‌های کمد و صف بررسی باقی می‌مانند.",
+        "فایل‌های کمد و ورودی‌های منتظر تأیید باقی می‌مانند. لینک موقت وابسته به پیام حذف‌شده ممکن است از کار بیفتد.",
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton("پاک کن", callback_data="clear_chat:confirm", style=enums.ButtonStyle.DANGER),
             InlineKeyboardButton("انصراف", callback_data="clear_chat:cancel"),
@@ -2215,13 +2401,7 @@ async def help_command(client, message: Message):
     """Show help message."""
     await load_user_ui_state(message.from_user.id)
     await set_current_drawer(message.from_user.id, None)
-    await reply_to_request(message, (await bot_message("help")) +
-        "\n\n📥 **دستور در کپشن**\n"
-        "دستور را در سطر اول بنویس یا در یک سطر جدا مثل [دستور: stt] بگذار.\n"
-        "برای فایل، /tts و /stt فقط نتیجه را می‌فرستند. برای نگهداری خروجی از /stt save یا /tts save استفاده کن. "
-        "برای نگهداری اصل فایل، [ذخیره] را در سطری جدا اضافه کن.\n"
-        "نمونهٔ مشخصات، هرکدام در سطری جدا:\n[کشو: درس‌ها/زبان]\n[نام: جلسه اول]\n[تگ: کلاس، زبان]\n[توضیح: تمرین]\n"
-        "/clear پاک‌سازی پیام‌های اخیر چت خصوصی", reply_markup=help_keyboard(message.from_user.id))
+    await reply_to_request(message, **help_view())
 
 
 async def speech_destination(message, user, options):
@@ -2266,7 +2446,8 @@ async def tts_command(client, message: Message):
         await reply_to_request(message, "فایل متنی قابل خواندن نیست. یک فایل متنی مثل TXT یا Markdown بفرست.")
         return
     if not source_text:
-        await reply_to_request(message, **tts_bot_settings_view(load_tts_settings(user)))
+        prompt = await reply_to_request(message, **tts_bot_settings_view(load_tts_settings(user)))
+        arm_tts_prompt(message.from_user.id, prompt)
         return
     folder_id = await speech_destination(message, user, options)
     if folder_id is False:
@@ -2316,9 +2497,11 @@ async def stt_command(client, message: Message, source_message: Message | None =
     await load_user_ui_state(user.telegram_id)
     if replied is None:
         if option:
+            cancel_request(message.from_user.id, message.chat.id)
+            stt_deadlines[message.from_user.id] = time.monotonic() + 180
             pending_stt_modes[message.from_user.id] = output_mode
             pending_stt_inline_prompts[message.from_user.id] = custom_prompt
-            await reply_to_request(message, await bot_message("stt_waiting_upload"))
+            await reply_to_request(message, await bot_message("stt_waiting_upload") + "\nمهلت ارسال ۳ دقیقه است.", reply_markup=keyboard([button("لغو", "home")]))
         else:
             pending_stt_modes.pop(message.from_user.id, None)
             pending_stt_inline_prompts.pop(message.from_user.id, None)
@@ -2336,10 +2519,14 @@ async def stt_command(client, message: Message, source_message: Message | None =
         await reply_to_request(message, await bot_message("stt_reply_required"))
         return
     if stt_ask_prompt_modes.get(message.from_user.id, False) and explicit_prompt is None and not custom_prompt:
+        cancel_request(message.from_user.id, message.chat.id)
+        question = await reply_to_request(message, "در پاسخ به این پیام بگو با متن چه کنم. مثلاً «نکات اصلی را بنویس».",
+            reply_markup=keyboard([button("رونویسی ساده", "stt_plain"), button("لغو", "home")]))
+        options["question_id"] = question.id
         pending_private_stt_prompts[message.from_user.id] = (
             replied.id, output_mode, datetime.now(timezone.utc) + timedelta(minutes=3), options,
         )
-        await reply_to_request(message, "✍️ پرامپت تبدیل را در پیام بعدی بفرست. برای تبدیل عادی فقط یک خط تیره (`-`) بفرست.")
+
         return
     folder_id = await speech_destination(message, user, options)
     if folder_id is False:
@@ -2425,7 +2612,7 @@ async def _process_replied_file_link(client, message: Message):
             message.from_user.first_name, message.from_user.last_name,
         )
         owner = requester
-        public_hash: str | None = None
+
         async with async_session() as db:
             if message.chat.type in {enums.ChatType.GROUP, enums.ChatType.SUPERGROUP}:
                 if not await is_connected_group(message.chat.id):
@@ -2450,14 +2637,7 @@ async def _process_replied_file_link(client, message: Message):
             except ValueError as error:
                 await reply_to_request(message, f"⛔ {error}")
                 return
-            if file is not None:
-                if not file.public_hash:
-                    file.public_hash = secrets.token_hex(16)
-                    file.public_expires_at = None
-                    file.public_view_limit = None
-                    file.public_allow_download = True
-                    await db.commit()
-                public_hash = file.public_hash
+
 
         command = (message.command or ["link"])[0].lower()
         base_url = settings.web_base_url.strip().rstrip("/")
@@ -2469,9 +2649,9 @@ async def _process_replied_file_link(client, message: Message):
             media_kind = next((name for name in ("audio", "voice", "video", "video_note", "animation", "document", "photo") if getattr(replied, name, None)), "document")
             extension = {"audio":"mp3", "voice":"ogg", "video":"mp4", "video_note":"mp4", "animation":"mp4", "photo":"jpg"}.get(media_kind, "bin")
             raw_name = getattr(media, "file_name", None) or f"telegram-{replied.id}.{extension}"
-            mime_type = getattr(media, "mime_type", None) or {"voice":"audio/ogg", "video":"video/mp4", "video_note":"video/mp4", "animation":"video/mp4", "photo":"image/jpeg"}.get(media_kind)
+
             title = display_filename(raw_name)
-            media_size = getattr(media, "file_size", None)
+
             play_token = create_short_link_token("message", message.chat.id, replied.id, False)
             download_token = create_short_link_token("message", message.chat.id, replied.id, True)
         title = title if len(title) <= 52 else f"{title[:49]}…"
@@ -2485,11 +2665,11 @@ async def _process_replied_file_link(client, message: Message):
             primary_buttons.append(InlineKeyboardButton("⬇️ دانلود", url=download_url))
         if primary_buttons:
             buttons.append(primary_buttons)
-        if public_hash:
-            buttons.append([InlineKeyboardButton("🔗 دائمی", url=f"{base_url}/s/{public_hash}")])
+        if file and owner.id == requester.id and message.chat.type == enums.ChatType.PRIVATE:
+            buttons.append([button("مدیریت لینک عمومی" if file.public_hash else "ساخت لینک عمومی", f"filemore:{file.id}" if file.public_hash else f"sharefile:{file.id}")])
         message_key = "file_links_private" if message.chat.type == enums.ChatType.PRIVATE else "file_links_group"
         await reply_to_request(message,
-            await bot_message(message_key, title=title),
+            await bot_message(message_key, title=title) + "\nلینک‌های پخش و دانلود ۲۴ ساعت اعتبار دارند. هر دارندهٔ لینک می‌تواند از آن استفاده کند.",
             reply_markup=InlineKeyboardMarkup(buttons),
             disable_web_page_preview=True,
         )
@@ -2529,149 +2709,101 @@ async def private_group_delivery_command(client, message: Message):
     sender_label = f"@{message.from_user.username}" if message.from_user.username else (message.from_user.first_name or "یکی از اعضای گروه")
     group_label = str(message.chat.title or "گروه")[:80]
     recipient_label = ("@" + recipient.username) if recipient.username else recipient.first_name or str(recipient.telegram_id)
-    if media_kind is None:
-        pending_private_deliveries[message.from_user.id] = (
-            command,
-            recipient.telegram_id,
-            recipient_label,
-            sender_label,
-            group_label,
-            datetime.now(timezone.utc) + timedelta(minutes=10),
-        )
-        try:
-            await client.send_message(
-                message.from_user.id,
-                f"🔐 فایل مخصوص {recipient_label}\nفایل را همین‌جا بفرست؛ بدون نمایش در گروه مستقیماً تحویل می‌شود.",
-            )
-            with contextlib.suppress(Exception):
-                await message.delete()
-            return
-        except Exception:
-            pending_private_deliveries.pop(message.from_user.id, None)
-            await temporary_group_notice(client, message, "اول ربات را در پیوی Start کن و دوباره دستور را بفرست.")
-            return
-    media = getattr(replied, media_kind)
+    uid = message.from_user.id
+    cancel_request(uid, uid)
+    delivery = dict(recipient=recipient.telegram_id, label=recipient_label, sender=sender_label,
+                    group=message.chat.id, title=group_label, link=command == "privatelink")
     try:
-        if command == "privatelink":
-            raw_name = getattr(media, "file_name", None) or {
-                "audio": "audio.mp3", "voice": "voice.ogg", "video": "video.mp4",
-                "video_note": "video.mp4", "animation": "animation.mp4", "photo": "photo.jpg",
-            }.get(media_kind, "file")
-            title = display_filename(raw_name)
-            if len(title) > 52:
-                title = f"{title[:49]}…"
-            me = await client.get_me()
-            bot_username = str(getattr(me, "username", "") or "").strip().lstrip("@")
-            if not bot_username:
-                raise RuntimeError("Bot username is unavailable")
-            delivery_token = create_recipient_delivery_token(recipient.telegram_id, message.chat.id, replied.id)
-            await client.send_message(
-                recipient.telegram_id,
-                f"🔐 **لینک مخصوص شما از {sender_label}**\n{title}\n👥 {group_label}\n\nدکمه فقط برای حساب شما کار می‌کند و ۱۰ دقیقه برای دریافت لینک فرصت دارید.",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
-                    "🔓 دریافت لینک خصوصی",
-                    url=f"https://t.me/{bot_username}?start=private_{delivery_token}",
-                )]]),
-                disable_web_page_preview=True,
-                protect_content=True,
-            )
-            result_text = "لینک خصوصی"
+        if media_kind:
+            await confirm_delivery(client, uid, delivery, replied)
         else:
-            await telegram.copy_message_balanced(
-                chat_id=recipient.telegram_id,
-                from_chat_id=message.chat.id,
-                message_id=replied.id,
-                caption=f"🔐 ارسال خصوصی از {sender_label}\n👥 {group_label}",
-                protect_content=True,
-            )
-            result_text = "فایل"
-    except Exception as error:
-        logger.info(
-            "Private group delivery failed chat=%s sender=%s recipient=%s: %s",
-            message.chat.id, message.from_user.id, recipient.telegram_id, error,
-        )
-        await temporary_group_notice(
-            client,
-            message,
-            "ارسال خصوصی انجام نشد. گیرنده باید ابتدا ربات را در پیوی Start کند و دوباره تلاش شود.",
-        )
+            await ask_delivery_file(client, uid, delivery)
+    except Exception:
+        logger.exception("Could not send private confirmation")
+        await temporary_group_notice(client, message, "ابتدا در گفت‌وگوی خصوصی ربات /start را بفرست.")
         return
-    with contextlib.suppress(Exception):
-        if recipient.telegram_id != message.from_user.id:
-            await client.send_message(
-                message.from_user.id,
-                f"✅ {result_text} برای {recipient_label} فرستاده شد.",
-            )
-    with contextlib.suppress(Exception):
-        await message.delete()
+    if not getattr(message, "caption", None):
+        await safe_delete(message)
 
 
-@tg_client.on_message(
-    filters.private & (filters.video | filters.audio | filters.voice | filters.document | filters.photo | filters.animation | filters.video_note),
-    group=-1,
-)
-async def pending_private_delivery_upload(client, message: Message):
-    """Finish a group-initiated delivery without ever publishing the source in the group."""
-    if not message.from_user:
-        return
-    if str(getattr(message, "caption", "") or "").startswith("/"):
+async def ask_delivery_file(client, uid, delivery):
+    prompt = await client.send_message(uid,
+        f"برای ارسال به {delivery['label']} از «{delivery['title']}» فقط در پاسخ به همین پیام فایل بفرست.\n"
+        "۱۰ دقیقه فرصت داری. قبل از ارسال تأیید می‌گیریم.",
+        reply_markup=keyboard([button("لغو ارسال", "home")]), parse_mode=enums.ParseMode.DISABLED)
+    pending_private_deliveries[uid] = (prompt.id, delivery, time.monotonic() + 600)
+
+
+async def confirm_delivery(client, uid, delivery, message):
+    media = next(getattr(message, key) for key in ("audio", "voice", "video", "video_note", "document", "photo", "animation")
+                 if getattr(message, key, None))
+    filename = getattr(media, "file_name", None) or f"رسانهٔ پیام {message.id}"
+    token = requests.add(uid, uid, "deliver", (delivery, message.chat.id, message.id), seconds=600)
+    kind = "لینک خصوصی" if delivery["link"] else "فایل"
+    await client.send_message(uid,
+        f"گیرندهٔ {kind} • {delivery['label']}\nگروه • {delivery['title']}\n{filename}\n"
+        "هنوز ارسال نشده است. تا ۱۰ دقیقه فرصت تأیید داری.",
+        reply_markup=keyboard([button(f"ارسال {kind} به گیرنده", f"deliver:send:{token}", primary=True)],
+                              [button("تغییر فایل", f"deliver:change:{token}"), button("لغو ارسال", "home")]),
+        parse_mode=enums.ParseMode.DISABLED)
+
+
+@tg_client.on_message(filters.private & (filters.video | filters.audio | filters.voice | filters.document |
+                      filters.photo | filters.animation | filters.video_note), group=-1)
+async def pending_private_delivery_upload(client, message):
+    if not message.from_user or str(getattr(message, "caption", None) or "").startswith("/"):
         message.continue_propagation()
         return
-    pending = pending_private_deliveries.pop(message.from_user.id, None)
-    if pending is None:
+    uid = message.from_user.id
+    pending = pending_private_deliveries.get(uid)
+    if not pending or not is_answer(message, pending[0]):
+        message.continue_propagation()
         return
-    command, recipient_id, recipient_label, sender_label, group_label, expires_at = pending
-    if expires_at < datetime.now(timezone.utc):
-        await reply_to_request(message, "زمان ارسال خصوصی تمام شده؛ دستور را دوباره در گروه بفرست.")
-        message.stop_propagation()
+    pending_private_deliveries.pop(uid, None)
+    if time.monotonic() >= pending[2]:
+        await reply_to_request(message, "مهلت ارسال تمام شد. چیزی ارسال نشد. دوباره از گروه شروع کن.")
+    else:
+        await confirm_delivery(client, uid, pending[1], message)
+    message.stop_propagation()
+
+
+async def deliver_private(client, callback):
+    _, action, token = callback.data.split(":")
+    uid = callback.from_user.id
+    request = requests.claim(token, uid, callback.message.chat.id, "deliver")
+    if not request:
+        await callback.answer("این درخواست دیگر فعال نیست.", show_alert=True)
         return
-    media_kind = next((
-        name for name in ("audio", "voice", "video", "video_note", "animation", "document", "photo")
-        if getattr(message, name, None)
-    ), None)
-    if media_kind is None:
+    delivery, chat_id, mid = request
+    await callback.answer()
+    if action not in ("send", "change"):
         return
-    media = getattr(message, media_kind)
+    if action == "change":
+        await ask_delivery_file(client, uid, delivery)
+        await safe_edit(callback.message, "منتظر فایل جایگزین هستم.")
+        return
     try:
-        if command == "privatelink":
-            raw_name = getattr(media, "file_name", None) or {
-                "audio": "audio.mp3", "voice": "voice.ogg", "video": "video.mp4",
-                "video_note": "video.mp4", "animation": "animation.mp4", "photo": "photo.jpg",
-            }.get(media_kind, "file")
-            title = display_filename(raw_name)
-            if len(title) > 52:
-                title = f"{title[:49]}…"
+        group = delivery["group"]
+        recipient_id = delivery["recipient"]
+        if not await is_connected_group(group) or not await resolve_group_private_recipient(client, group, str(recipient_id)):
+            await safe_edit(callback.message, "گروه یا گیرنده در دسترس نیست. ارسال انجام نشد.")
+            return
+        title = f"از {delivery['sender']}\nگروه • {delivery['title']}"
+        if delivery["link"]:
             me = await client.get_me()
-            bot_username = str(getattr(me, "username", "") or "").strip().lstrip("@")
-            if not bot_username:
-                raise RuntimeError("Bot username is unavailable")
-            delivery_token = create_recipient_delivery_token(recipient_id, message.chat.id, message.id)
-            await client.send_message(
-                recipient_id,
-                f"🔐 **لینک مخصوص شما از {sender_label}**\n{title}\n👥 {group_label}\n\nدکمه فقط برای حساب شما کار می‌کند و ۱۰ دقیقه برای دریافت لینک فرصت دارید.",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
-                    "🔓 دریافت لینک خصوصی",
-                    url=f"https://t.me/{bot_username}?start=private_{delivery_token}",
-                )]]),
-                disable_web_page_preview=True,
-                protect_content=True,
-            )
-            result_text = "لینک خصوصی"
+            delivery_token = create_recipient_delivery_token(recipient_id, chat_id, mid)
+            await client.send_message(recipient_id, f"لینک خصوصی {title}\n۱۰ دقیقه برای دریافت لینک فرصت داری. اعتبار لینک ۲۴ ساعت است.",
+                reply_markup=keyboard([InlineKeyboardButton("دریافت لینک خصوصی",
+                    url=f"https://t.me/{me.username}?start=private_{delivery_token}")]),
+                protect_content=True, parse_mode=enums.ParseMode.DISABLED)
         else:
-            await telegram.copy_message_balanced(
-                chat_id=recipient_id,
-                from_chat_id=message.chat.id,
-                message_id=message.id,
-                caption=f"🔐 ارسال خصوصی از {sender_label}\n👥 {group_label}",
-                protect_content=True,
-            )
-            result_text = "فایل"
-        await reply_to_request(message, f"✅ {result_text} برای {recipient_label} فرستاده شد.")
-    except Exception as error:
-        logger.info("Pending private delivery failed sender=%s recipient=%s: %s", message.from_user.id, recipient_id, error)
-        await reply_to_request(message, "ارسال خصوصی انجام نشد؛ گیرنده باید ربات را در پیوی Start کرده باشد.")
-    finally:
-        message.stop_propagation()
+            await telegram.copy_message_balanced(chat_id=recipient_id, from_chat_id=chat_id, message_id=mid,
+                                                  caption=f"ارسال خصوصی {title}", protect_content=True)
+    except Exception:
+        logger.exception("Private delivery failed")
+        await safe_edit(callback.message, "تحویل تأیید نشد. دسترسی به فایل و عضویت گیرنده را بررسی کن.")
+        return
+    await safe_edit(callback.message, f"برای {delivery['label']} ارسال شد.", parse_mode=enums.ParseMode.DISABLED)
 
 
 @tg_client.on_message(filters.command("tts") & filters.group)
@@ -2759,10 +2891,10 @@ async def group_stt_command(client, message: Message, source_message: Message | 
     async with async_session() as db:
         group_preferences = await db.get(TelegramGroupSettings, message.chat.id)
     if group_preferences and group_preferences.stt_ask_prompt and explicit_prompt is None and not custom_prompt:
+        question = await reply_to_request(message, "در پاسخ به همین پیام بنویس خروجی چطور باشد، مثلاً «خلاصه کن». برای رونویسی عادی فقط - بفرست.\nمهلت ۳ دقیقه • لغو /cancel")
         pending_group_actions[(message.chat.id, message.from_user.id)] = (
-            "stt_prompt", datetime.now(timezone.utc) + timedelta(minutes=3), replied.id,
+            "stt_prompt", datetime.now(timezone.utc) + timedelta(minutes=3), replied.id, question.id,
         )
-        await reply_to_request(message, "✍️ پرامپت تبدیل را بفرست. برای رونویسی عادی فقط یک خط تیره (`-`) بفرست.")
         return
     mime = getattr(media, "mime_type", None) or ("audio/ogg" if replied.voice else "video/mp4" if replied.video or replied.video_note else "application/octet-stream")
     if not (mime.startswith("audio/") or mime.startswith("video/") or replied.audio or replied.voice or replied.video or replied.video_note):
@@ -2872,19 +3004,35 @@ async def group_settings_command(client, message: Message):
             await temporary_group_notice(client, message, f"بازکردن مدیریت گروه انجام نشد. کد پیگیری: `{tracking_code}`")
 
 
+async def ask_group_input(callback, action, target=None):
+    labels = {"tts": "متن برای ساخت صدا", "stt": "صدا یا ویدیو برای رونویسی", "link": "لینک سایت",
+              "gplaylist_add": "صوت یا ویدیو برای پلی‌لیست", "gcabinet_add": "صوت یا ویدیو برای کمد گروه"}
+    uid, chat = callback.from_user.id, callback.message.chat.id
+    await callback.answer()
+    cancel_request(uid, chat)
+    question = await callback.message.reply(
+        f"{labels[action]} • {getattr(callback.from_user, 'first_name', '') or uid}\nدر پاسخ به همین پیام بفرست. مهلت ۲ دقیقه • لغو /cancel",
+        parse_mode=enums.ParseMode.DISABLED,
+        reply_markup=keyboard([button("لغو درخواست", "group_input_cancel")]))
+    pending_group_actions[(chat, uid)] = (action, datetime.now(timezone.utc) + timedelta(minutes=2), target, question.id)
+
+
 @tg_client.on_message(
     filters.group & (filters.text | filters.audio | filters.voice | filters.video | filters.video_note | filters.document),
     group=-3,
 )
 async def handle_pending_group_action(client, message: Message):
-    """Complete a TTS/STT button flow with the member's next group message."""
+    """Only accept a direct response from the member who started this action."""
     if not message.from_user or (message.text and message.text.startswith("/")):
         return
     key = (message.chat.id, message.from_user.id)
     pending = pending_group_actions.get(key)
     if pending is None:
         return
-    action, expires_at, prompt_message_id = (*pending, None) if len(pending) == 2 else pending
+    action, expires_at, *metadata = pending
+    prompt_message_id = metadata[0] if metadata else None
+    if len(metadata) > 1 and not is_answer(message, metadata[1]):
+        return
     if datetime.now(timezone.utc) >= expires_at:
         pending_group_actions.pop(key, None)
         await reply_to_request(message, "⏱ زمان این درخواست تمام شد؛ دوباره از منوی گروه انتخابش کن.")
@@ -2893,8 +3041,8 @@ async def handle_pending_group_action(client, message: Message):
     if action == "stt_prompt":
         prompt_text = str(message.text or message.caption or "").strip()
         if not prompt_text:
-            pending_group_actions[key] = (action, expires_at, prompt_message_id)
-            await reply_to_request(message, "پرامپت را به‌صورت متن بفرست؛ برای حالت عادی فقط `-` بفرست.")
+            pending_group_actions[key] = pending
+            await reply_to_request(message, "دستور تبدیل را به‌صورت متن بفرست؛ برای حالت عادی فقط `-` بفرست.")
             return
         try:
             source_message = await client.get_messages(message.chat.id, int(prompt_message_id or 0))
@@ -2906,7 +3054,7 @@ async def handle_pending_group_action(client, message: Message):
             )
         except Exception as error:
             logger.exception("Pending group STT prompt failed chat=%s user=%s: %s", message.chat.id, message.from_user.id, error)
-            await reply_to_request(message, "❌ فایل اصلی یا پرامپت در دسترس نبود؛ دوباره `/stt` را بفرست.")
+            await reply_to_request(message, "❌ فایل اصلی یا دستور تبدیل در دسترس نبود؛ دوباره `/stt` را بفرست.")
     elif action == "tts":
         if not (message.text or message.caption or "").strip():
             await reply_to_request(message, "برای متن به صدا، یک پیام متنی بفرست.")
@@ -2938,8 +3086,8 @@ async def handle_pending_group_action(client, message: Message):
             await reply_to_request(message, "❌ ثبت تبدیل صوت به متن انجام نشد؛ دوباره تلاش کن.")
     elif action == "link":
         if not re.search(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|instagram\.com|pinterest\.com|pin\.it|castbox\.fm|d\.castbox\.fm)/", message.text or "", re.IGNORECASE):
-            pending_group_actions[key] = (action, expires_at, prompt_message_id) if prompt_message_id else (action, expires_at)
-            await reply_to_request(message, "یک لینک یوتیوب، اینستاگرام، پین پینترست یا Castbox بفرست.")
+            pending_group_actions[key] = pending
+            await reply_to_request(message, "یک لینک یوتیوب، اینستاگرام، پینترست یا Castbox بفرست.")
             return
         if prompt_message_id:
             with contextlib.suppress(Exception):
@@ -2993,7 +3141,7 @@ async def group_menu_command(client, message: Message):
             # Send the same actions as plain text so the group still gets a
             # useful response and the failure remains visible in logs.
             logger.exception("Group menu keyboard delivery failed chat=%s", message.chat.id)
-            menu = await reply_to_request(message, group_menu_text())
+            menu = await reply_to_request(message, group_tool_help("guide"))
         asyncio.create_task(delete_preview_later(client, menu.chat.id, menu.id, 180))
         with contextlib.suppress(Exception):
             await message.delete()
@@ -3028,13 +3176,10 @@ async def group_limit_command(client, message: Message):
         await reply_to_request(message, "تغییر سهمیه‌ها فقط در اختیار مدیرهای این گروه است.")
         return
     try:
-        await send_group_settings_panel(
-            client,
-            message,
-            message.chat.id,
-            message.from_user.id,
-            message.chat.title,
-        )
+        view = group_quota_menu_view(message.chat.id)
+        if len(message.command) > 1:
+            view["text"] += "\nبرای تغییر سقف از دکمه‌ها استفاده کن. عددهای دستور اعمال نشدند."
+        await client.send_message(message.from_user.id, **view)
         with contextlib.suppress(Exception):
             await message.delete()
     except Exception as error:
@@ -3054,6 +3199,8 @@ async def handle_pending_stt_media(client, message: Message):
     if output_mode is None:
         return
     prompt = pending_stt_inline_prompts.pop(message.from_user.id, "")
+    if stt_deadlines.pop(message.from_user.id, 0) <= time.monotonic():
+        return
     options = command_options(caption)
     try:
         await stt_command(client, message, source_message=message, explicit_prompt=prompt or None,
@@ -3063,7 +3210,7 @@ async def handle_pending_stt_media(client, message: Message):
             message.stop_propagation()
 
 
-def tts_bot_settings_view(preferences: dict) -> dict:
+def tts_bot_settings_view(preferences: dict, advanced=False) -> dict:
     voice = next((item for item in VOICE_OPTIONS if item["value"] == preferences.get("voice")), VOICE_OPTIONS[0])
     output = "ذخیره در کمد" if preferences.get("bot_output_mode", "save") == "save" else "فقط ارسال در تلگرام"
     gender = {"all": "همه", "female": "زن", "male": "مرد"}.get(preferences.get("gender"), "همه")
@@ -3072,16 +3219,38 @@ def tts_bot_settings_view(preferences: dict) -> dict:
         "general": "عمومی", "audiobook": "کتاب صوتی", "podcast": "پادکست", "story": "داستان",
         "education": "آموزشی", "news": "خبری", "advertising": "تبلیغاتی", "accessibility": "دسترس‌پذیری",
     }.get(preferences.get("use_case"), "عمومی")
-    rows = [
-        [InlineKeyboardButton("🙂 طبیعی", callback_data="tts_style:natural"), InlineKeyboardButton("🌙 آرام", callback_data="tts_style:calm")],
-        [InlineKeyboardButton("⚡ پرانرژی", callback_data="tts_style:energetic"), InlineKeyboardButton("📰 رسمی", callback_data="tts_style:formal")],
-        [InlineKeyboardButton("📖 داستانی", callback_data="tts_style:story"), InlineKeyboardButton("🎧 پادکست", callback_data="tts_style:podcast")],
-        [InlineKeyboardButton("🎤 انتخاب گوینده", callback_data="tts_menu:voices"), InlineKeyboardButton(f"⏱ سرعت {preferences.get('speed', 1):g}×", callback_data="tts_menu:speed")],
-        [InlineKeyboardButton(f"👤 {gender}", callback_data="tts_menu:gender"), InlineKeyboardButton(f"🎚 {pitch}", callback_data="tts_menu:pitch")],
-        [InlineKeyboardButton(f"🎯 {use_case}", callback_data="tts_menu:usecase"), InlineKeyboardButton(f"✨ بیان {'روشن' if preferences.get('auto_expression', True) else 'خاموش'}", callback_data="tts_auto:toggle")],
-        [InlineKeyboardButton(f"📤 {output}", callback_data="tts_menu:output")],
-    ]
-    return {"text": f"🎙️ تنظیمات ساخت صدا\nگوینده: {voice['label']}\n\nبرای ساخت، `/tts متن` را بفرست یا روی یک پیام ریپلای کن.", "reply_markup": InlineKeyboardMarkup(rows)}
+    speed = to_persian_digits(f"{preferences.get('speed',1):g}").replace(".", "٫")
+    if advanced:
+        return dict(text="تنظیمات بیشتر صدا", reply_markup=keyboard(
+            [button("لحن", "tts_menu:styles"), button(f"سرعت {speed}×", "tts_menu:speed")],
+            [button(f"جنس صدا • {gender}", "tts_menu:gender"), button(f"زیر و بم • {pitch}", "tts_menu:pitch")],
+            [button(f"کاربرد • {use_case}", "tts_menu:usecase")],
+            [button("بیان خودکار • " + switch(preferences.get("auto_expression", True)), "tts_auto:toggle")],
+            [button("بازگشت", "tts_menu:home")]))
+    return dict(text=f"**متن به صدا**\n{voice['label']} • {speed}×\nخروجی • {output}\n\nتا ۵ دقیقه متن را در پاسخ به همین پیام بفرست یا بنویس /tts سلام",
+                reply_markup=keyboard([button("گوینده", "tts_menu:voices"), button("محل خروجی", "tts_menu:output")],
+                                      [button("تنظیمات بیشتر", "tts_menu:advanced")],
+                                      [button("بازگشت به ابزارها", "bot_quick_tools")]))
+
+
+def arm_tts_prompt(uid, panel):
+    if panel and panel.chat.id == uid:
+        cancel_request(uid, uid)
+        tts_prompts[uid] = (panel.id, time.monotonic() + 300)
+
+
+@tg_client.on_message(filters.private & filters.text & ~filters.regex(r"^/"), group=-5)
+async def tts_reply(client, message):
+    uid = message.from_user.id
+    waiting = tts_prompts.get(uid)
+    if not waiting or not is_answer(message, waiting[0]):
+        return
+    tts_prompts.pop(uid, None)
+    if waiting[1] <= time.monotonic():
+        await reply_to_request(message, "زمان پاسخ تمام شد. برای تبدیل، متن را با /tts بفرست.")
+    else:
+        await tts_command(client, message)
+    message.stop_propagation()
 
 
 @tg_client.on_message(filters.command("myfiles") & filters.private)
@@ -3096,22 +3265,24 @@ async def myfiles_command(client, message: Message):
 @react_to_request("☁️")
 async def drive_upload_command(client, message: Message):
     """Queue an existing cabinet file for upload to the connected Drive account."""
+    file_id = int(message.command[1]) if len(message.command)>1 and message.command[1].isdigit() else None
+    await queue_drive(message, message.from_user.id, file_id)
+
+
+async def queue_drive(message, uid, file_id):
     async with async_session() as db:
-        user=(await db.execute(select(User).where(User.telegram_id==message.from_user.id))).scalar_one_or_none()
+        user=(await db.execute(select(User).where(User.telegram_id==uid))).scalar_one_or_none()
         if not user:
-            await reply_to_request(message,"اول با /start کمد را فعال کن.")
+            await reply_to_request(message,"اول با /start کمد را فعال کن.", reply_markup=keyboard([get_web_app_button(uid, "باز کردن کمد", "/")]))
             return
         _,credentials=active_credentials(user)
         scope=str((credentials or {}).get("scope") or "")
         if not credentials or not ("https://www.googleapis.com/auth/drive.file" in scope or "https://www.googleapis.com/auth/drive " in f"{scope} "):
             await reply_to_request(message,"حساب گوگل با اجازهٔ آپلود متصل نیست. در وب‌اپ کمد، از منوی فایل «ارسال به گوگل درایو» را بزن و اتصال حساب را کامل کن؛ سپس /drive را روی فایل ریپلای کن.")
             return
-        file_id=None
-        if len(message.command)>1 and message.command[1].isdigit():
-            file_id=int(message.command[1])
         replied=message if getattr(message, "caption", None) else message.reply_to_message
         media=(getattr(replied,"document",None) or getattr(replied,"audio",None) or getattr(replied,"video",None) or getattr(replied,"voice",None) or getattr(replied,"photo",None)) if replied else None
-        query=select(File).where(File.user_id==user.id)
+        query=select(File).where(File.user_id==user.id, File.is_hidden.is_(False))
         if file_id is not None:
             query=query.where(File.id==file_id)
         elif media and getattr(media,"file_unique_id",None):
@@ -3127,7 +3298,7 @@ async def drive_upload_command(client, message: Message):
         owner_id=user.id
     try:
         await drive_exporter.enqueue(file_id=source_id,user_id=owner_id,title=source_name)
-        await reply_to_request(message,f"☁️ ارسال «{source_name}» به گوگل درایو شروع شد. وضعیت را در مرکز انتقال‌های کمد می‌بینی.")
+        await reply_to_request(message,f"☁️ ارسال «{source_name}» به گوگل درایو شروع شد. وضعیت را در مرکز انتقال‌های کمد می‌بینی.", reply_markup=keyboard([get_web_app_button(uid, "باز کردن کمد", "/")]))
     except Exception:
         logger.exception("Bot Drive upload could not be queued")
         await reply_to_request(message,"ثبت ارسال به گوگل درایو انجام نشد. اتصال حساب را در کمد بررسی کن و دوباره تلاش کن.")
@@ -3228,10 +3399,10 @@ async def group_playlists_command(client, message: Message):
                 logger.exception("Could not add replied group playlist media chat=%s playlist=%s", message.chat.id, playlist_id)
                 await reply_to_request(message, "❌ افزودن فایل به پلی‌لیست انجام نشد؛ دوباره تلاش کن.")
             return
+        question = await reply_to_request(message, "تا ۲ دقیقه در پاسخ به همین پیام یک فایل صوتی یا ویدیویی بفرست. لغو /cancel")
         pending_group_actions[(message.chat.id, message.from_user.id)] = (
-            "gplaylist_add", datetime.now(timezone.utc) + timedelta(minutes=2), playlist_id,
+            "gplaylist_add", datetime.now(timezone.utc) + timedelta(minutes=2), playlist_id, question.id,
         )
-        await reply_to_request(message, "حالا روی یک فایل صوتی یا ویدیویی ریپلای کن و همان پیام را بفرست.")
         return
     await reply_to_request(message, "دستورهای قابل استفاده: `/gplaylist`، `/gplaylist new نام` و ریپلای `/gplaylist add` روی فایل.")
 
@@ -3281,14 +3452,11 @@ async def group_storage_command(client, message: Message):
         except ValueError as error:
             await reply_to_request(message, f"❌ {error}\n\nنمونه: `/group_storage @my_channel` یا `/group_storage -1001234567890`")
             return
-    user = await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.from_user.last_name)
-    async with async_session() as db:
-        cabinet = await get_or_create_group_cabinet(db, message.chat.id, user.id, "کمد گروه")
-        cabinet.storage_channel_id = channel_id
-        await ensure_group_cabinet_member(db, cabinet.id, user.id, "owner")
-        await db.commit()
-    label = "فضای ذخیره‌سازی پیش‌فرض" if channel_id is None else f"«{channel_title}» (`{channel_id}`)"
-    await reply_to_request(message, f"✅ کانال ذخیره‌سازی کمد گروه روی {label} تنظیم شد.")
+    try:
+        await propose_channel(client, message.from_user.id, message.chat.id, channel_id, channel_title)
+        await temporary_group_notice(client, message, "تغییر کانال را در گفت‌وگوی خصوصی تأیید کن.")
+    except Exception:
+        await temporary_group_notice(client, message, "در خصوصی /start را بفرست و دوباره تلاش کن.")
 
 
 @tg_client.on_message(filters.command("newfolder") & filters.private)
@@ -3347,8 +3515,11 @@ async def search_command(client, message: Message):
     """Search file names and descriptions."""
     query = " ".join(message.command[1:]).strip()
     if not query:
-        await reply_to_request(message, await bot_message("search_query_required"))
+        await load_user_ui_state(message.from_user.id)
+        panel = await reply_to_request(message, "جست‌وجو در کمد", reply_markup=keyboard([button("خانه","home")]))
+        await prompt_search(client, panel, message.from_user.id)
         return
+
     await load_user_ui_state(message.from_user.id)
     search_queries[message.from_user.id] = query[:100]
     search_filters[message.from_user.id] = set()
@@ -3362,7 +3533,7 @@ async def search_command(client, message: Message):
 @react_to_request("🤝")
 async def web_command(client, message: Message):
     """Get authenticated web interface link."""
-    user = await get_or_create_user(
+    await get_or_create_user(
         message.from_user.id,
         message.from_user.username,
         message.from_user.first_name,
@@ -3543,25 +3714,22 @@ async def resolve_kashoob_forward(message: Message, audio) -> tuple[SourceLyrics
         return None, performer
 
 
-async def inbox_notice(client, message: Message, app_only: bool):
-    if getattr(getattr(message, "chat", None), "id", None) != message.from_user.id:
-        return
-    try:
-        if app_only:
-            text = "بررسی فقط در اپ فعال است. برای تأیید، ویرایش یا لغو به «ورودی‌های ربات» برو."
-        else:
-            async with async_session() as db:
-                result = await db.execute(
-                    update(User).where(User.telegram_id == message.from_user.id, User.inbox_tip_count < 3)
-                    .values(inbox_tip_count=User.inbox_tip_count + 1)
-                )
-                await db.commit()
-                if not result.rowcount:
-                    return
-            text = "می‌توانی تأیید یا لغو را فقط در اپ انجام بدهی. در «ورودی‌های ربات» ← «مقصد و تأیید»، «تأیید و ویرایش فقط در اپ» را روشن کن."
-        await temporary_group_notice(client, message, text, delay=7 if app_only else 14)
-    except Exception:
-        logger.warning("Could not deliver inbox reminder", exc_info=True)
+async def link_queue_message(count, note, notify):
+    if notify:
+        return await bot_message("link_queued", count=count, queue_note=note)
+    return f"{count} لینک به صف اضافه شد{note}. گزارش پایان دریافت خاموش است."
+
+
+async def inbox_notice(client, message, app_only, count=1):
+    if app_only and message.chat.id == message.from_user.id:
+        with contextlib.suppress(Exception):
+            label = f"{to_persian_digits(count)} ورودی منتظر تأیید در اپ" if count > 1 else "منتظر تأیید در اپ"
+            await reply_to_request(message, label, reply_markup=keyboard([inbox_button(message.from_user.id)]))
+
+
+async def app_review_only_for(uid):
+    async with async_session() as db:
+        return bool(await db.scalar(select(BotUserState.app_only_review).join(User).where(User.telegram_id == uid)))
 
 
 async def app_review_only(message: Message) -> bool:
@@ -3574,7 +3742,27 @@ async def app_review_only(message: Message) -> bool:
         ))
 
 
-async def _handle_file_impl(client, message: Message, status_msg: Message | None, *, saving_user=None, show_editor=True, force_editor=False):
+async def render_media_receipt(status, file, db, uid, group_context, show_editor, fallback, missing, note):
+    # A transport failure after commit must not tell the sender to upload again.
+    try:
+        if group_context and not show_editor:
+            await status.edit(fallback)
+            return
+        text = await save_editor_text(file, db, group_context=group_context)
+        if note:
+            text += "\n" + note
+        markup = post_upload_keyboard(file, uid)
+        if missing:
+            text += f"\nکشوی «{escape_markdown(short_name(missing, 80))}» پیدا نشد. مقصد را بررسی کن."
+            markup = markup or keyboard([button("اصلاح مقصد", f"saveedit:folder:{file.id}:0")])
+            # Keep this particular warning visible when collapsing a burst.
+            file._keep_bot_receipt = True
+        await status.edit(text, reply_markup=markup)
+    except Exception:
+        logger.exception("Could not display committed upload receipt file=%s", file.id)
+
+
+async def _handle_file_impl(client, message: Message, status_msg: Message | None, *, saving_user=None, show_editor=True):
     """Handle uploaded files - forward to channel and save to DB."""
     # Get or create user
     saving_user = saving_user or message.from_user
@@ -3591,7 +3779,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message | None
         kashoob_audio = kashoob_forward_audio(message)
     if kashoob_audio is not None:
         show_editor = False
-    if show_editor and not force_editor:
+    if show_editor and not group_context:
         show_editor = review_upload_modes.get(saving_user.id, True)
     review_pending = (status_msg is None or show_editor) and getattr(getattr(message, "chat", None), "id", None) == saving_user.id
     auto_saved_text = "✅ فایل در کمد ذخیره شد." if not group_context else "✅ پیام در کمد خودت ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن."
@@ -3604,7 +3792,10 @@ async def _handle_file_impl(client, message: Message, status_msg: Message | None
             active_drawer_id = destination.id
         else:
             unresolved_folder = True
-    
+            if status_msg is None:
+                with contextlib.suppress(Exception):
+                    await reply_to_request(message, f"کشوی «{escape_markdown(requested_folder)}» پیدا نشد. مقصد را در ورودی‌های کمد بررسی کن.")
+
     # Determine file type and extract metadata
     if kashoob_audio is not None:
         media = kashoob_audio
@@ -3662,7 +3853,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message | None
             ).order_by(File.id.asc()))).scalars().first()
             if duplicate is not None:
                 if active_drawer_id is None:
-                    active_drawer_id = (await ensure_default_folder(db, user.id)).id
+                    active_drawer_id = (await resolve_incoming_folder(db, user, file_type)).id
                 incoming_name = getattr(media, "file_name", None) or (
                     f"photo_{message.id}.jpg" if getattr(message, "photo", None)
                     else f"voice_{message.id}.ogg" if getattr(message, "voice", None)
@@ -3705,13 +3896,8 @@ async def _handle_file_impl(client, message: Message, status_msg: Message | None
                     return shortcut
                 if show_editor and group_context:
                     save_editor_group_context[shortcut.id] = True
-                destination_warning = f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد." if unresolved_folder else ""
-                await status_msg.edit(
-                    (await save_editor_text(shortcut, db, group_context=group_context)) + destination_warning if show_editor else auto_saved_text,
-                    reply_markup=post_upload_keyboard(shortcut, saving_user.id) if show_editor else None,
-                )
-                if not show_editor:
-                    asyncio.create_task(delete_preview_later(client, status_msg.chat.id, status_msg.id, 12))
+                await render_media_receipt(status_msg, shortcut, db, saving_user.id, group_context,
+                    show_editor, auto_saved_text, requested_folder if unresolved_folder else "", "میان‌بر فایل موجود")
                 return shortcut
 
         # Forward to storage channel
@@ -3776,7 +3962,7 @@ async def _handle_file_impl(client, message: Message, status_msg: Message | None
         # Save to database
         async with async_session() as db:
             if active_drawer_id is None:
-                active_drawer_id = (await ensure_default_folder(db, user.id)).id
+                active_drawer_id = (await resolve_incoming_folder(db, user, file_type)).id
             file = File(activity_source="telegram",
                 user_id=user.id,
                 folder_id=active_drawer_id,
@@ -3798,16 +3984,9 @@ async def _handle_file_impl(client, message: Message, status_msg: Message | None
         
         if status_msg is None:
             return file
-        response = auto_saved_text
-        if show_editor:
-            async with async_session() as db:
-                response = await save_editor_text(file, db, group_context=group_context)
-        if unresolved_folder:
-            response += f"\n⚠️ کشوی «{escape_markdown(requested_folder)}» پیدا نشد؛ مقصد فعلی استفاده شد."
-        detail_back_targets[saving_user.id] = "files:0"
-        await status_msg.edit(response if show_editor else auto_saved_text, reply_markup=post_upload_keyboard(file, saving_user.id) if show_editor else None)
-        if not show_editor:
-            asyncio.create_task(delete_preview_later(client, status_msg.chat.id, status_msg.id, 12))
+        async with async_session() as db:
+            await render_media_receipt(status_msg, file, db, saving_user.id, group_context, show_editor,
+                auto_saved_text, requested_folder if unresolved_folder else "", auto_saved_text if kashoob_audio is not None else "")
         return file
         
     except Exception as e:
@@ -3913,13 +4092,13 @@ async def save_replied_to_cabinet(client, message: Message):
         return
     media_fields = ("video", "audio", "voice", "animation", "video_note", "document", "photo")
     if any(getattr(source, field, None) for field in media_fields):
-        status, private_panel = await save_command_status(client, message, "⏳ دارم پیام را به کمد خودت اضافه می‌کنم…")
-        file = await _handle_file_impl(client, source, status, saving_user=message.from_user, show_editor=private_panel, force_editor=True)
-        if file:
-            async with async_session() as db:
-                saved = await db.get(File, file.id)
-                if private_panel:
-                    await safe_edit(status, await save_editor_text(saved, db, group_context=message.chat.id != message.from_user.id), reply_markup=save_editor_keyboard(saved.id))
+        if not getattr(message, "guest_query_id", None) and await app_review_only(message):
+            file = await _handle_file_impl(client, source, None, saving_user=message.from_user)
+            if file:
+                await inbox_notice(client, message, True)
+        else:
+            status, private_panel = await save_command_status(client, message, "در حال دریافت فایل…")
+            await _handle_file_impl(client, source, status, saving_user=message.from_user, show_editor=private_panel)
         return
     content = telegram_text_with_links(source.text or source.caption)
     if not content or not content.strip():
@@ -3957,7 +4136,7 @@ async def save_replied_to_cabinet(client, message: Message):
             await db.refresh(file)
             if private_panel and message.chat.id != message.from_user.id:
                 save_editor_group_context[file.id] = True
-            await safe_edit(status, await save_editor_text(file, db, group_context=message.chat.id != message.from_user.id) if private_panel else "✅ پیام در کمد خودت ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.", reply_markup=save_editor_keyboard(file.id) if private_panel else None)
+            await safe_edit(status, await save_editor_text(file, db, group_context=message.chat.id != message.from_user.id) if private_panel else "✅ پیام در کمد خودت ذخیره شد. برای تنظیم جزئیات، گفت‌وگوی خصوصی ربات را آغاز کن.", reply_markup=receipt_keyboard(file.id, message.from_user.id) if private_panel else None)
             if not private_panel:
                 asyncio.create_task(delete_preview_later(client, status.chat.id, status.id, 12))
     except Exception:
@@ -3965,10 +4144,20 @@ async def save_replied_to_cabinet(client, message: Message):
         await safe_edit(status, "❌ ذخیره انجام نشد؛ دوباره تلاش کن.")
 
 
+async def remove_receipts(client, uid, message_ids):
+    # Keep any receipt currently being edited. Never delete the original upload.
+    editing = pending_save_edits.get((uid, uid))
+    ids = [mid for mid in message_ids if mid and (not editing or mid != editing[3])]
+    for start in range(0, len(ids), 100):
+        await client.delete_messages(uid, ids[start:start + 100])
+
+
 async def _process_upload_queue(user_id: int) -> None:
     queue = upload_message_queues[user_id]
     batch_files: list[int] = []
     batch_panels: list[int] = []
+    auto_panels = []
+    app_count = 0
     try:
         while True:
             try:
@@ -3983,11 +4172,14 @@ async def _process_upload_queue(user_id: int) -> None:
                     with contextlib.suppress(Exception):
                         await status_msg.edit("⏳ در حال ذخیره…")
                 saved = await _handle_file_impl(client, message, status_msg)
-                if saved is not None:
-                    await inbox_notice(client, message, status_msg is None)
-                if status_msg is not None and saved is not None and saved.pending_review:
-                    batch_files.append(saved.id)
-                    batch_panels.append(getattr(status_msg, "id", 0))
+                if saved is not None and status_msg is None:
+                    app_count += 1
+                if status_msg is not None and saved is not None and not getattr(saved, "_keep_bot_receipt", False):
+                    if saved.pending_review:
+                        batch_files.append(saved.id)
+                        batch_panels.append(getattr(status_msg, "id", 0))
+                    else:
+                        auto_panels.append(status_msg)
             except Exception as error:
                 logger.exception("Telegram upload queue failed for user %s: %s", user_id, error)
                 with contextlib.suppress(Exception):
@@ -3997,18 +4189,30 @@ async def _process_upload_queue(user_id: int) -> None:
                         await status_msg.edit("❌ ذخیره نشد؛ دوباره بفرست.")
             finally:
                 queue.task_done()
-            if queue.empty() and batch_files:
+            if queue.empty() and app_count:
+                await inbox_notice(client, message, True, app_count)
+                app_count = 0
+            if queue.empty() and (batch_files or auto_panels):
                 await asyncio.sleep(1.2)
                 if queue.empty():
+                    if len(auto_panels) > 1:
+                        with contextlib.suppress(Exception):
+                            await safe_edit(auto_panels[-1], f"{to_persian_digits(len(auto_panels))} فایل در کمد ذخیره شد.",
+                                reply_markup=keyboard([get_web_app_button(user_id, "باز کردن کمد", "/")])
+                                if show_file_actions.get(user_id, True) else None)
+                            await remove_receipts(client, user_id, [msg.id for msg in auto_panels[:-1]])
+                    auto_panels.clear()
                     if len(batch_files) > 1:
                         now = datetime.now(timezone.utc)
                         for expired_token, item in list(upload_batches.items()):
-                            if item[3] <= now:
+                            if item[2] <= now:
                                 upload_batches.pop(expired_token, None)
                         token = secrets.token_urlsafe(8)
-                        upload_batches[token] = (user_id, batch_files.copy(), batch_panels.copy(), now + timedelta(hours=1))
+                        upload_batches[token] = (user_id, batch_files.copy(), now + timedelta(hours=1))
                         with contextlib.suppress(Exception):
-                            await client.send_message(user_id, f"📦 {len(batch_files)} فایل ذخیره شد. تغییرات مشترک را اینجا اعمال کن.", reply_markup=upload_batch_keyboard(token))
+                            panel = await client.send_message(user_id, "در حال بررسی ورودی‌ها…")
+                            await show_upload_batch(panel, token)
+                            await remove_receipts(client, user_id, batch_panels)
                     batch_files.clear()
                     batch_panels.clear()
     finally:
@@ -4227,7 +4431,11 @@ async def handle_import_link(client, message: Message):
     youtube_matches = [url for url in matches if "youtu" in url.lower()]
     if youtube_matches:
         token = secrets.token_urlsafe(8)
+        for old, item in list(pending_link_quality.items()):
+            if datetime.now(timezone.utc) - item["created_at"] > timedelta(minutes=2):
+                pending_link_quality.pop(old, None)
         pending_link_quality[token] = {
+            "requester_id": message.from_user.id,
             "created_at": datetime.now(timezone.utc),
             "matches": matches,
             "user_id": user.id,
@@ -4241,7 +4449,7 @@ async def handle_import_link(client, message: Message):
         }
         prompt = await reply_to_request(
             message,
-            "🎬 کیفیت دریافت یوتیوب را انتخاب کن:\nبرای چند لینک یوتیوب، این انتخاب روی همه اعمال می‌شود.",
+            "🎬 کیفیت دریافت یوتیوب را تا ۲ دقیقه انتخاب کن:\nبرای چند لینک یوتیوب، این انتخاب روی همه اعمال می‌شود.",
             reply_markup=youtube_quality_keyboard(token),
         )
         asyncio.create_task(delete_preview_later(client, prompt.chat.id, prompt.id, 120))
@@ -4249,7 +4457,7 @@ async def handle_import_link(client, message: Message):
         return
     count = to_persian_digits(str(len(matches)))
     asyncio.create_task(acknowledge_link_request(client, message))
-    status_message = await reply_to_request(message, await bot_message("link_queued", count=count, queue_note=""))
+    status_message = await reply_to_request(message, await link_queue_message(count, "", notify_enabled))
     if message.chat.type in {enums.ChatType.GROUP, enums.ChatType.SUPERGROUP} and message.from_user:
         async with async_session() as db:
             try:
@@ -4291,10 +4499,10 @@ async def handle_import_link(client, message: Message):
                 detected_titles.append(title)
         if batch_id:
             from .link_batch_reports import create_batch_report
-            await create_batch_report(batch_id, user.id, user.telegram_id, job_ids, [])
+            await create_batch_report(batch_id, user.id, user.telegram_id, job_ids, [], notify=notify_enabled)
         first_position = min(positions) if positions else 1
         queue_note = f" · شروع از نوبت {to_persian_digits(str(first_position))}" if first_position > 1 else ""
-        queued_text = await bot_message("link_queued", count=count, queue_note=queue_note)
+        queued_text = await link_queue_message(count, queue_note, notify_enabled)
         if len(matches) == 1 and detected_titles:
             queued_text += f"\n📝 {escape_markdown(detected_titles[0][:150])}"
         await safe_edit(status_message, queued_text)
@@ -4312,9 +4520,11 @@ async def handle_private_stt_prompt(client, message: Message):
     if pending is None:
         return
     source_message_id, output_mode, expires_at, options = pending
+    if not is_answer(message, options.get("question_id")):
+        return
     pending_private_stt_prompts.pop(message.from_user.id, None)
     if datetime.now(timezone.utc) >= expires_at:
-        await reply_to_request(message, "⏱ زمان واردکردن پرامپت تمام شد؛ دوباره `/stt` را بفرست.")
+        await reply_to_request(message, "⏱ زمان واردکردن دستور تبدیل تمام شد؛ دوباره `/stt` را بفرست.")
         message.stop_propagation()
         return
     prompt_text = str(message.text or "").strip()
@@ -4329,7 +4539,7 @@ async def handle_private_stt_prompt(client, message: Message):
         )
     except Exception as error:
         logger.exception("Pending private STT prompt failed user=%s: %s", message.from_user.id, error)
-        await reply_to_request(message, "❌ فایل اصلی یا پرامپت در دسترس نبود؛ دوباره `/stt` را بفرست.")
+        await reply_to_request(message, "❌ فایل اصلی یا دستور تبدیل در دسترس نبود؛ دوباره `/stt` را بفرست.")
     message.stop_propagation()
 
 
@@ -4375,8 +4585,7 @@ async def handle_text_note(client, message: Message):
         async with async_session() as db:
             panel_text = await save_editor_text(note, db)
         await reply_to_request(message,
-            panel_text if review_pending else "✅ متن به‌صورت خودکار در کمد ذخیره شد.",
-            reply_markup=post_upload_keyboard(note, message.from_user.id) if review_pending else None,
+            panel_text, reply_markup=post_upload_keyboard(note, message.from_user.id),
         )
     except Exception as error:
         logger.exception("Telegram text upload failed for user %s: %s", message.from_user.id, error)
@@ -4390,23 +4599,18 @@ async def handle_save_editor_input(client, message: Message):
     if not message.from_user:
         return
     batch_pending = pending_batch_description.get(message.from_user.id)
-    if batch_pending and message.chat.id == message.from_user.id:
+    if batch_pending and message.chat.id == message.from_user.id and is_answer(message, batch_pending[1]):
         token, prompt_id, panel_id, expires_at = batch_pending
         pending_batch_description.pop(message.from_user.id, None)
         batch = upload_batches.get(token)
-        if datetime.now(timezone.utc) >= expires_at or not batch or batch[0] != message.from_user.id:
+        if datetime.now(timezone.utc) >= expires_at or not batch or batch[0] != message.from_user.id or datetime.now(timezone.utc) >= batch[2] or await app_review_only_for(message.from_user.id):
             await reply_to_request(message, "زمان ویرایش گروهی تمام شد؛ دوباره از دکمهٔ توضیح استفاده کن.")
         elif len((message.text or "").strip()) > 1024:
             await reply_to_request(message, "توضیح باید حداکثر ۱۰۲۴ نویسه باشد.")
         else:
-            async with async_session() as db:
-                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.pending_review.is_(True), File.user_id == (select(User.id).where(User.telegram_id == message.from_user.id).scalar_subquery())))).scalars().all()
-                for file in files:
-                    file.description = (message.text or "").strip() or None
-                await db.commit()
-            with contextlib.suppress(Exception):
-                await client.edit_message_text(message.chat.id, panel_id, f"📝 توضیح {len(files)} فایل به‌روزرسانی شد.", reply_markup=upload_batch_keyboard(token))
-            asyncio.create_task(delete_preview_later(client, message.chat.id, prompt_id, 5))
+            panel = await client.get_messages(message.chat.id, panel_id)
+            await preview_edits(panel, message.from_user.id, "desc_set", message.text.strip(), batch_token=token)
+            await safe_delete(await client.get_messages(message.chat.id, prompt_id))
         message.stop_propagation()
         return
     key = (message.chat.id, message.from_user.id)
@@ -4414,7 +4618,7 @@ async def handle_save_editor_input(client, message: Message):
     if pending is None:
         return
     file_id, field, prompt_id, panel_id, expires_at = pending
-    if message.chat.id != message.from_user.id and getattr(message.reply_to_message, "id", None) != prompt_id:
+    if not is_answer(message, prompt_id):
         return
     pending_save_edits.pop(key, None)
     if datetime.now(timezone.utc) >= expires_at:
@@ -4441,6 +4645,12 @@ async def handle_save_editor_input(client, message: Message):
             return
     async with async_session() as db:
         file = (await db.execute(owned_file(file_id, message.from_user.id))).scalar_one_or_none()
+        if file and ((file.is_hidden and not file.pending_review) or
+                     (file.pending_review and await app_review_only_for(message.from_user.id))):
+            await reply_to_request(message, "برای ادامهٔ ویرایش این مورد را در کمد باز کن.",
+                                   reply_markup=keyboard([inbox_button(message.from_user.id)]) if file.pending_review else None)
+            message.stop_propagation()
+            return
         if file:
             if field == "tags":
                 file.tags_json = json.dumps(tags, ensure_ascii=False)
@@ -4455,16 +4665,196 @@ async def handle_save_editor_input(client, message: Message):
             panel_text = None
     if panel_text:
         with contextlib.suppress(Exception):
-            await client.edit_message_text(message.chat.id, panel_id, panel_text, reply_markup=save_editor_keyboard(file_id))
+            await client.edit_message_text(message.chat.id, panel_id, panel_text, reply_markup=save_editor_keyboard(file_id, file, edit=True))
         asyncio.create_task(delete_preview_later(client, message.chat.id, prompt_id, 5))
         if message.chat.id != message.from_user.id:
             asyncio.create_task(delete_preview_later(client, message.chat.id, message.id, 5))
     message.stop_propagation()
 
+def request_button(callback, kind, payload, label, *, danger=False):
+    token = requests.add(callback.from_user.id, callback.message.chat.id, kind, payload, callback.message.id)
+    return button(label, f"approve:{kind}:{token}", danger=danger)
+
+
+def proposed_edit(file, action, value="", replacement=""):
+    if action == "cleartags":
+        return "tags_json", "[]"
+    if action in ("desc_clear", "cleardescription"):
+        return "description", None
+    if action in ("desc_append", "desc_set"):
+        return "description", (f"{file.description}\n{value}" if action == "desc_append" and file.description else value)[:1024]
+    stem, dot, extension = file.file_name.rpartition(".")
+    if not dot or not stem:
+        stem, extension = file.file_name, ""
+    if action == "name_prefix":
+        stem = value + stem
+    elif action == "name_suffix":
+        stem += value
+    elif action == "name_replace":
+        stem = stem.replace(value, replacement)
+    else:
+        raise ValueError("Invalid edit")
+    return "file_name", sanitize_filename(f"{stem}.{extension}" if extension else stem)
+
+
+async def preview_edits(panel, uid, action, value="", replacement="", batch_token=None):
+    batch = upload_batches.get(batch_token)
+    ids = set(batch[1]) if batch and batch[0] == uid else set() if batch_token else set(batch_selections.get(uid, ()))
+    async with async_session() as db:
+        files = (await db.scalars(select(File).join(User).where(
+            User.telegram_id == uid, File.id.in_(ids), File.pending_review.is_(bool(batch_token)),
+            File.is_hidden.is_(bool(batch_token))).order_by(File.id))).all()
+    changes = {}
+    for file in files:
+        field, new = proposed_edit(file, action, value, replacement)
+        old = getattr(file, field)
+        if old != new:
+            changes[file.id] = (old, new)
+    back = f"savebatch:panel:{batch_token}" if batch_token else "batch_return"
+    if not changes:
+        await safe_edit(panel, "چیزی برای تغییر نیست.", reply_markup=keyboard([button("بازگشت", back)]))
+        return
+    old, new = next(iter(changes.values()))
+    token = requests.add(uid, uid, "edits", (batch_token, ids, field, changes), panel.id)
+    name = {"description":"توضیحات", "tags_json":"تگ‌ها", "file_name":"نام"}[field]
+    await safe_edit(panel, f"تغییر {name} برای {to_persian_digits(len(changes))} فایل\n"
+                    f"نمونهٔ قبلی • {short_name(str(old or 'خالی'), 100)}\n"
+                    f"پس از تغییر • {short_name(str(new or 'خالی'), 100)}",
+                    parse_mode=enums.ParseMode.DISABLED,
+                    reply_markup=keyboard([button("تأیید تغییرات", f"approve:edits:{token}", danger=True)],
+                                          [button("انصراف", back)]))
+
+
+async def apply_edits(callback, payload):
+    token, ids, field, changes = payload
+    uid = callback.from_user.id
+    if (token and (token not in upload_batches or datetime.now(timezone.utc) >= upload_batches[token][2] or await app_review_only_for(uid))) or (not token and ids != batch_selections.get(uid)):
+        await callback.answer("انتخاب تغییر کرده است. دوباره بررسی کن.", show_alert=True)
+        return
+    async with async_session() as db:
+        files = (await db.scalars(select(File).join(User).where(
+            User.telegram_id == uid, File.id.in_(changes.keys()), File.pending_review.is_(bool(token)),
+            File.is_hidden.is_(bool(token))).with_for_update())).all()
+        if len(files) != len(changes) or any(getattr(f, field) != changes[f.id][0] for f in files):
+            await callback.answer("این فایل‌ها تغییر کرده‌اند. دوباره بررسی کن.", show_alert=True)
+            return
+        for file in files:
+            setattr(file, field, changes[file.id][1])
+        await db.commit()
+    await callback.answer(f"{to_persian_digits(len(files))} فایل تغییر کرد.")
+    if token:
+        await show_upload_batch(callback.message, token)
+    else:
+        await render_list_target(callback.message, uid, batch_return_targets.get(uid, "files:0"))
+
+
+async def propose_channel(client, uid, group_id, channel_id, title):
+    async with async_session() as db:
+        cabinet = await db.scalar(select(GroupCabinet).where(GroupCabinet.chat_id == group_id))
+        old = cabinet.storage_channel_id if cabinet else None
+        group = await db.get(TelegramGroupSettings, group_id)
+    token = requests.add(uid, uid, "channel", (group_id, old, channel_id))
+    await client.send_message(uid, f"گروه • {group.title if group else group_id}\n"
+        f"کانال فعلی • {old or 'پیش‌فرض'}\nمقصد تازه • {title or 'پیش‌فرض'}\nفایل‌های قبلی جابه‌جا نمی‌شوند.",
+        parse_mode=enums.ParseMode.DISABLED, reply_markup=keyboard(
+            [button("تأیید تغییر کانال", f"approve:channel:{token}", danger=True)], [button("انصراف", "home")]))
+
+
+async def apply_channel(client, callback, payload):
+    chat, previous, channel = payload
+    actor = callback.from_user
+    if not await is_connected_group(chat) or not await is_group_manager(client, chat, actor.id):
+        await callback.answer("اتصال یا دسترسی مدیریت فعال نیست.", show_alert=True)
+        return
+    user = await get_or_create_user(actor.id, actor.username, actor.first_name, actor.last_name)
+    async with async_session() as db:
+        cabinet = await get_or_create_group_cabinet(db, chat, user.id, "کمد گروه")
+        if cabinet.storage_channel_id != previous:
+            await callback.answer("کانال تغییر کرده است. دوباره بررسی کن.", show_alert=True)
+            return
+        cabinet.storage_channel_id = channel
+        await ensure_group_cabinet_member(db, cabinet.id, user.id, "owner")
+        await db.commit()
+    await callback.answer("مقصد ذخیره تغییر کرد.")
+    await safe_edit(callback.message, **(await group_cabinet_settings_view(chat, actor)))
+
+
 @tg_client.on_callback_query()
 async def handle_callback(client, callback: CallbackQuery):
-    """Handle inline button callbacks."""
     data = callback.data
+    uid, panel = callback.from_user.id, callback.message
+    if not panel:
+        await callback.answer("این پیام دیگر در دسترس نیست.")
+        return
+    chat = panel.chat.id
+    async with async_session() as db:
+        known_user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
+    group_settings_callback = data.startswith((
+        "group_input_cancel", "link_quality:", "approve:quota:", "approve:channel:", "approve:remove:", "approve:restore:",
+        "grpq:", "grpquota:", "grpvoice:", "grpmanage:", "grpmenu:",
+        "gccfg:", "gcmembers:", "gcmember:",
+        "gplaylists", "gplaylist", "gpl", "gpcabinet", "gcfile", "gcplay", "gcremove",
+    ))
+    if ((known_user is not None and not known_user.is_active) or
+            (settings.restrict_users and callback.from_user.id not in settings.bootstrap_users and known_user is None and not group_settings_callback)):
+        await callback.answer("اجازهٔ استفاده از این ربات رو نداری.", show_alert=True)
+        return
+    if tts_prompts.get(uid, (None,))[0] == getattr(panel, "id", None):
+        tts_prompts.pop(uid, None)
+    approved_share = False
+    approved_revoke = None
+    approved_delete = None
+    approved_folder = None
+    approved_file = None
+    approved_quota = False
+    if data.startswith("approve:"):
+        _, kind, token = data.split(":", 2)
+        payload = requests.claim(token, uid, chat, kind, panel.id)
+        if payload is None:
+            await callback.answer("این درخواست تمام شده یا برای شما نیست. دوباره شروع کن.", show_alert=True)
+            return
+        if kind in ("remove", "restore"):
+            return await change_group_reference(client, callback, kind, payload)
+        if kind == "edits":
+            return await apply_edits(callback, payload)
+        if kind == "channel":
+            return await apply_channel(client, callback, payload)
+        if kind == "delete":
+            if payload != batch_selections.get(uid):
+                await callback.answer("انتخاب تغییر کرده است. دوباره تأیید کن.", show_alert=True)
+                return
+            approved_delete = payload
+            data = "batch_delete_approved"
+        elif kind == "folder":
+            folder_id, mode, approved_folder = payload
+            data = f"confirmdelfolder:{folder_id}:{mode}"
+        elif kind == "file":
+            file_id, approved_file = payload
+            data = f"confirmdelfile:{file_id}"
+        elif kind == "quota":
+            approved_quota = True
+            data = payload
+        elif kind == "revoke":
+            file_id, approved_revoke = payload
+            data = f"unsharefile:{file_id}"
+        elif kind == "publish":
+            approved_share = True
+            data = f"sharefile:{payload}"
+        else:
+            await callback.answer("این درخواست دیگر معتبر نیست.")
+            return
+    if data == "group_input_cancel":
+        pending = pending_group_actions.get((chat, uid))
+        if not pending or len(pending) < 4 or pending[3] != panel.id:
+            await callback.answer("این درخواست برای شما فعال نیست.")
+            return
+        pending_group_actions.pop((chat, uid), None)
+        await callback.answer("لغو شد.")
+        await safe_delete(panel)
+        return
+    if data.startswith("deliver:"):
+        return await deliver_private(client, callback)
+
     if data.startswith("clear_chat:"):
         if not callback.message or callback.message.chat.id != callback.from_user.id:
             await callback.answer("فقط در گفت‌وگوی خصوصی خودت.", show_alert=True)
@@ -4476,48 +4866,57 @@ async def handle_callback(client, callback: CallbackQuery):
             await safe_delete(callback.message)
         elif data == "clear_chat:confirm":
             result = await clear_private_chat(client, callback.from_user.id, through=callback.message.id)
-            if result["waiting"]:
-                await client.send_message(callback.from_user.id,
-                    "فایل‌های در حال تبدیل باقی ماندند. پس از پایان تبدیل دوباره /clear را بفرست.")
-            if result["failed"]:
-                await client.send_message(callback.from_user.id,
-                    f"حذف {to_persian_digits(str(result['failed']))} پیام انجام نشد. دوباره /clear را امتحان کن.")
+            await client.send_message(callback.from_user.id, to_persian_digits(
+                f"پاک‌سازی گفت‌وگو\nحذف شد • {result['deleted']}\nدر حال تبدیل • {result['waiting']}\nحذف نشد • {result['failed']}") +
+                ("\nبرای موارد باقی‌مانده بعداً /clear را بفرست." if result["failed"] or result["waiting"] else ""))
         return
+
     if data.startswith("savebatch:"):
-        _, action, token = data.split(":", 2)
+        _, action, token, *pages = data.split(":")
         batch = upload_batches.get(token)
-        if not batch or batch[0] != callback.from_user.id or datetime.now(timezone.utc) >= batch[3]:
-            await callback.answer("این گروه فایل دیگر در دسترس نیست.", show_alert=True)
+        if not batch or batch[0] != callback.from_user.id or datetime.now(timezone.utc) >= batch[2]:
+            await safe_edit(panel, "این فهرست منقضی شده. ورودی‌ها را دوباره باز کن.", reply_markup=keyboard([inbox_button(uid)]))
+            await callback.answer()
             return
-        if action == "description":
-            prompt = await callback.message.reply("توضیحی را که باید برای همهٔ این فایل‌ها ثبت شود بفرست.")
+        if await app_review_only_for(uid):
+            await safe_edit(panel, "بررسی فقط در اپ فعال است.", reply_markup=keyboard([inbox_button(uid)]))
+            await callback.answer()
+            return
+        if action in ("panel", "more", "list"):
+            await show_upload_batch(panel, token, f"list:{pages[0]}" if action == "list" and pages else action)
+        elif action == "description":
+            cancel_request(uid, chat)
+            prompt = await panel.reply("توضیح مشترک را در پاسخ به همین پیام بفرست.", reply_markup=keyboard([button("لغو ویرایش", "cancel_edit")]))
             pending_batch_description[callback.from_user.id] = (token, prompt.id, callback.message.id, datetime.now(timezone.utc) + timedelta(minutes=5))
         elif action in {"cleartags", "cleardescription"}:
-            async with async_session() as db:
-                files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.pending_review.is_(True), File.user_id == (select(User.id).where(User.telegram_id == callback.from_user.id).scalar_subquery())))).scalars().all()
-                for file in files:
-                    if action == "cleartags":
-                        file.tags_json = "[]"
-                    else:
-                        file.description = None
-                await db.commit()
-            await safe_edit(callback.message, f"✅ {'تگ‌ها' if action == 'cleartags' else 'توضیحات'}ی {len(files)} فایل پاک شد.", reply_markup=upload_batch_keyboard(token))
+            await preview_edits(panel, uid, action, batch_token=token)
         elif action == "done":
+            if not upload_batches.pop(token, None):
+                await callback.answer("این فهرست قبلاً بررسی شده است.")
+                return
             async with async_session() as db:
                 files = (await db.execute(select(File).where(File.id.in_(batch[1]), File.pending_review.is_(True), File.user_id == (select(User.id).where(User.telegram_id == callback.from_user.id).scalar_subquery())))).scalars().all()
                 for file in files:
                     file.is_hidden = False
                     file.pending_review = False
                 await db.commit()
-                panel_texts = {file.id: await save_editor_text(file, db) for file in files}
-            upload_batches.pop(token, None)
-            for file_id, panel_id in zip(batch[1], batch[2]):
-                if not panel_id or file_id not in panel_texts:
-                    continue
-                with contextlib.suppress(Exception):
-                    await client.edit_message_text(callback.message.chat.id, panel_id, panel_texts[file_id], reply_markup=None)
-            await safe_edit(callback.message, "✅ بررسی همهٔ فایل‌ها تمام شد.", reply_markup=None)
+            await safe_edit(panel, f"{to_persian_digits(len(files))} فایل در کمد ذخیره شد.", reply_markup=keyboard([get_web_app_button(uid, "باز کردن کمد", "/")]))
         await callback.answer()
+        return
+    if data == "cancel_edit":
+        cancel_request(uid, chat)
+        await callback.answer("ویرایش لغو شد.")
+        await safe_delete(panel)
+        return
+    if data.startswith("review_one:"):
+        if await app_review_only_for(uid):
+            await callback.answer("بررسی فقط در اپ فعال است.", show_alert=True)
+            return
+        async with async_session() as db:
+            file = await db.scalar(owned_file(int(data.split(":")[1]), uid).where(File.pending_review.is_(True)))
+            if file:
+                await panel.reply(await save_editor_text(file, db), reply_markup=save_editor_keyboard(file.id))
+        await callback.answer("قبلاً بررسی شده است." if not file else "")
         return
     if data.startswith("saveedit:"):
         parts = data.split(":")
@@ -4527,9 +4926,15 @@ async def handle_callback(client, callback: CallbackQuery):
             if not file:
                 await callback.answer("این مورد در کمد شما نیست.", show_alert=True)
                 return
-            if not file.is_hidden and "آمادهٔ بررسی" in str(getattr(callback.message, "text", "")):
-                await safe_edit(callback.message, await save_editor_text(file, db), reply_markup=None)
-                await callback.answer("قبلاً تأیید شده است.")
+            if file.is_hidden and not file.pending_review:
+                await callback.answer("این فایل را در کمد باز کن.", show_alert=True)
+                return
+            if not file.pending_review and action in ("cancel", "confirmcancel"):
+                await callback.answer("این مورد قبلاً ثبت شده است.", show_alert=True)
+                return
+            if file.pending_review and await app_review_only_for(uid):
+                await safe_edit(panel, "بررسی فقط در اپ فعال است.", reply_markup=keyboard([inbox_button(uid)]))
+                await callback.answer()
                 return
             owner = await db.get(User, file.user_id)
             if owner is None or not owner.is_active:
@@ -4538,18 +4943,21 @@ async def handle_callback(client, callback: CallbackQuery):
             if action in {"folder", "to", "panel", "done", "cancel", "confirmcancel", "cleartags", "cleardescription"}:
                 pending_save_edits.pop((callback.message.chat.id, callback.from_user.id), None)
             if action == "cancel":
-                await safe_edit(callback.message, f"✖️ ذخیرهٔ «{display_filename(file.file_name)}» لغو شود؟\nفایل از کمد و فضای ذخیره‌سازی حذف می‌شود.", reply_markup=InlineKeyboardMarkup([
+                impact = ("نسخهٔ ذخیره‌شده هم حذف می‌شود، مگر اینکه فایل دیگری به آن نیاز داشته باشد."
+                          if owner.delete_storage_files else "نسخهٔ ذخیره‌شده در کانال می‌ماند.")
+                await safe_edit(callback.message, f"«{display_filename(file.file_name)}» از صف حذف شود؟\nپیام اصلی می‌ماند. {impact}", reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("🗑️ بله، لغو و حذف", callback_data=f"saveedit:confirmcancel:{file_id}", style=enums.ButtonStyle.DANGER)],
                     [InlineKeyboardButton("↩️ بازگشت به ذخیره", callback_data=f"saveedit:panel:{file_id}")],
                 ]))
             elif action == "confirmcancel":
-                messages = await unreferenced_storage_messages(db, [file])
-                for channel_id, message_ids in messages.items():
-                    if not await delete_from_storage_channel(message_ids, channel_id):
-                        await callback.answer("حذف فایل از فضای ذخیره‌سازی انجام نشد؛ دوباره تلاش کن.", show_alert=True)
-                        return
-                for channel_id, message_ids in (await unreferenced_audio_variant_messages(db, [file])).items():
-                    await delete_from_storage_channel(message_ids, channel_id)
+                if owner.delete_storage_files:
+                    messages = await unreferenced_storage_messages(db, [file])
+                    for channel_id, message_ids in messages.items():
+                        if not await delete_from_storage_channel(message_ids, channel_id):
+                            await callback.answer("حذف فایل از فضای ذخیره‌سازی انجام نشد؛ دوباره تلاش کن.", show_alert=True)
+                            return
+                    for channel_id, message_ids in (await unreferenced_audio_variant_messages(db, [file])).items():
+                        await delete_from_storage_channel(message_ids, channel_id)
                 await db.delete(file)
                 await db.commit()
                 save_editor_group_context.pop(file_id, None)
@@ -4560,48 +4968,46 @@ async def handle_callback(client, callback: CallbackQuery):
                 else:
                     file.description = None
                 await db.commit()
-                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.get(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=save_editor_keyboard(file_id))
+                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.get(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=save_editor_keyboard(file_id, file, edit=True))
             elif action == "folder":
                 page = int(parts[3]) if len(parts) > 3 else 0
-                folders = (await db.execute(select(Folder).where(
-                    Folder.user_id == owner.id, Folder.is_hidden.is_(False)
-                ).order_by(Folder.name, Folder.id))).scalars().all()
+                paths, _ = await drawer_paths(db, owner)
+                folders = sorted(paths, key=paths.get)
                 page = min(max(page, 0), max(0, (len(folders) - 1) // PAGE_SIZE))
-                rows = [[InlineKeyboardButton(f"{'✅ ' if folder.id == file.folder_id else '🗃️ '}{folder.name[:35]}",
-                                             callback_data=f"saveedit:to:{file_id}:{folder.id}")]
-                        for folder in folders[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+                rows = [[button(("● " if fid == file.folder_id else "") + short_name(paths[fid]), f"saveedit:to:{file_id}:{fid}")]
+                        for fid in folders[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
                 if len(folders) > PAGE_SIZE:
+                    rows.insert(0, [button("جست‌وجوی کشو", f"drawer_find:{file_id}")])
                     rows.append(pagination_row(f"saveedit:folder:{file_id}", page, len(folders)))
                 rows.append([InlineKeyboardButton("📦 ریشهٔ کمد", callback_data=f"saveedit:to:{file_id}:0")])
                 rows.append([InlineKeyboardButton("↩️ بازگشت", callback_data=f"saveedit:panel:{file_id}")])
-                await safe_edit(callback.message, "🗃️ **محل ذخیره**\n📁 کشوی دلخواهت را انتخاب کن.", reply_markup=InlineKeyboardMarkup(rows))
+                await safe_edit(panel, "مقصد فقط همین فایل را انتخاب کن.", reply_markup=InlineKeyboardMarkup(rows))
             elif action == "to":
                 folder_id = int(parts[3])
                 if folder_id:
                     folder = (await db.execute(owned_folder(folder_id, callback.from_user.id))).scalar_one_or_none()
-                    if not folder:
+                    if not folder or folder.is_hidden:
                         await callback.answer("کشو پیدا نشد.", show_alert=True)
                         return
                 file.folder_id = folder_id or None
                 await db.commit()
-                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.get(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=save_editor_keyboard(file_id))
+                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.get(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=save_editor_keyboard(file_id, file))
             elif action in {"tags", "description", "name"}:
-                prompt = await callback.message.reply(
-                    "🏷️ تگ‌ها را با فاصله یا ویرگول بفرست.\n🧹 برای حذف همهٔ تگ‌ها، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
-                    if action == "tags" else f"✏️ نام فعلی: {display_filename(file.file_name)}\nنام جدید را با پسوند فایل بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
-                    if action == "name" else "📝 توضیح تازه را بفرست.\n🧹 برای حذف توضیح، فقط «-» را بفرست.\n↩️ در گروه روی همین پیام ریپلای کن."
-                )
+                cancel_request(uid, chat)
+                hint = {"tags":"تگ‌ها را با فاصله یا ویرگول جدا کن.", "name":"نام تازه را با پسوند فایل بفرست.", "description":"توضیح تازه را بفرست."}[action]
+                prompt = await panel.reply(f"{display_filename(file.file_name)}\nدر پاسخ به همین پیام، {hint}\nمهلت ویرایش ۵ دقیقه است.",
+                    reply_markup=keyboard([button("لغو ویرایش", "cancel_edit")]))
                 pending_save_edits[(callback.message.chat.id, callback.from_user.id)] = (
                     file_id, action, prompt.id, callback.message.id, datetime.now(timezone.utc) + timedelta(minutes=5)
                 )
-            elif action == "panel":
-                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.get(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=save_editor_keyboard(file_id))
+            elif action in ("panel", "edit"):
+                await safe_edit(panel, await save_editor_text(file, db), reply_markup=save_editor_keyboard(file.id, file, action == "edit"))
             elif action == "done":
                 pending_save_edits.pop((callback.message.chat.id, callback.from_user.id), None)
                 file.is_hidden = False
                 file.pending_review = False
                 await db.commit()
-                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.pop(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=None)
+                await safe_edit(callback.message, await save_editor_text(file, db, group_context=save_editor_group_context.pop(file_id, callback.message.chat.id != callback.from_user.id)), reply_markup=receipt_keyboard(file.id, uid))
         await callback.answer()
         return
     if data.startswith("link_retry:"):
@@ -4609,10 +5015,14 @@ async def handle_callback(client, callback: CallbackQuery):
         async with async_session() as db:
             previous = await db.get(ProcessingJob, job_id)
             payload = json.loads(previous.payload_json) if previous and previous.kind == "link" else {}
+            preference = await db.get(BotUserState, previous.user_id) if previous else None
+            global_notify = await db.get(AppSetting, "telegram_link_notifications_enabled")
+            notify = (not preference or preference.link_notify_enabled) and (
+                not global_notify or global_notify.value.strip().lower() not in {"0", "false", "off"})
         requester = int(payload.get("requester_telegram_id") or payload.get("telegram_id") or 0)
         target_chat = int(payload.get("notification_chat_id") or payload.get("telegram_id") or 0)
         if (previous is None or previous.kind != "link" or previous.state != "error"
-                or classify_import_url(str(payload.get("url") or "")) not in {"youtube", "instagram"}
+                or classify_import_url(str(payload.get("url") or "")) not in {"youtube", "instagram", "castbox", "pinterest"}
                 or requester != callback.from_user.id or target_chat != callback.message.chat.id):
             await callback.answer("این تلاش مجدد برای شما در دسترس نیست.", show_alert=True)
             return
@@ -4639,15 +5049,23 @@ async def handle_callback(client, callback: CallbackQuery):
                 title=payload.get("title"), author=payload.get("author"), batch_id=batch_id,
             )
             await link_importer.enqueue(job)
-            if batch_id:
-                from .link_batch_reports import create_batch_report
-                await create_batch_report(batch_id, job.user_id, job.telegram_id, [job.id], [])
-            await callback.answer("لینک دوباره به صف اضافه شد.")
-            await safe_edit(callback.message, "🔄 لینک دوباره به صف اضافه شد؛ نتیجه در گزارش افزودن با لینک می‌آید.")
         except Exception:
             claimed_link_retries.discard(job_id)
             logger.exception("Could not retry Telegram link job %s", job_id)
-            await callback.answer("ثبت تلاش مجدد انجام نشد؛ کمی بعد دوباره بزن.", show_alert=True)
+            await callback.answer("ثبت تلاش مجدد انجام نشد. دوباره تلاش کن.", show_alert=True)
+            return
+        # Preserve the other actions in a multi-link report. A transport
+        # failure here must not release the claim after a successful enqueue.
+        if batch_id:
+            from .link_batch_reports import create_batch_report
+            try:
+                await create_batch_report(batch_id, job.user_id, job.telegram_id, [job.id], [], notify=notify)
+            except Exception:
+                logger.exception("Could not create retry report for %s", job_id)
+        await callback.answer("لینک دوباره به صف اضافه شد.")
+        if getattr(panel, "reply_markup", None):
+            rows = [[b for b in row if b.callback_data != data] for row in panel.reply_markup.inline_keyboard]
+            await safe_edit_reply_markup(panel, keyboard(*rows) if any(rows) else None)
         return
     if data.startswith("link_quality:"):
         try:
@@ -4656,12 +5074,18 @@ async def handle_callback(client, callback: CallbackQuery):
             await callback.answer("این انتخاب معتبر نیست.", show_alert=True)
             return
         valid_qualities = {value for _, value in YOUTUBE_QUALITY_OPTIONS}
-        pending = pending_link_quality.pop(token, None)
+        pending = pending_link_quality.get(token)
+        valid_qualities.add("cancel")
         if quality not in valid_qualities or pending is None:
             await callback.answer("این درخواست منقضی شده؛ لینک را دوباره بفرست.", show_alert=True)
             return
-        if callback.from_user.id != pending["telegram_id"] or callback.message.chat.id != pending["chat_id"]:
+        if callback.from_user.id != pending["requester_id"] or callback.message.chat.id != pending["chat_id"]:
             await callback.answer("این انتخاب برای درخواست شما نیست.", show_alert=True)
+            return
+        pending_link_quality.pop(token, None)
+        if quality == "cancel":
+            await callback.answer()
+            await safe_edit(callback.message, "دریافت لغو شد.")
             return
         if datetime.now(timezone.utc) - pending["created_at"] > timedelta(minutes=2):
             await callback.answer("زمان انتخاب کیفیت تمام شده؛ لینک را دوباره بفرست.", show_alert=True)
@@ -4704,11 +5128,11 @@ async def handle_callback(client, callback: CallbackQuery):
                     detected_titles.append(title)
             if batch_id:
                 from .link_batch_reports import create_batch_report
-                await create_batch_report(batch_id, pending["user_id"], pending["telegram_id"], job_ids, [])
+                await create_batch_report(batch_id, pending["user_id"], pending["telegram_id"], job_ids, [], notify=pending["notify_enabled"])
             first_position = min(positions) if positions else 1
             count = to_persian_digits(str(len(pending["matches"])))
             queue_note = f" · شروع از نوبت {to_persian_digits(str(first_position))}" if first_position > 1 else ""
-            queued_text = await bot_message("link_queued", count=count, queue_note=queue_note)
+            queued_text = await link_queue_message(count, queue_note, pending["notify_enabled"])
             if len(pending["matches"]) == 1 and detected_titles:
                 queued_text += f"\n📝 {escape_markdown(detected_titles[0][:150])}"
             await safe_edit(callback.message, queued_text)
@@ -4721,18 +5145,18 @@ async def handle_callback(client, callback: CallbackQuery):
             await safe_edit(callback.message, await bot_message("link_enqueue_failed"))
             asyncio.create_task(delete_preview_later(client, callback.message.chat.id, callback.message.id, 30))
         return
-    async with async_session() as db:
-        known_user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
-    group_settings_callback = data.startswith((
-        "grpq:", "grpquota:", "grpvoice:", "grpmanage:", "grpmenu:",
-        "gccfg:", "gcmembers:", "gcmember:",
-        "gplaylists", "gplaylist", "gpl", "gpcabinet", "gcfile", "gcplay", "gcremove",
-    ))
-    if ((known_user is not None and not known_user.is_active) or
-            (settings.restrict_users and callback.from_user.id not in settings.bootstrap_users and known_user is None and not group_settings_callback)):
-        await callback.answer("اجازهٔ استفاده از این ربات رو نداری.", show_alert=True)
-        return
     await load_user_ui_state(callback.from_user.id)
+    history = panel_history.get((uid, getattr(panel, "id", None)))
+    if history:
+        detail_back_targets[uid] = history["target"]
+        if history["query"]:
+            search_queries[uid] = history["query"]
+        if not data.startswith(("sort_", "batch_")):
+            search_filters[uid] = set(history["search"])
+            library_filters[uid] = set(history["library"])
+            sort_preferences[uid] = list(history["sort"])
+    elif data.startswith(("openfile:", "filemore:")):
+        detail_back_targets[uid] = "files:0"
 
     # Old bot versions rendered management controls inside the group. If one of
     # those stale buttons is pressed, move the manager to a private panel before
@@ -4791,7 +5215,17 @@ async def handle_callback(client, callback: CallbackQuery):
                     setattr(group, field, not getattr(group, field))
                 else:
                     field = f"{operation}_daily_limit" if scope == "group" else f"member_{operation}_daily_limit"
-                    setattr(group, field, max(0, min(100000, int(getattr(group, field)) + int(delta_raw))))
+                    if delta_raw == "ask" or (delta_raw == "unlimited" and not approved_quota):
+                        await panel.edit_text(f"سهمیهٔ {'گروه' if scope == 'group' else 'هر عضو'} برای {operation} نامحدود شود؟",
+                            reply_markup=keyboard([request_button(callback, "quota", data.rsplit(":", 1)[0] + ":unlimited", "تأیید نامحدود", danger=True)],
+                                [button("انصراف", f"grpquota:{group_chat_id}:{operation}")]))
+                        await callback.answer()
+                        return
+                    current = int(getattr(group, field))
+                    if delta_raw != "unlimited" and current == 0 and int(delta_raw) < 0:
+                        await callback.answer("برای تعیین سقف از افزایش استفاده کن.")
+                        return
+                    setattr(group, field, 0 if delta_raw == "unlimited" else max(1, min(100000, current + int(delta_raw))))
                 await db.commit()
             view = await group_settings_view(
                 group_chat_id,
@@ -4859,7 +5293,7 @@ async def handle_callback(client, callback: CallbackQuery):
 
     elif data.startswith("grpmanage:"):
         try:
-            group_chat_id = int(data.split(":", 1)[1])
+            group_chat_id = int(data.split(":")[1])
         except (TypeError, ValueError):
             await callback.answer("این درخواست معتبر نیست.", show_alert=True)
             return
@@ -4868,6 +5302,10 @@ async def handle_callback(client, callback: CallbackQuery):
             return
         if not await is_group_manager(client, group_chat_id, callback.from_user.id):
             await callback.answer("این بخش فقط برای مدیرهای همان گروه است.", show_alert=True)
+            return
+        if data.endswith(":usage"):
+            await panel.edit_text(**await group_usage_view(group_chat_id))
+            await callback.answer()
             return
         await callback.message.edit_text(**(await group_settings_view(
             group_chat_id,
@@ -4933,7 +5371,7 @@ async def handle_callback(client, callback: CallbackQuery):
         reply = None
         notice = None
         try:
-            reply, input_action = await wait_for_input(client, callback.message.chat.id)
+            reply, input_action = await wait_for_input(client, chat, uid, prompt)
             if input_action == "cancel" or reply is None:
                 return
             if action == "title":
@@ -4953,11 +5391,8 @@ async def handle_callback(client, callback: CallbackQuery):
                 else:
                     try:
                         channel_id, channel_title = await resolve_group_storage_channel(client, identifier)
-                        async with async_session() as db:
-                            cabinet = await get_or_create_group_cabinet(db, group_chat_id, title="کمد گروه")
-                            cabinet.storage_channel_id = channel_id
-                            await db.commit()
-                        notice = f"✅ کانال «{channel_title}» برای ذخیره فایل‌های تازه متصل شد."
+                        await propose_channel(client, callback.from_user.id, group_chat_id, channel_id, channel_title)
+                        notice = "تغییر کانال را در پیام تأیید بررسی کن."
                     except ValueError as error:
                         notice = f"❌ {error}"
         finally:
@@ -5004,7 +5439,7 @@ async def handle_callback(client, callback: CallbackQuery):
             await callback.answer("منتظر مشخصات عضو هستم.")
             reply = None
             try:
-                reply, input_action = await wait_for_input(client, callback.message.chat.id)
+                reply, input_action = await wait_for_input(client, chat, uid, prompt)
                 if input_action == "cancel" or reply is None:
                     return
                 identifier = group_member_identifier(reply)
@@ -5093,17 +5528,13 @@ async def handle_callback(client, callback: CallbackQuery):
         elif action == "cancel":
             pending_group_actions.pop((group_chat_id, callback.from_user.id), None)
             await callback.answer("عملیات لغو شد.")
+        elif action == "tools":
+            await panel.edit_text("ابزارهای گروه • درخواست را با /cancel لغو کن.", reply_markup=group_tools_keyboard())
+            await callback.answer()
+        elif action == "filelink":
+            await callback.answer("روی فایل پاسخ بده و /link را بفرست. لینک ۲۴ ساعت معتبر است.", show_alert=True)
         elif action in {"tts", "stt", "link"}:
-            prompt = {
-                "tts": "حالا متن را بفرست؛ فقط درخواست خودت ثبت می‌شود.",
-                "stt": "حالا صدا یا ویدیو را بفرست؛ فقط درخواست خودت ثبت می‌شود.",
-                "link": "حالا لینک یوتیوب، اینستاگرام یا پینترست را بفرست.",
-            }[action]
-            pending_group_actions[(group_chat_id, callback.from_user.id)] = (
-                action,
-                datetime.now(timezone.utc) + timedelta(minutes=2),
-            )
-            await callback.answer(prompt, show_alert=True)
+            await ask_group_input(callback, action)
         elif action == "cabinet":
             await callback.answer("در حال بازکردن کمد گروه…")
             try:
@@ -5153,10 +5584,9 @@ async def handle_callback(client, callback: CallbackQuery):
             await render_group_playlists(callback.message, group_chat_id)
         elif action == "guide":
             pending_group_actions.pop((group_chat_id, callback.from_user.id), None)
-            await callback.answer(
-                "/save را روی هر پیام ریپلای کن تا در کمد خودت ذخیره شود. سپس کشو، تگ و توضیح را انتخاب کن. /tts روی متن و /stt روی صوت هم در دسترس‌اند.",
-                show_alert=True,
-            )
+            await panel.edit_text(group_tool_help(action) + "\n/save ذخیره در کمد شخصی • /link لینک فایل\nمدیریت در خصوصی ویژهٔ مدیران است.",
+                                  reply_markup=keyboard([button("بازگشت", "grpmenu:home")]))
+            await callback.answer()
         elif action == "usage":
             if not await is_group_manager(client, group_chat_id, callback.from_user.id):
                 await callback.answer("گزارش کامل فقط برای مدیرهای گروه است.", show_alert=True)
@@ -5201,19 +5631,17 @@ async def handle_callback(client, callback: CallbackQuery):
             await callback.answer()
 
     elif data.startswith("input_action:"):
-        action = data.split(":", 1)[1]
-        queue = input_action_queues.get(callback.message.chat.id)
-        if queue is None:
-            await callback.answer("این عملیات دیگه فعال نیست.", show_alert=True)
+        waiting = input_action_queues.get((callback.message.chat.id, callback.from_user.id))
+        if not waiting or waiting[0] != callback.message.id or waiting[1].full():
+            await callback.answer("این درخواست فعال نیست یا برای شما نیست.", show_alert=True)
             return
-        if queue.empty():
-            queue.put_nowait(action)
-        await callback.answer("عملیات لغو شد." if action == "cancel" else "توضیحات پاک می‌شه.")
+        waiting[1].put_nowait((None, data.split(":")[1]))
+        await callback.answer()
 
     elif data == "tts_menu:voices":
         rows = []
-        for index in range(0, len(VOICE_OPTIONS), 2):
-            rows.append([InlineKeyboardButton(item["label"].split(" · ")[0], callback_data=f"tts_voice:{item['value']}") for item in VOICE_OPTIONS[index:index + 2]])
+        for item in VOICE_OPTIONS:
+            rows.append([button(item["label"], f"tts_voice:{item['value']}")])
         rows.append([InlineKeyboardButton("↩️ تنظیمات صدا", callback_data="tts_menu:home")])
         await callback.message.edit_text("🎤 گوینده را انتخاب کن:", reply_markup=InlineKeyboardMarkup(rows))
         await callback.answer()
@@ -5259,13 +5687,22 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.message.edit_text("🎯 کاربرد صدا را انتخاب کن:", reply_markup=InlineKeyboardMarkup(rows))
         await callback.answer()
 
-    elif data == "tts_menu:home":
+    elif data == "tts_menu:styles":
+        await panel.edit_text("لحن صدا", reply_markup=keyboard(
+        [InlineKeyboardButton("🙂 طبیعی", callback_data="tts_style:natural"), InlineKeyboardButton("🌙 آرام", callback_data="tts_style:calm")],
+        [InlineKeyboardButton("⚡ پرانرژی", callback_data="tts_style:energetic"), InlineKeyboardButton("📰 رسمی", callback_data="tts_style:formal")],
+        [InlineKeyboardButton("📖 داستانی", callback_data="tts_style:story"), InlineKeyboardButton("🎧 پادکست", callback_data="tts_style:podcast")],
+            [button("بازگشت", "tts_menu:advanced")]))
+        await callback.answer()
+    elif data in ("tts_menu:home", "tts_menu:advanced"):
         async with async_session() as db:
             user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
         if user is None:
             await callback.answer("اول /start رو بفرست.", show_alert=True)
         else:
-            await callback.message.edit_text(**tts_bot_settings_view(load_tts_settings(user)))
+            await callback.message.edit_text(**tts_bot_settings_view(load_tts_settings(user), data.endswith('advanced')))
+            if data == "tts_menu:home":
+                arm_tts_prompt(uid, panel)
             await callback.answer()
 
     elif data.startswith(("tts_voice:", "tts_speed:", "tts_output:", "tts_gender:", "tts_pitch:", "tts_usecase:", "tts_auto:")):
@@ -5296,6 +5733,7 @@ async def handle_callback(client, callback: CallbackQuery):
             user.tts_settings_json = json.dumps(preferences, ensure_ascii=False)
             await db.commit()
         await callback.message.edit_text(**tts_bot_settings_view(preferences))
+        arm_tts_prompt(uid, panel)
         await callback.answer("ذخیره شد.")
 
     elif data.startswith("tts_style:"):
@@ -5322,12 +5760,44 @@ async def handle_callback(client, callback: CallbackQuery):
             user.tts_settings_json = json.dumps(preferences, ensure_ascii=False)
             await db.commit()
         await callback.message.edit_text(**tts_bot_settings_view(preferences))
+        arm_tts_prompt(uid, panel)
         await callback.answer(f"لحن {preset[2]} انتخاب شد.")
 
     elif data == "bot_quick_tools":
         await render_bot_quick_tools(callback.message)
         await callback.answer()
 
+    elif data.startswith("prefs:"):
+        await render_bot_settings(panel, uid, data.split(":")[1])
+        await callback.answer()
+    elif data.startswith("review:"):
+        option = data.split(":")[1]
+        async with async_session() as db:
+            state = await db.scalar(select(BotUserState).join(User).where(User.telegram_id == uid))
+            state.app_only_review = option == "app"
+            state.review_uploads = option != "auto"
+            review_upload_modes[uid] = state.review_uploads
+            await db.commit()
+        await render_bot_settings(panel, uid, "save")
+        await callback.answer("روش دریافت ذخیره شد.")
+    elif data == "browse":
+        await safe_edit(panel, "مرور در گفت‌وگو", reply_markup=keyboard(
+            [button("جست‌وجو", "search_choose"),button("فایل‌های اخیر", "recent")],
+            [button("همهٔ فایل‌ها", "files:0"),button("کشوها", "folders:0:0")],
+            [button("پلی‌لیست‌ها", "playlists:0")], [button("بازگشت", "bot_quick_tools")]))
+        await callback.answer()
+    elif data == "recent":
+        async with async_session() as db:
+            files = (await db.scalars(select(File).join(User).where(User.telegram_id == uid, File.is_hidden.is_(False))
+                                      .order_by(File.created_at.desc(), File.id.desc()).limit(5))).all()
+        remember_list(panel, uid, "recent")
+        text, markup = recent_files_view(files, uid)
+        await safe_edit(panel, text, reply_markup=markup)
+        await callback.answer()
+    elif data == "logout_prompt":
+        await safe_edit(panel, "نشست‌های همهٔ دستگاه‌ها باطل شوند؟",
+            reply_markup=keyboard([button("خروج از همهٔ دستگاه‌ها","logout_all_confirm",danger=True)], [button("انصراف","prefs:account")]))
+        await callback.answer()
     elif data == "bot_settings":
         await render_bot_settings(callback.message, callback.from_user.id)
         await callback.answer()
@@ -5335,28 +5805,28 @@ async def handle_callback(client, callback: CallbackQuery):
     elif data == "bot_toggle_file_actions":
         show_file_actions[callback.from_user.id] = not show_file_actions.get(callback.from_user.id, True)
         await persist_user_ui_state(callback.from_user.id)
-        await render_bot_settings(callback.message, callback.from_user.id)
+        await render_bot_settings(callback.message, callback.from_user.id, "save")
         await callback.answer("ذخیره شد.")
 
     elif data == "bot_toggle_review_uploads":
         await load_user_ui_state(callback.from_user.id)
         review_upload_modes[callback.from_user.id] = not review_upload_modes.get(callback.from_user.id, True)
         await persist_user_ui_state(callback.from_user.id)
-        await render_bot_settings(callback.message, callback.from_user.id)
+        await render_bot_settings(callback.message, callback.from_user.id, "save")
         await callback.answer("شیوهٔ نمایش فایل‌های تازه ذخیره شد.")
 
     elif data == "bot_toggle_stt_prompt":
         await load_user_ui_state(callback.from_user.id)
         stt_ask_prompt_modes[callback.from_user.id] = not stt_ask_prompt_modes.get(callback.from_user.id, False)
         await persist_user_ui_state(callback.from_user.id)
-        await render_bot_settings(callback.message, callback.from_user.id)
-        await callback.answer("تنظیم پرامپت ذخیره شد.")
+        await render_bot_settings(callback.message, callback.from_user.id, "voice")
+        await callback.answer("تنظیم دستور تبدیل ذخیره شد.")
 
     elif data == "bot_toggle_link_notify":
         await load_user_ui_state(callback.from_user.id)
         link_notify_modes[callback.from_user.id] = not link_notify_modes.get(callback.from_user.id, True)
         await persist_user_ui_state(callback.from_user.id)
-        await render_bot_settings(callback.message, callback.from_user.id)
+        await render_bot_settings(callback.message, callback.from_user.id, "link")
         await callback.answer("تنظیم پیام پایان ذخیره شد.")
 
     elif data == "bot_cycle_link_delivery":
@@ -5364,7 +5834,7 @@ async def handle_callback(client, callback: CallbackQuery):
         current = link_delivery_modes.get(callback.from_user.id, "both")
         link_delivery_modes[callback.from_user.id] = modes[(modes.index(current) + 1) % len(modes)] if current in modes else "both"
         await persist_user_ui_state(callback.from_user.id)
-        await render_bot_settings(callback.message, callback.from_user.id)
+        await render_bot_settings(callback.message, callback.from_user.id, "link")
         await callback.answer("ذخیره شد.")
 
     elif data.startswith("bot_link_delivery:"):
@@ -5374,9 +5844,23 @@ async def handle_callback(client, callback: CallbackQuery):
         else:
             link_delivery_modes[callback.from_user.id] = mode
             await persist_user_ui_state(callback.from_user.id)
-            await render_bot_settings(callback.message, callback.from_user.id)
+            await render_bot_settings(callback.message, callback.from_user.id, "link")
             await callback.answer("ذخیره شد.")
 
+    elif data == "stt_plain":
+        prompt = pending_private_stt_prompts.get(uid)
+        if not prompt or prompt[3].get("question_id") != panel.id or datetime.now(timezone.utc) >= prompt[2]:
+            await callback.answer("درخواست منقضی شده است.", show_alert=True)
+            return
+        pending_private_stt_prompts.pop(uid)
+        source = await client.get_messages(chat, prompt[0])
+        await callback.answer()
+        if not source or source.empty:
+            await safe_edit(panel, "فایل اصلی پیدا نشد. دوباره /stt را بفرست.")
+            return
+        await safe_delete(panel)
+        source.from_user = callback.from_user
+        await stt_command(client, source, source_message=source, explicit_prompt="", explicit_output_mode=prompt[1], explicit_options=prompt[3])
     elif data == "stt_start":
         pending_stt_modes.pop(callback.from_user.id, None)
         pending_stt_inline_prompts.pop(callback.from_user.id, None)
@@ -5392,10 +5876,12 @@ async def handle_callback(client, callback: CallbackQuery):
 
     elif data.startswith("stt_mode:"):
         mode = data.split(":", 1)[1]
+        cancel_request(callback.from_user.id, callback.message.chat.id)
+        stt_deadlines[callback.from_user.id] = time.monotonic() + 180
         pending_stt_modes[callback.from_user.id] = "temporary" if mode == "temporary" else "save"
         selected_temporary = mode == "temporary"
         await callback.message.edit_text(
-            "🎙️ حالا صدا یا ویدیو را بفرست.\nخود فایل ورودی در کمد ذخیره نمی‌شود.",
+            "🎙️ تا ۳ دقیقهٔ دیگر صدا یا ویدیو را بفرست.\nخود فایل ورودی در کمد ذخیره نمی‌شود.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton(f"{'✓ ' if selected_temporary else ''}فقط همین‌جا", callback_data="stt_mode:temporary"),
                  InlineKeyboardButton(f"{'✓ ' if not selected_temporary else ''}ذخیره در کمد", callback_data="stt_mode:save")],
@@ -5407,6 +5893,35 @@ async def handle_callback(client, callback: CallbackQuery):
     elif data == "noop":
         await callback.answer()
 
+    elif data.startswith("drawer_find:"):
+        await callback.answer()
+        file_id = int(data.split(":")[1])
+        prompt = await panel.reply("بخشی از نام کشو یا مسیر را بفرست.", reply_markup=input_keyboard())
+        try:
+            reply, action = await wait_for_input(client, chat, uid, prompt, timeout=90)
+            if action or not reply or not reply.text:
+                return
+            query = reply.text.strip().casefold()
+            async with async_session() as db:
+                owner = await db.scalar(select(User).where(User.telegram_id == uid))
+                if not owner:
+                    return
+                paths, _ = await drawer_paths(db, owner)
+            results = sorted((path, fid) for fid, path in paths.items() if query in path.casefold())
+            rows = [[button(short_name(path), f"saveedit:to:{file_id}:{fid}" if file_id else f"storage_set:{fid}")]
+                    for path, fid in results[:PAGE_SIZE]]
+            title = ("مقصد همین فایل" if file_id else "مقصد فایل‌های بعدی") if results else "کشویی پیدا نشد."
+            if len(results) > PAGE_SIZE:
+                title += "\nبرای دیدن نتیجه‌های دیگر نام دقیق‌تری بفرست."
+            await safe_edit(panel, title, reply_markup=keyboard(*rows, [button("جست‌وجوی دوباره", data)],
+                [button("بازگشت", f"saveedit:folder:{file_id}:0" if file_id else "storage_target:0")]))
+            await safe_delete(reply)
+        finally:
+            await safe_delete(prompt)
+    elif data == "storage_reset":
+        await set_upload_drawer(uid, None)
+        await safe_edit(panel, **await home_view(uid))
+        await callback.answer("مقصد طبق تنظیمات حساب انتخاب می‌شود.")
     elif data.startswith("storage_target:"):
         parts = data.split(":")
         if len(parts) >= 3:
@@ -5419,11 +5934,11 @@ async def handle_callback(client, callback: CallbackQuery):
         folder_id = int(data.split(":", 1)[1])
         async with async_session() as db:
             folder = (await db.execute(owned_folder(folder_id, callback.from_user.id))).scalar_one_or_none()
-        if folder is None:
+        if folder is None or folder.is_hidden:
             await callback.answer("این کشو پیدا نشد.", show_alert=True)
             return
         await set_upload_drawer(callback.from_user.id, folder.id)
-        await render_storage_target(callback.message, callback.from_user.id, folder.parent_id, 0)
+        await safe_edit(panel, **await home_view(uid))
         await callback.answer(f"فایل‌های بعدی داخل «{folder.name[:32]}» ذخیره می‌شن.")
 
     elif data == "gpcabinet:0" or data.startswith("gpcabinet:"):
@@ -5456,10 +5971,7 @@ async def handle_callback(client, callback: CallbackQuery):
         if not can_edit:
             await callback.answer("برای افزودن فایل، مالک کمد باید دسترسی ویرایش به شما بدهد.", show_alert=True)
             return
-        pending_group_actions[(callback.message.chat.id, callback.from_user.id)] = (
-            "gcabinet_add", datetime.now(timezone.utc) + timedelta(minutes=2)
-        )
-        await callback.answer("حالا روی صوت یا ویدیو ریپلای کن و بفرست.", show_alert=True)
+        await ask_group_input(callback, "gcabinet_add")
 
     elif data.startswith("gcfile:"):
         try:
@@ -5479,11 +5991,9 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.message.edit_text(
             f"{FILE_ICONS.get(item.file.file_type, '📎')} **{escape_markdown(display_filename(item.file.file_name))}**\n"
             "این فایل در کمد مشترک گروه قرار دارد.",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("▶️ پخش در گروه", callback_data=f"gcplay:{file_id}"),
-                 InlineKeyboardButton("🗑 حذف از کمد", callback_data=f"gcremove:{file_id}:{page}")],
-                [InlineKeyboardButton("↩️ کمد گروه", callback_data=f"gpcabinet:{page}")],
-            ]),
+            reply_markup=keyboard([button("پخش در گروه", f"gcplay:{file_id}")],
+                [button("برداشتن از کمد گروه", f"gcremove:{file_id}:{page}", danger=True)] if await is_group_manager(client, chat, uid) else [],
+                [button("بازگشت", f"gpcabinet:{page}")]),
         )
         await callback.answer()
 
@@ -5520,12 +6030,21 @@ async def handle_callback(client, callback: CallbackQuery):
             await callback.answer("حذف از کمد گروه فقط برای مدیرهاست.", show_alert=True)
             return
         async with async_session() as db:
-            cabinet = (await db.execute(select(GroupCabinet).where(GroupCabinet.chat_id == callback.message.chat.id))).scalar_one_or_none()
-            if cabinet:
-                await db.execute(delete(GroupCabinetItem).where(GroupCabinetItem.cabinet_id == cabinet.id, GroupCabinetItem.file_id == file_id))
-                await db.commit()
-        await render_group_cabinet(callback.message, callback.message.chat.id, page, actor=callback.from_user)
-        await callback.answer("از کمد گروه حذف شد.")
+            row = (await db.execute(select(GroupCabinetItem, File.file_name).select_from(GroupCabinetItem).join(GroupCabinet).join(
+                File, File.id == GroupCabinetItem.file_id).where(GroupCabinet.chat_id == chat,
+                GroupCabinetItem.file_id == file_id))).first()
+        if not row:
+            await callback.answer("این فایل در کمد گروه نیست.", show_alert=True)
+            return
+        item, name = row
+        token = requests.add(uid, uid, "remove", (chat, item.cabinet_id, file_id, item.id, item.created_at, item.added_by_user_id))
+        try:
+            await client.send_message(uid, f"گروه • {panel.chat.title}\n{name}\nفقط از کمد گروه برداشته شود؟ اصل فایل باقی می‌ماند.",
+                parse_mode=enums.ParseMode.DISABLED, reply_markup=keyboard([button("تأیید برداشتن", f"approve:remove:{token}", danger=True)], [button("انصراف","home")]))
+            await callback.answer("تأیید را در خصوصی باز کن.", show_alert=True)
+        except Exception:
+            await callback.answer("ابتدا در خصوصی /start را بفرست.", show_alert=True)
+        return
 
     elif data == "gplaylists:0" or data.startswith("gplaylists:"):
         if "private" in str(getattr(callback.message.chat, "type", "")).lower():
@@ -5544,11 +6063,11 @@ async def handle_callback(client, callback: CallbackQuery):
             await callback.answer("ساخت پلی‌لیست گروه باید داخل همان گروه انجام شود.", show_alert=True)
             return
         pending_input_chats.add(callback.message.chat.id)
-        prompt = await callback.message.reply("🎼 اسم پلی‌لیست گروه را بفرست.", reply_markup=input_keyboard())
+        prompt = await callback.message.reply("🎼 در پاسخ به همین پیام اسم پلی‌لیست گروه را بفرست.", reply_markup=input_keyboard())
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id)
+            reply, action = await wait_for_input(client, chat, uid, prompt)
             if action == "cancel" or reply is None or not reply.text:
                 await render_group_playlists(callback.message, callback.message.chat.id)
                 return
@@ -5654,10 +6173,7 @@ async def handle_callback(client, callback: CallbackQuery):
         if playlist is None:
             await callback.answer("پلی‌لیست پیدا نشد.", show_alert=True)
             return
-        pending_group_actions[(callback.message.chat.id, callback.from_user.id)] = (
-            "gplaylist_add", datetime.now(timezone.utc) + timedelta(minutes=2), playlist_id,
-        )
-        await callback.answer("فایل را بفرست؛ یا روی آن ریپلای کن و `/gplaylist add` را بزن.", show_alert=True)
+        await ask_group_input(callback, "gplaylist_add", playlist_id)
 
     elif data.startswith("gplitem:"):
         _, playlist_id, file_id, page = data.split(":")
@@ -5701,13 +6217,13 @@ async def handle_callback(client, callback: CallbackQuery):
             return
         pending_input_chats.add(callback.message.chat.id)
         prompt = await callback.message.reply(
-            f"✏️ نام نمایشی تازه را برای «{group_playlist_item_name(item)[:80]}» بفرست.",
+            f"✏️ در پاسخ به همین پیام نام نمایشی تازه را برای «{group_playlist_item_name(item)[:80]}» بفرست.",
             reply_markup=input_keyboard(),
         )
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id)
+            reply, action = await wait_for_input(client, chat, uid, prompt)
             if action == "cancel" or reply is None or not reply.text:
                 return
             name = reply.text.strip()[:255]
@@ -5796,7 +6312,8 @@ async def handle_callback(client, callback: CallbackQuery):
         await render_playlist_detail(callback.message, callback.from_user.id, int(playlist_id), int(page))
         await callback.answer()
 
-    elif data == "playlist_new":
+    elif data == "playlist_new" or data.startswith("playlist_new:"):
+        initial_file = int(data.split(":")[1]) if ":" in data else None
         pending_input_chats.add(callback.message.chat.id)
         prompt = await callback.message.reply(
             "🎼 اسم پلی‌لیست تازه رو بفرست.",
@@ -5805,7 +6322,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id)
+            reply, action = await wait_for_input(client, chat, uid, prompt)
             if action == "cancel" or reply is None or not reply.text:
                 await callback.message.edit("ساخت پلی‌لیست لغو شد.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("↩️ پلی‌لیست‌ها", callback_data="playlists:0")]]))
                 return
@@ -5822,6 +6339,13 @@ async def handle_callback(client, callback: CallbackQuery):
                 playlist = Playlist(user_id=user.id, group_chat_id=None, name=name)
                 db.add(playlist)
                 try:
+                    if initial_file:
+                        source = await db.scalar(owned_file(initial_file, uid).where(File.is_hidden.is_(False)))
+                        if not source or source.file_type not in ("audio", "video"):
+                            await safe_edit(panel, "فایل دیگر در دسترس نیست.", reply_markup=main_menu_keyboard(uid))
+                            return
+                        await db.flush()
+                        db.add(PlaylistItem(playlist_id=playlist.id, file_id=initial_file, position=0))
                     await db.commit()
                 except IntegrityError:
                     await db.rollback()
@@ -5862,7 +6386,7 @@ async def handle_callback(client, callback: CallbackQuery):
         prompt = await callback.message.reply("✏️ اسم جدید پلی‌لیست رو بفرست.", reply_markup=input_keyboard())
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id)
+            reply, action = await wait_for_input(client, chat, uid, prompt)
             if action == "cancel" or reply is None or not reply.text:
                 await render_playlist_detail(callback.message, callback.from_user.id, playlist_id)
                 return
@@ -5886,7 +6410,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id)
+            reply, action = await wait_for_input(client, chat, uid, prompt)
             if action == "cancel" or (reply and reply.text and reply.text.startswith("/cancel")):
                 await render_playlist_detail(callback.message, callback.from_user.id, playlist_id)
                 return
@@ -6017,14 +6541,20 @@ async def handle_callback(client, callback: CallbackQuery):
         playlist_id = int(data.split(":")[1])
         async with async_session() as db:
             playlist = (await db.execute(owned_playlist(playlist_id, callback.from_user.id))).scalar_one_or_none()
-            if playlist:
-                items = list(playlist.items)
-                random.shuffle(items)
-                for position, item in enumerate(items):
-                    item.position = position
-                await db.commit()
-        await render_playlist_detail(callback.message, callback.from_user.id, playlist_id)
-        await callback.answer("🔀 پلی‌لیست شافل شد.")
+        if not playlist or not playlist.items:
+            await callback.answer("پلی‌لیست خالی است.", show_alert=True)
+            return
+        ids = [item.file_id for item in playlist.items]
+        random.shuffle(ids)
+        key = secrets.token_urlsafe(6)
+        for old, session in list(shuffle_sessions.items()):
+            if session[2] <= time.monotonic() or old[0] == uid and session[0] == playlist_id:
+                shuffle_sessions.pop(old, None)
+        shuffle_sessions[uid, key] = (playlist_id, {fid: pos for pos, fid in enumerate(ids)}, time.monotonic() + 3600)
+        await send_playlist_media(client, callback, playlist_id, 0, key)
+    elif data.startswith("plrandom:"):
+        _, playlist_id, key, index = data.split(":")
+        await send_playlist_media(client, callback, int(playlist_id), int(index), key)
 
     elif data.startswith("plplay:"):
         _, playlist_id, index = data.split(":")
@@ -6070,7 +6600,7 @@ async def handle_callback(client, callback: CallbackQuery):
         buttons = [[InlineKeyboardButton(f"🎧 {item.name[:35]}", callback_data=f"fileplaylistadd:{file_id}:{item.id}")] for item in shown]
         if len(playlists) > PAGE_SIZE:
             buttons.append(pagination_row(f"fileplaylist:{file_id}", page, len(playlists)))
-        buttons.extend([[InlineKeyboardButton("➕ پلی‌لیست تازه", callback_data="playlist_new")], [InlineKeyboardButton("↩️ برگشت", callback_data=f"openfile:{file_id}")]])
+        buttons.extend([[InlineKeyboardButton("ساخت و افزودن همین فایل", callback_data=f"playlist_new:{file_id}")], [InlineKeyboardButton("↩️ برگشت", callback_data=f"openfile:{file_id}")]])
         await callback.message.edit("این فایل به کدوم پلی‌لیست اضافه بشه؟", reply_markup=InlineKeyboardMarkup(buttons))
         await callback.answer()
 
@@ -6080,16 +6610,34 @@ async def handle_callback(client, callback: CallbackQuery):
         async with async_session() as db:
             file = (await db.execute(owned_file(file_id, callback.from_user.id))).scalar_one_or_none()
             playlist = (await db.execute(owned_playlist(playlist_id, callback.from_user.id))).scalar_one_or_none()
-            if file and playlist and file.file_type in ("audio", "video") and file.id not in {item.file_id for item in playlist.items}:
-                db.add(PlaylistItem(playlist_id=playlist.id, file_id=file.id, position=max((item.position for item in playlist.items), default=-1) + 1))
-                await db.commit()
+            if not file or not playlist or file.file_type not in ("audio", "video"):
+                await callback.answer("فایل یا فهرست در دسترس نیست.", show_alert=True)
+                return
+            if file.id in {item.file_id for item in playlist.items}:
+                await callback.answer("از قبل در این فهرست است.")
+                return
+            db.add(PlaylistItem(playlist_id=playlist.id, file_id=file.id, position=max((item.position for item in playlist.items), default=-1) + 1))
+            await db.commit()
         await callback.answer("✅ به پلی‌لیست اضافه شد.", show_alert=True)
         async with async_session() as db:
             file = (await db.execute(owned_file(file_id, callback.from_user.id))).scalar_one_or_none()
         if file:
             await callback.message.edit(file_detail_text(file), reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id))
 
+    elif data.startswith("sort_quick:"):
+        _, field, direction = data.split(":")
+        sort_preferences[uid] = [(field, direction)]
+        await persist_user_ui_state(uid)
+        await render_list_target(panel, uid, detail_back_targets.get(uid, "files:0"))
+        await callback.answer()
     elif data.startswith("sort_open:"):
+        target = data.split(":", 1)[1]
+        await safe_edit(panel, "مرتب‌سازی", reply_markup=keyboard(
+            [button("جدیدترین","sort_quick:created:desc"),button("قدیمی‌ترین","sort_quick:created:asc")],
+            [button("نام","sort_quick:name:asc"),button("بیشترین حجم","sort_quick:size:desc")],
+            [button("چند معیار",f"sort_advanced:{target}")],[button("بازگشت",target)]))
+        await callback.answer()
+    elif data.startswith("sort_advanced:"):
         target = data.split(":", 1)[1]
         sort_return_targets[callback.from_user.id] = target
         sort_drafts[callback.from_user.id] = list(sort_preferences.get(callback.from_user.id, [("created", "desc")]))
@@ -6160,20 +6708,35 @@ async def handle_callback(client, callback: CallbackQuery):
         if not count:
             await callback.answer("اول حداقل یک فایل انتخاب کن.", show_alert=True)
             return
+        selected = set(batch_selections[uid])
+        async with async_session() as db:
+            files = (await db.scalars(select(File).where(File.id.in_(selected), File.user_id == known_user.id,
+                File.is_hidden.is_(False)))).all()
+        if len(files) != len(selected):
+            await callback.answer("انتخاب تغییر کرده است. دوباره فایل‌ها را انتخاب کن.", show_alert=True)
+            return
         await callback.message.edit(
-            f"🗑️ **حذف {to_persian_digits(str(count))} فایل**\nاین کار قابل برگشت نیست. مطمئنی؟",
+            f"حذف {to_persian_digits(len(files))} فایل از کمد؟" + deletion_impact(known_user, any(f.public_hash for f in files)),
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🗑️ بله، حذفشون کن", callback_data="batch_delete_confirm", style=enums.ButtonStyle.DANGER)],
+                [request_button(callback, "delete", selected, "تأیید حذف فایل‌ها", danger=True)],
                 [InlineKeyboardButton("↩️ برگشت", callback_data="batch_return")],
             ]),
         )
         await callback.answer()
 
     elif data == "batch_delete_confirm":
-        selected_ids = batch_selections.get(callback.from_user.id, set())
+        await callback.answer("برای حذف دوباره موارد را بررسی کن.", show_alert=True)
+    elif data == "batch_delete_approved":
+        if not approved_delete:
+            await callback.answer("انتخاب را دوباره تأیید کن.", show_alert=True)
+            return
+        selected_ids = approved_delete
         async with async_session() as db:
             user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
-            files = (await db.execute(select(File).where(File.user_id == user.id, File.id.in_(selected_ids)))).scalars().all() if user else []
+            files = (await db.execute(select(File).where(File.user_id == user.id, File.id.in_(selected_ids), File.is_hidden.is_(False)))).scalars().all() if user else []
+            if len(files) != len(selected_ids) or selected_ids != batch_selections.get(uid):
+                await callback.answer("فهرست تغییر کرده است. دوباره بررسی کن.", show_alert=True)
+                return
             if user and user.delete_storage_files:
                 messages_by_channel = await unreferenced_storage_messages(db, files)
                 audio_messages_by_channel = await unreferenced_audio_variant_messages(db, files)
@@ -6207,11 +6770,11 @@ async def handle_callback(client, callback: CallbackQuery):
         page = int(data.split(":", 1)[1])
         async with async_session() as db:
             user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
-            folders = (await db.execute(select(Folder).where(Folder.user_id == user.id, Folder.is_hidden.is_(False)).order_by(Folder.name))).scalars().all() if user else []
-            targets = [(folder, await folder_path(db, folder)) for folder in folders]
+            paths, _ = await drawer_paths(db, user) if user else ({}, None)
+            targets = sorted(paths.items(), key=lambda item: item[1])
         page = min(max(page, 0), max(0, (len(targets) - 1) // PAGE_SIZE))
         shown = targets[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-        buttons = [[InlineKeyboardButton(f"🗃️ {path[:42]}", callback_data=f"batch_moveto:{folder.id}")] for folder, path in shown]
+        buttons = [[button(short_name(path), f"batch_moveto:{folder_id}")] for folder_id, path in shown]
         if len(targets) > PAGE_SIZE:
             buttons.append(pagination_row("batch_move", page, len(targets)))
         buttons.extend([[InlineKeyboardButton("📦 فایل‌های بیرون از کشو", callback_data="batch_moveto:0")], [InlineKeyboardButton("↩️ برگشت", callback_data="batch_return")]])
@@ -6225,10 +6788,10 @@ async def handle_callback(client, callback: CallbackQuery):
             user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
             if target_id is not None:
                 target = (await db.execute(select(Folder).where(Folder.id == target_id, Folder.user_id == user.id))).scalar_one_or_none() if user else None
-                if target is None:
-                    await callback.answer("کشو مقصد پیدا نشد.", show_alert=True)
+                if target is None or target.is_hidden:
+                    await callback.answer("کشوی مقصد پیدا نشد.", show_alert=True)
                     return
-            files = (await db.execute(select(File).where(File.user_id == user.id, File.id.in_(selected_ids)))).scalars().all() if user else []
+            files = (await db.execute(select(File).where(File.user_id == user.id, File.is_hidden.is_(False), File.id.in_(selected_ids)))).scalars().all() if user else []
             for file in files:
                 file.folder_id = target_id
             await db.commit()
@@ -6255,17 +6818,8 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
 
     elif data.startswith("batch_edit_apply:"):
-        action = data.split(":", 1)[1]
-        selected_ids = batch_selections.get(callback.from_user.id, set())
-        async with async_session() as db:
-            user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
-            files = (await db.execute(select(File).where(File.user_id == user.id, File.id.in_(selected_ids)))).scalars().all() if user else []
-            if action == "desc_clear":
-                for file in files:
-                    file.description = None
-            await db.commit()
-        await render_list_target(callback.message, callback.from_user.id, batch_return_targets.get(callback.from_user.id, "files:0"))
-        await callback.answer(f"{to_persian_digits(str(len(files)))} فایل ویرایش شد.")
+        await preview_edits(panel, uid, data.split(":")[1])
+        await callback.answer()
 
     elif data.startswith("batch_edit_input:"):
         action = data.split(":", 1)[1]
@@ -6279,7 +6833,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, input_action = await wait_for_input(client, callback.message.chat.id)
+            reply, input_action = await wait_for_input(client, chat, uid, prompt)
             if input_action == "cancel" or reply is None or not reply.text:
                 await callback.message.edit("ویرایش گروهی لغو شد.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("↩️ برگشت", callback_data="batch_return")]]))
                 return
@@ -6294,87 +6848,64 @@ async def handle_callback(client, callback: CallbackQuery):
                 value, replacement = [part.strip() for part in value.split("=>", 1)]
                 if not value:
                     return
-            selected_ids = batch_selections.get(callback.from_user.id, set())
-            async with async_session() as db:
-                user = (await db.execute(select(User).where(User.telegram_id == callback.from_user.id))).scalar_one_or_none()
-                files = (await db.execute(select(File).where(File.user_id == user.id, File.id.in_(selected_ids)))).scalars().all() if user else []
-                for file in files:
-                    if action == "desc_set":
-                        file.description = value[:1024]
-                    elif action == "desc_append":
-                        file.description = f"{file.description}\n{value}".strip()[:1024] if file.description else value[:1024]
-                    else:
-                        stem, dot, extension = file.file_name.rpartition(".")
-                        if not dot or not stem:
-                            stem, extension = file.file_name, ""
-                        if action == "name_prefix": stem = value + stem
-                        elif action == "name_suffix": stem = stem + value
-                        else: stem = stem.replace(value, replacement)
-                        file.file_name = sanitize_filename(f"{stem}.{extension}" if extension else stem)
-                await db.commit()
-            await render_list_target(callback.message, callback.from_user.id, batch_return_targets.get(callback.from_user.id, "files:0"))
+            await preview_edits(panel, uid, action, value, replacement)
         finally:
             pending_input_chats.discard(callback.message.chat.id)
             await safe_delete(prompt)
             await safe_delete(reply)
 
     elif data == "home":
+        cancel_request(callback.from_user.id, callback.message.chat.id)
         batch_selections.pop(callback.from_user.id, None)
         batch_return_targets.pop(callback.from_user.id, None)
         current_drawers[callback.from_user.id] = None
         await persist_user_ui_state(callback.from_user.id)
-        await safe_edit(callback.message,
-            "🗄️ **کمد من**\nفایل بفرست یا یک بخش را باز کن.",
-            reply_markup=main_menu_keyboard(callback.from_user.id),
-        )
+        view = await home_view(uid)
+        await safe_edit(panel, view["text"], reply_markup=view["reply_markup"])
         await callback.answer()
 
     elif data.startswith("files:"):
         await render_recent_files(callback.message, callback.from_user.id, int(data.split(":")[1]))
         await callback.answer()
 
-    elif data.startswith("library_filter:"):
-        filter_return_targets[callback.from_user.id] = data.split(":", 1)[1]
-        filter_previous[(callback.from_user.id, "library")] = set(library_filters.get(callback.from_user.id, set()))
-        await callback.message.edit(
-            "☑️ **چه چیزهایی رو از کمد برات بیارم؟**\nهر چند نوعی که می‌خوای رو انتخاب کن، بعد «اعمال» رو بزن 👇",
-            reply_markup=type_filter_keyboard(library_filters.get(callback.from_user.id, set()), "library"),
-        )
-        await callback.answer()
-
-    elif data.startswith("library_filter_toggle:"):
-        item = data.split(":", 1)[1]
-        selected = library_filters.setdefault(callback.from_user.id, set())
-        selected.symmetric_difference_update({item})
-        await persist_user_ui_state(callback.from_user.id)
-        await callback.message.edit_reply_markup(type_filter_keyboard(selected, "library"))
-        await callback.answer()
-
-    elif data == "library_filter_all":
-        library_filters[callback.from_user.id] = set(FILE_ICONS)
-        await persist_user_ui_state(callback.from_user.id)
-        await callback.message.edit_reply_markup(type_filter_keyboard(library_filters[callback.from_user.id], "library"))
-        await callback.answer("همهٔ نوع‌ها انتخاب شد.")
-
-    elif data == "library_filter_clear":
-        library_filters[callback.from_user.id] = set()
-        await persist_user_ui_state(callback.from_user.id)
-        await callback.message.edit_reply_markup(type_filter_keyboard(set(), "library"))
-        await callback.answer("فیلتر پاک شد.")
-
-    elif data in ("library_filter_apply", "library_filter_cancel"):
-        if data.endswith("cancel"):
-            library_filters[callback.from_user.id] = filter_previous.get((callback.from_user.id, "library"), set())
-        filter_previous.pop((callback.from_user.id, "library"), None)
-        await persist_user_ui_state(callback.from_user.id)
-        target = filter_return_targets.get(callback.from_user.id, "files")
-        if target == "files":
-            await render_recent_files(callback.message, callback.from_user.id)
-        elif target == "rootfiles":
-            await render_root_files(callback.message, callback.from_user.id)
+    elif data in ("reset_library", "reset_search"):
+        if data == "reset_library":
+            library_filters[uid] = set()
+            await render_list_target(panel, uid, detail_back_targets.get(uid, "files:0"))
         else:
-            await render_folder_page(callback.message, callback.from_user.id, int(target.split(":")[1]) or None)
-        await callback.answer("فیلتر اعمال شد." if data.endswith("apply") else "برگشتیم.")
+            search_filters[uid] = set()
+            await render_search_results(panel, uid)
+        await persist_user_ui_state(uid)
+        await callback.answer()
+    elif data.startswith(("library_filter:", "library_filter_", "search_filter_")) or data == "search_refine":
+        search = data.startswith("search")
+        context = "search" if search else "library"
+        key = (uid, panel.id, context)
+        values = search_filters if search else library_filters
+        if data.startswith("library_filter:") or data == "search_refine":
+            if len(filter_drafts) >= 1024:
+                filter_drafts.pop(next(iter(filter_drafts)))
+            filter_drafts[key] = set(values.get(uid, set()))
+        draft = filter_drafts.get(key)
+        if draft is None:
+            await callback.answer("دوباره فیلتر را باز کن.", show_alert=True)
+            return
+        if "_toggle:" in data:
+            draft.symmetric_difference_update({data.split(":")[1]})
+        if data.endswith(("_all", "_clear")):
+            draft.clear()
+        if data.endswith(("_apply", "_cancel")):
+            filter_drafts.pop(key, None)
+            changed = data.endswith("_apply")
+            if changed:
+                values[uid] = draft
+                await persist_user_ui_state(uid)
+            target = detail_back_targets.get(uid, "search:0" if search else "files:0")
+            await render_list_target(panel, uid, target.rsplit(":",1)[0]+":0" if changed else target)
+        else:
+            await safe_edit(panel, "نوع‌های دلخواه را انتخاب کن. بدون انتخاب، همه نمایش داده می‌شوند.",
+                            reply_markup=type_filter_keyboard(draft, context, include_folder=search))
+        await callback.answer()
 
     elif data.startswith("folders:"):
         _, parent_text, page_text = data.split(":")
@@ -6385,74 +6916,9 @@ async def handle_callback(client, callback: CallbackQuery):
         await render_root_files(callback.message, callback.from_user.id, int(data.split(":")[1]))
         await callback.answer()
 
-    elif data in ("search_choose", "search_refine"):
-        search_filter_returns[callback.from_user.id] = "results" if data == "search_refine" else "home"
-        filter_previous[(callback.from_user.id, "search")] = set(search_filters.get(callback.from_user.id, set()))
-        await callback.message.edit(
-            "🔍 **مرحلهٔ ۱ از ۲: توی چه فایل‌هایی بگردم؟**\nیک یا چند نوع رو انتخاب کن و بعد «ادامه» رو بزن 👇",
-            reply_markup=search_type_keyboard(callback.from_user.id),
-        )
+    elif data in ("search_choose", "search_prompt", "search_again"):
         await callback.answer()
-
-    elif data.startswith("search_filter_toggle:"):
-        item = data.split(":", 1)[1]
-        selected = search_filters.setdefault(callback.from_user.id, set())
-        selected.symmetric_difference_update({item})
-        await persist_user_ui_state(callback.from_user.id)
-        await callback.message.edit_reply_markup(search_type_keyboard(callback.from_user.id))
-        await callback.answer()
-
-    elif data == "search_filter_all":
-        search_filters[callback.from_user.id] = set(FILE_ICONS) | {"folder"}
-        await persist_user_ui_state(callback.from_user.id)
-        await callback.message.edit_reply_markup(search_type_keyboard(callback.from_user.id))
-        await callback.answer("همهٔ نوع‌ها انتخاب شد.")
-
-    elif data == "search_filter_clear":
-        search_filters[callback.from_user.id] = set()
-        await persist_user_ui_state(callback.from_user.id)
-        await callback.message.edit_reply_markup(search_type_keyboard(callback.from_user.id))
-        await callback.answer("بدون محدودیت جست‌وجو می‌کنم.")
-
-    elif data == "search_filter_cancel":
-        search_filters[callback.from_user.id] = filter_previous.pop((callback.from_user.id, "search"), set())
-        await persist_user_ui_state(callback.from_user.id)
-        if search_filter_returns.pop(callback.from_user.id, "home") == "results" and search_queries.get(callback.from_user.id):
-            await render_search_results(callback.message, callback.from_user.id)
-        else:
-            await callback.message.edit("🗄️ **کمد من**\nفایل بفرست یا یک بخش را باز کن.", reply_markup=main_menu_keyboard(callback.from_user.id))
-        await callback.answer("جست‌وجو لغو شد.")
-
-    elif data in ("search_filter_apply", "search_prompt", "search_again"):
-        return_to_results = data == "search_again" and bool(search_queries.get(callback.from_user.id))
-        filter_previous.pop((callback.from_user.id, "search"), None)
-        pending_input_chats.add(callback.message.chat.id)
-        selected = search_filters.get(callback.from_user.id, set())
-        selected_label = "همهٔ موارد" if not selected else "، ".join(TYPE_LABELS[item] for item in sorted(selected))
-        prompt = await callback.message.reply(
-            f"🔍 **مرحلهٔ ۲ از ۲: دنبال چی بگردم؟**\nاسم فایل یا عبارت مد نظرت رو برام بفرست.\nنوع‌ها: {selected_label}",
-            reply_markup=input_keyboard(),
-        )
-        await callback.answer()
-        reply = None
-        try:
-            reply, action = await wait_for_input(client, callback.message.chat.id, timeout=60)
-            if action == "cancel" or not reply or not reply.text or reply.text.startswith("/cancel"):
-                if return_to_results:
-                    await render_search_results(callback.message, callback.from_user.id)
-                else:
-                    await callback.message.edit("جست‌وجو لغو شد.", reply_markup=main_menu_keyboard(callback.from_user.id))
-                return
-            search_queries[callback.from_user.id] = reply.text.strip()[:100]
-            await persist_user_ui_state(callback.from_user.id)
-            await render_search_results(callback.message, callback.from_user.id)
-        except Exception as exc:
-            if "timeout" in str(exc).lower():
-                await callback.message.reply("⏱ وقت جست‌وجو تموم شد؛ دوباره تلاش کن.")
-        finally:
-            pending_input_chats.discard(callback.message.chat.id)
-            await safe_delete(prompt)
-            await safe_delete(reply)
+        await prompt_search(client, panel, uid, data == "search_again")
 
     elif data.startswith("search:"):
         await render_search_results(callback.message, callback.from_user.id, int(data.split(":")[1]))
@@ -6544,7 +7010,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id, timeout=120)
+            reply, action = await wait_for_input(client, chat, uid, prompt, timeout=120)
             if action == "cancel" or (reply and reply.text and reply.text.startswith("/cancel")):
                 await render_folder_page(callback.message, callback.from_user.id, folder_id)
                 return
@@ -6621,19 +7087,42 @@ async def handle_callback(client, callback: CallbackQuery):
         await render_recent_files(callback.message, callback.from_user.id)
         await callback.answer()
 
-    elif data == "show_help":
-        await set_current_drawer(callback.from_user.id, None)
-        await safe_edit(callback.message, await bot_message("help"), reply_markup=help_keyboard(callback.from_user.id))
+    elif data == "show_help" or data.startswith("help:"):
+        await safe_edit(panel, **help_view(data.partition(":")[2]))
+        await callback.answer()
+    elif data == "help_full":
+        await safe_edit(panel, await bot_message("help"), reply_markup=keyboard([button("بازگشت", "show_help")]))
         await callback.answer()
 
+    elif data.startswith("fulltext:"):
+        _, fid, page = data.split(":")
+        async with async_session() as db:
+            file = await db.scalar(owned_file(int(fid),uid).where(File.is_hidden.is_(False)))
+        if not file or not file.description:
+            await callback.answer("متن در دسترس نیست.")
+            return
+        chunks = [file.description[i:i+1800] for i in range(0,len(file.description),1800)]
+        index = min(int(page),len(chunks)-1)
+        links = []
+        if index:
+            links.append(button("قبلی",f"fulltext:{fid}:{index-1}"))
+        if index+1<len(chunks):
+            links.append(button("بعدی",f"fulltext:{fid}:{index+1}"))
+        await safe_edit(panel,chunks[index],parse_mode=enums.ParseMode.DISABLED,
+                        reply_markup=keyboard(links,[button("بازگشت",f"openfile:{fid}")]))
+        await callback.answer()
+    elif data.startswith("drive_file:"):
+        await callback.answer()
+        await queue_drive(panel, uid, int(data.split(":")[1]))
     elif data.startswith("openfile:"):
         file_id = int(data.split(":")[1])
         async with async_session() as db:
-            file = (await db.execute(owned_file(file_id, callback.from_user.id))).scalar_one_or_none()
+            file = (await db.execute(owned_file(file_id, callback.from_user.id).where(File.is_hidden.is_(False)))).scalar_one_or_none()
+            path = await folder_path(db, await db.get(Folder, file.folder_id)) if file and file.folder_id else "بیرون از کشو"
         if file is None:
             await callback.answer("فایل پیدا نشد.", show_alert=True)
             return
-        await callback.message.edit(file_detail_text(file), reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id))
+        await callback.message.edit(file_detail_text(file) + "\nکشو • " + escape_markdown(short_name(path, 120)), reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id))
         await callback.answer()
 
     elif data.startswith("filemore:"):
@@ -6706,7 +7195,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id, timeout=120)
+            reply, action = await wait_for_input(client, chat, uid, prompt, timeout=120)
             if action == "cancel" or (reply and reply.text and reply.text.startswith("/cancel")):
                 await callback.message.edit(file_detail_text(file), reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id))
                 return
@@ -6775,7 +7264,7 @@ async def handle_callback(client, callback: CallbackQuery):
         reply = None
         try:
             # Wait for user's reply (60 second timeout)
-            reply, action = await wait_for_input(client, callback.message.chat.id, timeout=60)
+            reply, action = await wait_for_input(client, chat, uid, prompt, timeout=60)
             
             if action == "cancel" or (reply and reply.text and reply.text.startswith("/cancel")):
                 if storage_destination_flow:
@@ -6863,13 +7352,13 @@ async def handle_callback(client, callback: CallbackQuery):
             if folder is None:
                 await callback.answer("کشو پیدا نشد.", show_alert=True)
                 return
-            folders = (await db.execute(select(Folder).where(
-                Folder.user_id == folder.user_id, Folder.id != folder_id
-            ).order_by(Folder.name))).scalars().all()
-            targets = [(target, await folder_path(db, target)) for target in folders]
+            user = await db.get(User, folder.user_id)
+            paths, _ = await drawer_paths(db, user)
+            tree = await folder_tree(db, folder)
+            targets = sorted(((fid, path) for fid, path in paths.items() if fid not in tree), key=lambda x:x[1])
         page = min(max(page, 0), max(0, (len(targets) - 1) // PAGE_SIZE))
         shown = targets[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-        buttons = [[InlineKeyboardButton(f"🗃️ {path[:40]}", callback_data=f"folderto:{folder_id}:{target.id}")] for target, path in shown]
+        buttons = [[InlineKeyboardButton(f"🗃️ {short_name(path)}", callback_data=f"folderto:{folder_id}:{target}")] for target, path in shown]
         if len(targets) > PAGE_SIZE:
             buttons.append(pagination_row(f"movefolder:{folder_id}", page, len(targets)))
         buttons.append([InlineKeyboardButton("📦 بیرون از کشو", callback_data=f"folderto:{folder_id}:0")])
@@ -6883,7 +7372,7 @@ async def handle_callback(client, callback: CallbackQuery):
         async with async_session() as db:
             folder = (await db.execute(owned_folder(folder_id, callback.from_user.id))).scalar_one_or_none()
             target = (await db.execute(owned_folder(target_id, callback.from_user.id))).scalar_one_or_none() if target_id else None
-            if folder is None or (target_id and target is None):
+            if folder is None or (target_id and (target is None or target.is_hidden)):
                 await callback.answer("کشو پیدا نشد.", show_alert=True)
                 return
             ancestor = target
@@ -6928,19 +7417,11 @@ async def handle_callback(client, callback: CallbackQuery):
                 await callback.answer("فایل پیدا نشد.", show_alert=True)
                 return
             
-            # Get folders
-            folders_result = await db.execute(
-                select(Folder).where(Folder.user_id == user.id).order_by(Folder.name)
-            )
-            folders = folders_result.scalars().all()
-            targets = [(folder, await folder_path(db, folder)) for folder in folders]
-        
-        if not folders:
-            await callback.answer("هنوز کشویی نداری؛ با /newfolder یکی بساز.", show_alert=True)
-            return
+            paths, _ = await drawer_paths(db, user)
+            targets = sorted(paths.items(), key=lambda x:x[1])
         
         page = min(max(page, 0), max(0, (len(targets) - 1) // PAGE_SIZE))
-        buttons = [[InlineKeyboardButton(f"🗃️ {path[:40]}", callback_data=f"moveto:{file_id}:{folder.id}")] for folder, path in targets[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+        buttons = [[InlineKeyboardButton(f"🗃️ {short_name(path)}", callback_data=f"moveto:{file_id}:{folder}")] for folder, path in targets[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
         if len(targets) > PAGE_SIZE:
             buttons.append(pagination_row(f"move:{file_id}", page, len(targets)))
         buttons.append([InlineKeyboardButton("📦 بیرون از کشو", callback_data=f"moveto:{file_id}:0")])
@@ -6959,7 +7440,7 @@ async def handle_callback(client, callback: CallbackQuery):
             file = result.scalar_one_or_none()
             if folder_id is not None:
                 folder = (await db.execute(owned_folder(folder_id, callback.from_user.id))).scalar_one_or_none()
-                if folder is None:
+                if folder is None or folder.is_hidden:
                     await callback.answer("کشو پیدا نشد.", show_alert=True)
                     return
             
@@ -6995,7 +7476,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id, timeout=60)
+            reply, action = await wait_for_input(client, chat, uid, prompt, timeout=60)
             
             if action == "cancel" or (reply and reply.text and reply.text.startswith("/cancel")):
                 await callback.message.edit(file_detail_text(file), reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id))
@@ -7030,54 +7511,36 @@ async def handle_callback(client, callback: CallbackQuery):
             await safe_delete(prompt)
             await safe_delete(reply)
     
-    elif data.startswith("delfile:"):
+    elif data.startswith(("delfile:", "confirmdelfile:")):
         file_id = int(data.split(":")[1])
-        
         async with async_session() as db:
-            result = await db.execute(owned_file(file_id, callback.from_user.id))
-            file = result.scalar_one_or_none()
-            
+            file = await db.scalar(owned_file(file_id, uid).where(File.is_hidden.is_(False)))
             if not file:
                 await callback.answer("فایل پیدا نشد.", show_alert=True)
                 return
-                
+            owner = await db.get(User, file.user_id)
             file_name = file.file_name
-        
-        # Ask for confirmation
-        await callback.message.edit(
-            f"🗑️ فایل «{display_filename(file_name)}» پاک بشه؟\nاین کار برگشت‌پذیر نیست.",
-            reply_markup=InlineKeyboardMarkup([
-                [
-                    InlineKeyboardButton("🗑️ حذف فایل", callback_data=f"confirmdelfile:{file_id}", style=enums.ButtonStyle.DANGER),
-                    InlineKeyboardButton("✖️ انصراف", callback_data=f"openfile:{file_id}"),
-                ]
-            ])
-        )
-        await callback.answer()
-        
-    elif data.startswith("confirmdelfile:"):
-        file_id = int(data.split(":")[1])
-        
-        async with async_session() as db:
-            result = await db.execute(owned_file(file_id, callback.from_user.id))
-            file = result.scalar_one_or_none()
-            
-            if not file:
-                await callback.answer("فایل پیدا نشد.", show_alert=True)
+            snapshot = (file_name, file.updated_at, file.public_hash, owner.delete_storage_files)
+            if data.startswith("delfile:"):
+                text = f"«{display_filename(file_name)}» از کمد حذف شود؟" + deletion_impact(owner, bool(file.public_hash))
+                await safe_edit(panel, text, reply_markup=keyboard(
+                    [request_button(callback, "file", (file.id, snapshot), "حذف از کمد", danger=True)],
+                    [button("انصراف", f"openfile:{file_id}")]))
+                await callback.answer()
                 return
-            
-            file_name = file.file_name
-            messages = await unreferenced_storage_messages(db, [file])
-            if messages:
-                channel_id, message_ids = next(iter(messages.items()))
-                if not await delete_from_storage_channel(message_ids, channel_id):
-                    await callback.answer("فایل از فضای ذخیره‌سازی پاک نشد؛ دوباره تلاش کن.", show_alert=True)
-                    return
-            for channel_id, message_ids in (await unreferenced_audio_variant_messages(db, [file])).items():
-                await delete_from_storage_channel(message_ids, channel_id)
+            if approved_file != snapshot:
+                await callback.answer("دوباره فایل را بررسی و حذف را تأیید کن.", show_alert=True)
+                return
+            if owner.delete_storage_files:
+                for channel_id, message_ids in (await unreferenced_storage_messages(db, [file])).items():
+                    if not await delete_from_storage_channel(message_ids, channel_id):
+                        await callback.answer("فایل از فضای ذخیره‌سازی پاک نشد. دوباره تلاش کن.", show_alert=True)
+                        return
+                for channel_id, message_ids in (await unreferenced_audio_variant_messages(db, [file])).items():
+                    await delete_from_storage_channel(message_ids, channel_id)
             await db.delete(file)
             await db.commit()
-        
+
         back_target = detail_back_targets.get(callback.from_user.id, "files:0")
         back_label = "↩️ نتایج جست‌وجو" if back_target.startswith("search:") else "↩️ فایل‌ها"
         await callback.message.edit(f"✅ فایل «{display_filename(file_name)}» حذف شد.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(back_label, callback_data=back_target), InlineKeyboardButton("🚪 منوی اصلی", callback_data="home")]]))
@@ -7104,7 +7567,7 @@ async def handle_callback(client, callback: CallbackQuery):
         await callback.answer()
         reply = None
         try:
-            reply, action = await wait_for_input(client, callback.message.chat.id, timeout=60)
+            reply, action = await wait_for_input(client, chat, uid, prompt, timeout=60)
             
             if action == "cancel" or (reply and reply.text and reply.text.startswith("/cancel")):
                 await render_folder_page(callback.message, callback.from_user.id, folder_id)
@@ -7156,27 +7619,13 @@ async def handle_callback(client, callback: CallbackQuery):
                 await callback.answer("کشو پیدا نشد.", show_alert=True)
                 return
             
-            folder_name = folder.name
-            
-        text = (
-            f"🗑 **حذف کشوی {folder_name}**\n\n"
-            "با محتواش چی کار کنیم؟\n"
-            "📁 نگه‌داشتن: فایل‌ها و زیرکشوها یه سطح بالاتر می‌رن.\n"
-            "🗑️ حذف کامل: همهٔ محتوا هم پاک می‌شه."
-        )
-        
-        await callback.message.edit(
-            text,
-            reply_markup=InlineKeyboardMarkup([
-                [
-                     InlineKeyboardButton("📁 نگه‌داشتن محتوا", callback_data=f"confirmdelfolder:{folder_id}:keep"),
-                ],
-                [InlineKeyboardButton("🗑️ حذف کامل", callback_data=f"confirmdelfolder:{folder_id}:delete")],
-                [InlineKeyboardButton("✖️ انصراف", callback_data=f"folder_actions:{folder_id}")]
-            ])
-        )
+            view = await folder_delete_view(db, folder, uid, panel.id)
+        if not view:
+            await callback.answer("این کشو یا یکی از زیرکشوهای آن پیش‌فرض یا پنهان است.", show_alert=True)
+            return
+        await safe_edit(panel, **view)
         await callback.answer()
-        
+
     elif data.startswith("confirmdelfolder:"):
         parts = data.split(":")
         folder_id = int(parts[1])
@@ -7191,6 +7640,9 @@ async def handle_callback(client, callback: CallbackQuery):
             
             if not folder:
                 await callback.answer("کشو پیدا نشد.", show_alert=True)
+                return
+            if not approved_folder or approved_folder != await folder_snapshot(db, folder):
+                await callback.answer("محتوای کشو را دوباره بررسی و حذف را تأیید کن.", show_alert=True)
                 return
             
             folder_name = folder.name
@@ -7225,7 +7677,7 @@ async def handle_callback(client, callback: CallbackQuery):
                 return
             
             result = await db.execute(
-                select(File).where(File.id == file_id, File.user_id == user.id)
+                select(File).where(File.id == file_id, File.user_id == user.id, File.is_hidden.is_(False))
             )
             file = result.scalar_one_or_none()
             
@@ -7233,18 +7685,30 @@ async def handle_callback(client, callback: CallbackQuery):
                 await callback.answer("فایل پیدا نشد.", show_alert=True)
                 return
             
-            # Generate public hash
-            file.public_hash = secrets.token_hex(16)
-            await db.commit()
-            await db.refresh(file)
+            created = not file.public_hash
+            if created:
+                if not approved_share:
+                    await safe_edit(callback.message,
+                        f"«{display_filename(file.file_name)}»\nهرکس لینک عمومی را داشته باشد می‌تواند این فایل را ببیند و دانلود کند. لینک تا لغو دسترسی فعال است.",
+                        reply_markup=keyboard([request_button(callback, "publish", file_id, "تأیید ساخت لینک عمومی", danger=True)],
+                                              [button("انصراف", f"filemore:{file_id}")]))
+                    await callback.answer()
+                    return
+                file.public_hash = secrets.token_hex(16)
+                file.public_expires_at = file.public_view_limit = None
+                file.public_allow_download = True
+                file.public_password_hash = None
+                file.public_view_count = 0
+                await db.commit()
+                await db.refresh(file)
             
-            public_url = f"{settings.web_base_url}/api/stream/s/{file.public_hash}"
+            public_url = f"{settings.web_base_url}/s/{file.public_hash}"
         
         await callback.message.edit(
             f"{file_detail_text(file)}\n\n🔗 **لینک عمومی**\n{public_url}",
             reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id),
         )
-        await callback.answer("لینک عمومی ساخته شد.")
+        await callback.answer("لینک عمومی ساخته شد." if created else "")
     
     elif data.startswith("unsharefile:"):
         file_id = int(data.split(":")[1])
@@ -7261,7 +7725,7 @@ async def handle_callback(client, callback: CallbackQuery):
                 return
             
             result = await db.execute(
-                select(File).where(File.id == file_id, File.user_id == user.id)
+                select(File).where(File.id == file_id, File.user_id == user.id, File.is_hidden.is_(False))
             )
             file = result.scalar_one_or_none()
             
@@ -7273,7 +7737,18 @@ async def handle_callback(client, callback: CallbackQuery):
                 await callback.message.edit(file_detail_text(file), reply_markup=file_detail_keyboard_for_user(file, callback.from_user.id))
                 return
             
+            if approved_revoke is None:
+                await safe_edit(panel, f"لینک عمومی «{display_filename(file.file_name)}» لغو شود؟\nاین لینک برای همه از کار می‌افتد. فایل در کمد می‌ماند.",
+                    reply_markup=keyboard([request_button(callback, "revoke", (file_id, file.public_hash), "لغو لینک عمومی", danger=True)],
+                                          [button("انصراف", f"filemore:{file_id}")]))
+                await callback.answer()
+                return
+            if approved_revoke != file.public_hash:
+                await callback.answer("لینک تغییر کرده است. دوباره بررسی کن.", show_alert=True)
+                return
             file.public_hash = None
+            file.public_view_count = 0
+            file.public_password_hash = file.public_expires_at = file.public_view_limit = None
             await db.commit()
             await db.refresh(file)
         await callback.message.edit(
@@ -7331,6 +7806,58 @@ async def file_command(client, message: Message):
     await reply_to_request(message, text, reply_markup=file_detail_keyboard(file))
 
 
+async def folder_tree(db, folder):
+    rows = (await db.execute(select(Folder.id, Folder.parent_id).where(Folder.user_id == folder.user_id))).all()
+    children = {}
+    for fid, parent in rows:
+        children.setdefault(parent, []).append(fid)
+    found, stack = set(), [folder.id]
+    while stack:
+        fid = stack.pop()
+        if fid not in found:
+            found.add(fid)
+            stack.extend(children.get(fid, []))
+    return found
+
+
+def deletion_impact(owner, shared):
+    impact = ("نسخه‌های بدون استفاده از کانال هم حذف می‌شوند." if owner.delete_storage_files
+              else "نسخه‌های کانال باقی می‌مانند.")
+    if shared:
+        impact += " لینک‌های عمومی این فایل‌ها از کار می‌افتند."
+    return "\n" + impact + " حذف برگشت‌پذیر نیست."
+
+
+async def folder_snapshot(db, folder):
+    tree = await folder_tree(db, folder)
+    if await db.scalar(select(Folder.id).where(Folder.id.in_(tree), or_(Folder.is_default, Folder.is_hidden)).limit(1)):
+        return None
+    files = (await db.execute(select(File.id, File.public_hash, File.pending_review, File.is_hidden)
+                             .where(File.folder_id.in_(tree), File.user_id == folder.user_id))).all()
+    if any(f.is_hidden and not f.pending_review for f in files):
+        return None
+    owner = await db.get(User, folder.user_id)
+    return (await folder_path(db, folder), folder.parent_id, tree, set(files), owner.delete_storage_files)
+
+
+async def folder_delete_view(db, folder, uid, panel_id=None):
+    snapshot = await folder_snapshot(db, folder)
+    if not snapshot:
+        return None
+    path, _, tree, files, _ = snapshot
+    owner = await db.get(User, folder.user_id)
+    text = (f"حذف «{escape_markdown(path)}»؟\n{to_persian_digits(len(tree)-1)} زیرکشو و {to_persian_digits(len(files))} فایل\n"
+            "با نگه‌داشتن محتوا، فایل‌ها و زیرکشوها یک سطح بالاتر می‌روند.\n"
+            "با حذف کامل، همهٔ این موارد از کمد حذف می‌شوند." + deletion_impact(owner, any(f.public_hash for f in files)))
+
+    def choice(mode, label):
+        token = requests.add(uid, uid, "folder", (folder.id, mode, snapshot), panel_id)
+        return button(label, f"approve:folder:{token}", danger=mode == "delete")
+
+    return dict(text=text, reply_markup=keyboard([choice("keep", "حذف کشو و نگه‌داشتن محتوا")],
+        [choice("delete", "حذف کامل")], [button("انصراف", f"folder_actions:{folder.id}" if panel_id else "canceldel")]))
+
+
 @tg_client.on_message(filters.command("deletefolder") & filters.private)
 @react_to_request("👀")
 async def deletefolder_command(client, message: Message):
@@ -7368,16 +7895,9 @@ async def deletefolder_command(client, message: Message):
     if not folder:
         await reply_to_request(message, f"❌ کشوی «{folder_name}» پیدا نشد.")
         return
-    
-    # Show confirmation
-    await reply_to_request(message,
-        f"🗑 حذف کشوی «{folder_name}»؟\n\n"
-        "محتوا بمونه یا همه‌چیز پاک بشه؟",
-        reply_markup=InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("📁 نگه‌داشتن محتوا", callback_data=f"confirmdelfolder:{folder.id}:keep"),
-            ],
-            [InlineKeyboardButton("🗑️ حذف کامل", callback_data=f"confirmdelfolder:{folder.id}:delete")],
-            [InlineKeyboardButton("✖️ انصراف", callback_data="canceldel")],
-        ])
-    )
+    async with async_session() as db:
+        view = await folder_delete_view(db, folder, message.from_user.id)
+    if not view:
+        await reply_to_request(message, "حذف این کشو در ربات در دسترس نیست.")
+        return
+    await reply_to_request(message, view["text"], reply_markup=view["reply_markup"])

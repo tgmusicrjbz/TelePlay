@@ -125,19 +125,23 @@ async def configure_main_client(c) -> None:
         private_commands = [
             BotCommand("start", "باز کردن منوی اصلی"),
             BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد"),
-            BotCommand("clear", "پاک‌سازی گفت‌وگوی خصوصی با ربات"),
-            BotCommand("target", "انتخاب محل ذخیرهٔ فایل بعدی"),
+            BotCommand("search", "جست‌وجو در کمد"),
+            BotCommand("myfiles", "مرور فایل‌ها"),
+            BotCommand("target", "انتخاب مقصد فایل‌های بعدی"),
             BotCommand("tts", "ساخت صدا از متن"),
             BotCommand("stt", "استخراج متن از صدا"),
             BotCommand("link", "لینک پخش و دانلود فایل ریپلای‌شده"),
+            BotCommand("cancel", "لغو درخواست جاری"),
             BotCommand("help", "نمایش راهنمای استفاده"),
         ]
         group_commands = [
             BotCommand("komod", "باز کردن منوی گروه"),
+            BotCommand("gplaylist", "پلی‌لیست‌های گروه"),
             BotCommand("save", "ذخیرهٔ پیام ریپلای‌شده در کمد خودت"),
             BotCommand("tts", "تبدیل متن ریپلای‌شده به صدا"),
             BotCommand("stt", "تبدیل صوت یا ویدیوی ریپلای‌شده به متن"),
             BotCommand("link", "لینک فایل ریپلای‌شده"),
+            BotCommand("cancel", "لغو درخواست خودم"),
         ]
         try:
             await asyncio.to_thread(_enable_guest_queries, settings.telegram_bot_token)
@@ -150,7 +154,7 @@ async def configure_main_client(c) -> None:
             try:
                 await asyncio.wait_for(c.set_chat_menu_button(
                     menu_button=MenuButtonWebApp(
-                        text="🗄️ باز کردن کمد",
+                        text="باز کردن کمد",
                         web_app=WebAppInfo(url=web_url),
                     )
                 ), timeout=20)
@@ -161,17 +165,13 @@ async def configure_main_client(c) -> None:
         if hasattr(c, "set_bot_name"):
             await asyncio.wait_for(c.set_bot_name("🗂 کمد | درایو ابری تلگرام"), timeout=20)
             await asyncio.wait_for(c.set_bot_info_short_description(
-                "فایلات رو کشوبندی کن، فیلم و موزیکاتو بدون نیاز به دانلود استریم کن و همه‌چیز رو منظم نگه دار! 📦✨"
+                "فایل، متن یا لینک بفرست. در کمد مرتب کن، جست‌وجو کن و پخش کن."
             ), timeout=20)
             await asyncio.wait_for(c.set_bot_info_description(
-                "به کُمُد 🗄 خوش اومدی!\n"
-                "کمد، درایو ابری و پخش‌کننده شخصی شما روی تلگرامه تا فایل‌هاتون هیچ‌وقت گم نشن.\n\n"
-                "توی کمد چه کارهایی می‌تونی بکنی؟\n"
-                "🗃 کِشوبندی و نظم: ساخت کشوها و زیرکشوها برای هر نوع فایل\n"
-                "🎬 استریم اختصاصی: تماشای مستقیم فیلم‌ها و پخش آهنگ‌ها بدون اتلاف حافظه\n"
-                "🔍 جست‌وجوی تیزبین: پیدا کردن آنی فایل‌ها بر اساس نام یا نوع (فیلم، سند، عکس، صوت)\n"
-                "🌐 نسخه وب: دسترسی سریع و راحت روی مرورگر و کامپیوتر\n"
-                "👈 دکمه Start (شروع) رو بزن تا در کمدت باز بشه!"
+                "به کمد خوش آمدی!\n\n"
+                "فایل، متن یا لینک را همین‌جا بفرست. برای ذخیرهٔ پیام قبلی، در پاسخ به آن /save بفرست.\n\n"
+                "با «باز کردن کمد» به فایل‌ها، کشوها و پلی‌لیست‌ها دسترسی داری. "
+                "برای جست‌وجو در چت /search و برای دیدن ابزارها /start را بفرست."
             ), timeout=20)
     except Exception as error:
         logger.warning("Could not update Telegram bot commands/profile: %s", error)

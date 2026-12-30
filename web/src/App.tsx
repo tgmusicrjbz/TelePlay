@@ -26,6 +26,7 @@ const FileDetailsSheet = lazy(() => import('./components/FileDetailsSheet'));
 const FileAIToolsModal = lazy(() => import('./components/FileAIToolsModal'));
 const PublicSharePage = lazy(() => import('./components/PublicSharePage'));
 const FileBrowser = lazy(() => import('./components/FileBrowser'));
+const BotInbox = lazy(() => import('./components/BotInbox'));
 const GroupCabinetPage = lazy(() => import('./components/GroupCabinetPage'));
 
 // Only the route can hold startup open. A background overlay (for example
@@ -108,6 +109,10 @@ function AuthCallback() {
     );
 }
 
+function telegramLaunchPath() {
+    return new URLSearchParams(window.location.search).get('bot_inbox') === '1' ? '/?bot_inbox=1' : '/';
+}
+
 function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
     const [ready, setReady] = useState(() => Boolean(localStorage.getItem('access_token')));
     const [pendingInitData,setPendingInitData]=useState<string|null>(null);
@@ -185,7 +190,7 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
                 localStorage.setItem('komod-telegram-init-data', identity.initData);
                 localStorage.removeItem('komod-manual-account');
                 localStorage.removeItem('komod-active-workspace');
-                if (!cancelled) window.location.replace('/');
+                if (!cancelled) window.location.replace(telegramLaunchPath());
             } catch {
                 if (!cancelled) setReady(true);
             } finally {
@@ -223,7 +228,7 @@ function TelegramWebAppBootstrap({ children }: { children: React.ReactNode }) {
             localStorage.setItem('komod-telegram-init-data',pendingInitData);
             localStorage.removeItem('komod-manual-account');
             twoFactorPending.current=false;
-            window.location.replace('/');
+            window.location.replace(telegramLaunchPath());
         }catch(error:any){setTelegramOtpError(error?.response?.data?.detail||'کد تأیید درست نیست.')}
         finally{setTelegramOtpBusy(false)}
     };
@@ -634,6 +639,10 @@ function StorageChannelOnboarding({visible}:{visible:boolean}){
 
 function WorkspaceEntry() {
     const [params] = useSearchParams();
+    const navigate = useNavigate();
+    if (params.get('bot_inbox') === '1') {
+        return <Suspense fallback={<LazyFallback/>}><BotInbox close={() => navigate('/', {replace:true})}/></Suspense>;
+    }
     const raw = params.get('group_cabinet');
     const chatId = raw ? Number(raw) : NaN;
     if (Number.isSafeInteger(chatId) && chatId < 0) {

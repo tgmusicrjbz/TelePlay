@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from ..bot_ui import group_menu_keyboard
 
 from .. import telegram
 from ..database import get_db
@@ -172,11 +172,7 @@ async def update_group(chat_id: int, payload: GroupSettingsUpdate, _: User = Dep
             await telegram.tg_client.send_message(
                 chat_id,
                 "✅ اتصال این گروه توسط مدیر کمد تأیید شد. ابزارهای فعال از حالا قابل استفاده‌اند.",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🎙️ متن به صدا", callback_data="grpmenu:tts"), InlineKeyboardButton("📝 صوت به متن", callback_data="grpmenu:stt")],
-                    [InlineKeyboardButton("🔗 دریافت لینک", callback_data="grpmenu:link"), InlineKeyboardButton("📩 ارسال خصوصی", callback_data="grpmenu:private")],
-                    [InlineKeyboardButton("💡 راهنما", callback_data="grpmenu:guide"), InlineKeyboardButton("⚙️ مدیریت خصوصی", callback_data="grpmenu:settings")],
-                ]),
+                reply_markup=group_menu_keyboard(),
             )
         except Exception:
             pass
