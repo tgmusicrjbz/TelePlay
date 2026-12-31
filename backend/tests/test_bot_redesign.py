@@ -87,6 +87,26 @@ class SpeechReportTests(unittest.IsolatedAsyncioTestCase):
             await bot.stt_status_command(None, msg)
             self.assertNotIn("Gemini", msg.reply.await_args.args[0])
 
+    async def test_stt_progress_is_readable_in_telegram(self):
+        from app.stt_diagnostics import format_report, public_speech_status, snapshot
+        from pyrogram.parser.html import HTML
+
+        status = dict(id="abc1234567", state="transcribing", progress=57,
+                      created_at="2026-12-31T00:00:00")
+        text = public_speech_status(status, tts=False)
+        parsed = await HTML(None).parse(text)
+        self.assertIn("📝 در حال تبدیل صدا به متن\nپیشرفت کل  ۵۷٪", parsed["message"])
+        self.assertEqual(parsed["message"].count("▰"), 5)
+        self.assertEqual(parsed["message"].count("▱"), 5)
+        status["state"] = "downloading"
+        report = format_report(snapshot(status, {"download": 80}))
+        self.assertIn("دریافت فایل  <b>۸۰٪", report)
+        self.assertNotIn("۵۷٪", report)
+        for state in ("queued", "done", "cancelled", "error"):
+            status["state"] = state
+            self.assertNotIn("٪", public_speech_status(status, tts=False))
+            self.assertNotIn("▰", format_report(snapshot(status, {})))
+
     async def test_live_status_groups_parallel_parts_and_hides_details_from_users(self):
         from app.stt_diagnostics import format_report, public_speech_status, snapshot
 

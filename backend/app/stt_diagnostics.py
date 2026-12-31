@@ -118,27 +118,48 @@ def _stage(stage: str) -> str:
     return escape(stage)
 
 
+def _stt_progress(state: str, progress: int | None, *, download: int | None = None,
+                  compact: bool = False) -> str:
+    if state == "queued":
+        return "⏳ <b>در صف تبدیل صدا به متن</b>"
+    title = {
+        "downloading": "📥 در حال دریافت صدا",
+        "saving": "📄 در حال آماده‌سازی متن",
+    }.get(state, "📝 در حال تبدیل صدا به متن")
+    downloading = state == "downloading" and download is not None
+    value = download if downloading else progress
+    if value is None:
+        return f"<b>{title}</b>"
+    value = max(0, min(100, int(value)))
+    if compact:
+        return f"<b>{title}  ·  {_number(value)}٪</b>"
+    filled = value // 10
+    bar = "▰" * filled + "▱" * (10 - filled)
+    label = "دریافت فایل" if downloading else "پیشرفت کل"
+    return f"<b>{title}</b>\n{label}  <b>{_number(value)}٪</b>  <code>{bar}</code>"
+
+
 def format_report(info: dict, *, history: bool = False, compact: bool = False) -> str:
     """Admin-only Telegram view. Keep the live message stable and history opt-in."""
     state = info["state"]
     running = state not in {"done", "error", "cancelled", "queued"}
-    heading = {
-        "queued": "⏳ در صف رونویسی", "done": "✅ متن آماده است",
-        "error": "❌ رونویسی ناموفق بود", "cancelled": "⏹ رونویسی لغو شد",
-        "downloading": "📥 دریافت صدا", "saving": "📤 آماده‌سازی خروجی",
-    }.get(state, "🎙 در حال رونویسی")
     if info.get("delivery_failed"):
-        heading = "⚠️ متن آماده شد، ارسال به تلگرام ناموفق بود"
-    if running:
-        progress = info.get("download") if state == "downloading" else None
-        heading += f"  {_number(info['progress'] if progress is None else progress)}٪"
+        heading = "⚠️ <b>متن آماده شد، ارسال به تلگرام ناموفق بود</b>"
+    elif running or state == "queued":
+        heading = _stt_progress(state, info["progress"], download=info.get("download"), compact=compact)
+    else:
+        heading = {
+            "done": "✅ <b>متن آماده است</b>",
+            "error": "❌ <b>تبدیل صدا به متن ناموفق بود</b>",
+            "cancelled": "⏹️ <b>تبدیل صدا به متن لغو شد</b>",
+        }[state]
 
     identifier = f"<code>#{escape(info['id'])}</code>"
-    lines = [f"<b>{heading}</b>"]
+    lines = [heading]
     if compact:
         lines.append(f"{_duration(info['elapsed'])}  ·  {identifier}")
     elif info["total"] and state != "queued":
-        lines.append(f"{_number(info['completed'])} از {_number(info['total'])} قطعه آماده")
+        lines.append(f"🧩 {_number(info['completed'])} از {_number(info['total'])} قطعه آماده")
     events = info["events"]
     if running and not compact:
         # Parallel segments frequently share the same model, phase and start time.
@@ -151,7 +172,7 @@ def format_report(info: dict, *, history: bool = False, compact: bool = False) -
             for (stage, elapsed), parts in groups.items():
                 label = "قطعهٔ " if len(parts) == 1 else "قطعه‌های "
                 label += "، ".join(_number(p) for p in sorted(parts))
-                lines.append(f"<b>{label}</b>  ·  {_duration(elapsed)}")
+                lines.append(f"⏳ <b>{label}</b>  ·  {_duration(elapsed)}")
                 lines.append(stage)
         elif events and not events[-1]["reason"] and events[-1]["stage"] not in {
             "تکمیل قطعه", "دریافت فایل از تلگرام", "ذخیره در کمد",
@@ -167,18 +188,19 @@ def format_report(info: dict, *, history: bool = False, compact: bool = False) -
             title += f" در قطعهٔ {_number(issue['part'])}"
         if not compact:
             lines.append("")
-        lines.append(f"<b>{title}</b>  ·  {escape(issue['reason'])}")
+        lines.append(f"⚠️ <b>{title}</b>\n{escape(issue['reason'])}")
         lines.append(_stage(issue["stage"]))
     elif state == "error":
         lines.append("علت دقیق ثبت نشده است.")
 
     if not compact:
-        lines.extend(["", f"زمان کل  <b>{_duration(info['elapsed'])}</b>"])
+        time_label = "زمان سپری‌شده" if running or state == "queued" else "زمان کل"
+        lines.extend(["", f"⏱️ {time_label}  <b>{_duration(info['elapsed'])}</b>"])
         if state != "queued" and (info.get("queue") or 0) >= 1:
-            lines.append(f"انتظار در صف  {_duration(info['queue'])}")
+            lines.append(f"⏳ انتظار در صف  {_duration(info['queue'])}")
         if info["audio"]:
-            lines.append(f"مدت صدا  {_duration(info['audio'])}")
-        lines.append(f"شناسه  {identifier}")
+            lines.append(f"🎧 مدت صدا  {_duration(info['audio'])}")
+        lines.append(f"🔖 شناسه  {identifier}")
 
     if history:
         rows = []
@@ -189,7 +211,7 @@ def format_report(info: dict, *, history: bool = False, compact: bool = False) -
             detail = f" — {escape(event['reason'])}" if event["reason"] else ""
             rows.append(f"{_duration(event['offset'])}  ·  {part}{_stage(event['stage'])}{detail}")
         if rows:
-            lines.extend(["", "<b>آخرین مراحل از شروع درخواست</b>", *rows[-8:]])
+            lines.extend(["", "📋 <b>آخرین مراحل از شروع درخواست</b>", *rows[-8:]])
     return "\n".join(lines)
 
 
@@ -203,6 +225,8 @@ def public_speech_status(status: dict, *, tts: bool) -> str:
     action = "ساخت صدا" if tts else "رونویسی"
     if state in {"error", "cancelled"}:
         return f"❌ <b>{action} ناموفق بود</b>" if state == "error" else f"⏹ <b>{action} لغو شد</b>"
+    if not tts:
+        return _stt_progress(state, status.get("progress"))
     label = {
         "paused": "⏸ متوقف شد", "downloading": "📥 دریافت صدا",
         "saving": "📄 آماده‌سازی متن", "uploading": "📤 ارسال صدا",

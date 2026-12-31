@@ -2507,13 +2507,13 @@ async def stt_status_command(client, message: Message):
 
     text = format_report(reports[0], history=bool(requested))
     if len(reports) > 1:
-        text += "\n\n<b>درخواست‌های دیگر</b>"
+        text += "\n\n🗂️ <b>درخواست‌های دیگر</b>"
         for item in reports[1:]:
             card = format_report(item, compact=True)
             if len(text) + len(card) + 2 <= 4000:
                 text += "\n\n" + card
     if not requested:
-        text += f"\n\nجزئیات مراحل  <code>/sttstatus {reports[0]['id']}</code>"
+        text += f"\n\n🔎 جزئیات مراحل\n<code>/sttstatus {reports[0]['id']}</code>"
     await reply_to_request(message, text, parse_mode=enums.ParseMode.HTML)
 
 

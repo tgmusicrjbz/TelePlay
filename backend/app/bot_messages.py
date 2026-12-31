@@ -50,7 +50,7 @@ BOT_MESSAGE_DEFINITIONS = (
     BotMessageDefinition("file_link_not_found", "پیدا نشدن فایل برای لینک", "لینک فایل", "فایل پیام اصلی در تلگرام در دسترس نیست یا حذف شده است."),
     BotMessageDefinition("file_links_private", "تحویل لینک فایل در ربات", "لینک فایل", "🔗 **{title}**", ("title",)),
     BotMessageDefinition("file_links_group", "تحویل لینک فایل در گروه", "لینک فایل", "🔗 **{title}**", ("title",)),
-    BotMessageDefinition("stt_queued", "ثبت درخواست صوت به متن", "متن و صدا", "⏳ **در صف رونویسی**{queue_note}", ("queue_note",)),
+    BotMessageDefinition("stt_queued", "ثبت درخواست صوت به متن", "متن و صدا", "⏳ **در صف تبدیل صدا به متن**{queue_note}", ("queue_note",)),
     BotMessageDefinition("group_stt_output_caption", "متن زیر خروجی صوت به متن در گروه", "گروه‌ها", "{title}", ("title",)),
     BotMessageDefinition("folder_name_required", "نبودن نام کشو", "کشوها", "اسم کشو رو بعد از دستور بنویس؛ نمونه: `/newfolder فیلم‌ها`."),
     BotMessageDefinition("folder_name_invalid", "نام نامعتبر کشو", "کشوها", "اسم کشو باید بین ۱ تا ۲۵۵ نویسه باشه."),
