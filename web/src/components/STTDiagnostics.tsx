@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, ChevronDown, RefreshCw } from 'lucide-react';
+import { Activity, AlertCircle, CheckCircle2, ChevronDown, Clock3, RefreshCw, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { toPersianDigits } from '../lib/uiText';
 
@@ -27,12 +27,20 @@ export function ReportRow({ item }: { item: Report }) {
     const running = !labels[item.state];
     const pending = running || item.state === 'queued';
     const stale = pending && item.idle >= 60;
+    const StatusIcon = item.state === 'error' ? AlertCircle : item.state === 'done' ? CheckCircle2 :
+        item.state === 'cancelled' ? XCircle : item.state === 'queued' ? Clock3 : Activity;
+    const statusColor = item.state === 'error' ? 'text-red-300' :
+        item.state === 'done' ? 'text-emerald-300' : 'text-primary-200';
+    const lastIsIssue = last && item.last_issue && last.stage === item.last_issue.stage &&
+        last.part === item.last_issue.part && last.reason === item.last_issue.reason;
     return <details className="group rounded-xl bg-dark-950/50 text-xs leading-6">
         <summary className="flex cursor-pointer list-none items-center gap-2 p-3 [&::-webkit-details-marker]:hidden">
             <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2">
-                    <strong className={item.state === 'error' ? 'text-red-300' : 'text-primary-200'}>
-                        {labels[item.state] || 'در حال اجرا'} · {digits(item.progress)}٪
+                    <strong className={'inline-flex items-center gap-1.5 ' + statusColor}>
+                        <StatusIcon className="h-3.5 w-3.5" aria-hidden="true"/>
+                        {labels[item.state] || 'در حال اجرا'}
+                        {running && (' · ' + digits(item.state === 'downloading' ? item.download ?? item.progress : item.progress) + '٪')}
                     </strong>
                     <bdi dir="ltr" className="font-mono text-dark-400">#{item.id}</bdi>
                     <span className="text-dark-300">{seconds(item.elapsed)}</span>
@@ -42,14 +50,12 @@ export function ReportRow({ item }: { item: Report }) {
                         })}
                     </time>}
                 </div>
-                {last && <div className="break-words text-dark-100">{stepLabel(last)}</div>}
-                {item.state === 'downloading' && item.download != null &&
-                    <div className="text-primary-200">دریافت فایل {digits(item.download)}٪</div>}
-                {pending && <div className={stale ? 'text-amber-300' : 'text-dark-400'}>
+                {running && last && !lastIsIssue && <div className="break-words text-dark-100">{stepLabel(last)}</div>}
+                {stale && <div className="text-amber-300">
                     {seconds(item.idle)} بدون تغییر مرحله
                 </div>}
                 {item.last_issue && <div className="break-words text-amber-300">
-                    آخرین مشکل · {stepLabel(item.last_issue)} · <bdi>{item.last_issue.reason}</bdi>
+                    {item.state === 'error' ? 'علت خطا' : 'آخرین مشکل'} · {stepLabel(item.last_issue)} · <bdi>{item.last_issue.reason}</bdi>
                 </div>}
             </div>
             <ChevronDown className="h-4 w-4 shrink-0 text-dark-400 group-open:rotate-180"/>
@@ -92,12 +98,11 @@ export default function STTDiagnostics({userId}: {userId: number}) {
         <button type="button" className="flex min-h-10 w-full items-center gap-2 text-start text-sm font-semibold"
             aria-expanded={open} onClick={() => setOpen(value => !value)}>
             <Activity className="h-4 w-4 text-primary-300"/>پایش تبدیل صدا به متن
-            <span className="text-xs text-dark-400">مدیر</span>
             <ChevronDown className={'ms-auto h-4 w-4 ' + (open ? 'rotate-180' : '')}/>
         </button>
         {open && <div className="mt-2 space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs text-dark-300">
-                <span>درخواست‌های اخیر همهٔ کاربران · بدون نام و محتوا</span>
+                <span>درخواست‌های اخیر</span>
                 <button type="button" aria-label="به‌روزرسانی گزارش" className="btn-icon shrink-0"
                     disabled={reports.isFetching} onClick={() => void reports.refetch()}>
                     <RefreshCw className={'h-4 w-4 ' + (reports.isFetching ? 'animate-spin' : '')}/>

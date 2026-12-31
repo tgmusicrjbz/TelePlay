@@ -270,7 +270,10 @@ def test_old_error_report_never_discloses_telegram_message_id():
         "created_at": "2026-12-30T23:54:54", "finished_at": "2026-12-30T23:54:54.300",
         "message": "The message 987654 doesn't contain any downloadable media",
     }, {})
-    assert "تلگرام" in format_report(report)
+    rendered = format_report(report)
+    assert rendered.count("پیام تلگرام رسانهٔ قابل دانلود ندارد") == 1
+    assert "۰٫۳ ثانیه" in rendered
+    assert "۱۰٪" not in rendered
     assert report["queue"] is None and report["elapsed"] == 0.3
     assert "987654" not in json.dumps(report)
 

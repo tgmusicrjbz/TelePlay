@@ -30,9 +30,6 @@ REASONS = {
     "پاسخ خالی": "پاسخ خالی",
 }
 
-STATES = {"done": "تکمیل شد", "cancelled": "لغو شد", "error": "خطا", "queued": "در صف"}
-
-
 def failure_reason(error: Exception) -> str:
     cause = error.__cause__ or error
     status = getattr(error, "status", None) or getattr(cause, "status", None)
@@ -93,29 +90,48 @@ def snapshot(status: dict, trace: dict) -> dict:
 
 
 def format_report(info: dict, limit: int = 5) -> str:
-    def label(event):
-        prefix = f"قطعهٔ {event['part']} · " if event["part"] else ""
-        return prefix + event["stage"] + (" · " + event["reason"] if event["reason"] else "")
+    def number(value: int | float) -> str:
+        return f"{value:g}".translate(str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫"))
 
-    state = STATES.get(info["state"], "در حال اجرا")
-    lines = [f"تبدیل صدا · {state} · {info['progress']}٪",
-             f"کل {info['elapsed']} ثانیه"]
-    if info.get("queue") is not None:
-        lines[-1] += f" · صف {info['queue']} ثانیه"
+    def label(event: dict) -> str:
+        prefix = f"قطعهٔ {number(event['part'])} · " if event["part"] else ""
+        detail = f" — {event['reason']}" if event["reason"] else ""
+        return prefix + event["stage"] + detail
+
+    state = info["state"]
+    status = {
+        "queued": "⏳ در صف", "done": "✅ متن آماده است",
+        "error": "⚠️ تبدیل ناموفق بود", "cancelled": "⏹ لغو شد",
+        "downloading": "📥 دریافت صدا", "saving": "💾 ذخیرهٔ متن",
+    }.get(state, "🎙 در حال رونویسی")
+    pending = state not in {"done", "error", "cancelled"}
+    if pending and state != "queued":
+        progress = info.get("download") if state == "downloading" else None
+        status += f" · {number(info['progress'] if progress is None else progress)}٪"
+    timing = [f"زمان کل {number(info['elapsed'])} ثانیه"]
+    if info.get("queue"):
+        timing.append(f"صف {number(info['queue'])} ثانیه")
     if info["audio"]:
-        lines[-1] += f" · صوت {info['audio']} ثانیه"
-    if info["state"] == "downloading" and info.get("download") is not None:
-        lines.append(f"دریافت فایل {info['download']}٪")
+        timing.append(f"طول صوت {number(info['audio'])} ثانیه")
+
+    lines = [f"{status}  ·  #{info['id']}", " · ".join(timing)]
     if info["total"]:
-        lines.append(f"قطعه‌های کامل {info['completed']} از {info['total']}")
-    if info["active"] and info["state"] not in STATES:
+        lines.append(f"قطعه‌ها {number(info['completed'])} از {number(info['total'])}")
+    if pending:
         for part, stage in info["active"].items():
             elapsed = info.get("active_seconds", {}).get(part)
-            lines.append(f"قطعهٔ {part} · {stage}" + (f" · {elapsed} ثانیه" if elapsed is not None else ""))
-    if info["state"] not in {"done", "error", "cancelled"}:
-        lines.append(f"از آخرین تغییر {info['idle']} ثانیه")
-    for event in info["events"][-limit:]:
-        lines.append(f"+{event['offset']} ثانیه · {label(event)}")
-    if info["last_issue"]:
-        lines.append("آخرین مشکل · " + label(info["last_issue"]))
-    return "\n".join(lines) + "\n#" + info["id"]
+            detail = f" · {number(elapsed)} ثانیه" if elapsed is not None else ""
+            lines.append(f"قطعهٔ {number(int(part))} · {stage}{detail}")
+        if info["idle"] >= 60:
+            lines.append(f"⌛ {number(info['idle'])} ثانیه بدون تغییر مرحله")
+
+    issue = info.get("last_issue")
+    if issue:
+        lines += ["", f"{'علت خطا' if state == 'error' else 'آخرین مشکل'} · {label(issue)}"]
+    events = [event for event in info["events"] if not issue or
+              (event["stage"], event["part"], event["reason"]) != (issue["stage"], issue["part"], issue["reason"])]
+    if not pending and events and events[-1]["stage"] in {"متن آماده است", "متن ذخیره شد"}:
+        events.pop()
+    if events and limit > 0:
+        lines += ["", *[f"• {label(event)} · +{number(event['offset'])} ثانیه" for event in events[-limit:]]]
+    return "\n".join(lines)

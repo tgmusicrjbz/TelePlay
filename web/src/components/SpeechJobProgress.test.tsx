@@ -10,7 +10,7 @@ describe('SpeechJobProgress', () => {
 
         expect(screen.getByText('۱۰۰٪')).toBeInTheDocument();
         rerender(<SpeechJobProgress progress={-5} state="error" />);
-        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
-        expect(screen.getByRole('progressbar').firstElementChild).toHaveClass('bg-red-500');
+        expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+        expect(screen.getByText('ناموفق')).toBeVisible();
     });
 });

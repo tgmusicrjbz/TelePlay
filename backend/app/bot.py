@@ -2486,7 +2486,7 @@ async def tts_command(client, message: Message, *, output_mode=None):
         request_message_id=message.id, bot_review=review,
     )
     position = await tts_queue.enqueue(job)
-    queue_note = f"\nنوبت {to_persian_digits(str(position))} در صف" if position > 1 else ""
+    queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
     await reply_to_request(message, await bot_message("tts_queued", queue_note=queue_note))
 
 
@@ -2496,8 +2496,11 @@ async def stt_status_command(client, message: Message):
             or message.chat.id != message.from_user.id):
         return
     reports = await stt_queue.processor.recent(5)
-    text = "\n\n".join(format_report(item, 3) for item in reports)
-    await reply_to_request(message, text[:4000] or "گزارش تازه‌ای از تبدیل صدا وجود ندارد.",
+    text = "گزارش تازه‌ای از تبدیل صدا وجود ندارد."
+    if reports:
+        entries = "\n\n──────────\n\n".join(format_report(item, 3) for item in reports)
+        text = f"📝 گزارش صدا به متن\n\n{entries}"
+    await reply_to_request(message, text[:4000],
                            parse_mode=enums.ParseMode.DISABLED)
 
 
@@ -2608,7 +2611,7 @@ async def stt_command(client, message: Message, source_message: Message | None =
         bot_review=speech_review.review_options(options, preferences,source=replied,media=media,existing=source is not None),
     )
     position = await stt_queue.enqueue(job)
-    queue_note = f"\nنوبت {to_persian_digits(str(position))} در صف" if position > 1 else ""
+    queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
     sent = await reply_to_request(message, await bot_message("stt_queued", queue_note=queue_note))
     watch_admin_stt(job, sent)
 
@@ -2917,7 +2920,7 @@ async def group_tts_command(client, message: Message, source_message: Message | 
         await reply_to_request(message, "❌ ساخت صدا در صف قرار نگرفت؛ کمی بعد دوباره تلاش کن.")
         return
     if position > 1:
-        await status_message.edit(await bot_message("tts_queued", queue_note=f" نوبت {to_persian_digits(str(position))} در صف."))
+        await status_message.edit(await bot_message("tts_queued", queue_note=f" · نوبت {to_persian_digits(str(position))}"))
 
 
 @tg_client.on_message(filters.command("stt") & filters.group)
@@ -3000,7 +3003,7 @@ async def group_stt_command(client, message: Message, source_message: Message | 
         job.status_message_id = status_message.id
         position = await stt_queue.enqueue(job)
         if position > 1:
-            await status_message.edit(await bot_message("stt_queued", queue_note=f" نوبت {to_persian_digits(str(position))} در صف."))
+            await status_message.edit(await bot_message("stt_queued", queue_note=f" · نوبت {to_persian_digits(str(position))}"))
     except Exception as error:
         logger.exception("Could not queue group STT: %s", error)
         if source is not None:
@@ -7247,8 +7250,8 @@ async def handle_callback(client, callback: CallbackQuery):
             )
         position = await stt_queue.enqueue(job)
         queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
-        await callback.answer("استخراج متن شروع شد ✨")
-        sent = await callback.message.reply(f"📝 **دارم متن رو آماده می‌کنم**{queue_note}\nوقتی آماده بشه همین‌جا می‌فرستم.")
+        await callback.answer("درخواست رونویسی ثبت شد")
+        sent = await callback.message.reply(await bot_message("stt_queued", queue_note=queue_note))
         watch_admin_stt(job, sent)
 
     elif data.startswith("filedesc:"):
