@@ -22,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import Base, async_session, engine
 from app.models import File, ProcessingJob, User
 from app.processing_jobs import create_job, delete_finished_jobs, delete_job, job_status, list_job_statuses, load_jobs
-from app.stt import GeminiSTTProvider, IncompleteTranscriptError, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media, transcribe_worker_segments
+from app.stt import GeminiSTTProvider, IncompleteTranscriptError, STTJob, STTQueue, extract_candidate_text, extract_interaction_text, format_segment_time, normalize_transcript, prompt_requests_timestamps, split_long_media
+from app.stt_pipeline import Transcription
 from app.tts import GeminiRequestError
 
 
@@ -206,10 +207,10 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         job = STTJob(user.id, 0, "صدا", None, private_message_id=321, telegram_id=user.telegram_id,
                      output_mode="temporary", bot_review={"source_id": 321})
         with (
-            patch("app.stt.speech_review.offer", new_callable=AsyncMock) as offer,
+            patch("app.stt_pipeline.speech_review.offer", new_callable=AsyncMock) as offer,
             patch("app.stt.settings.transcribe_api_key", SecretStr("worker-test")),
             patch("app.stt.telegram.tg_client", client),
-            patch("app.stt.transcribe_file", new_callable=AsyncMock, return_value="متن کامل."),
+            patch("app.stt_pipeline.transcribe_file", new_callable=AsyncMock, return_value="متن کامل."),
         ):
             try:
                 await queue.enqueue(job)
@@ -226,26 +227,25 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
     async def test_worker_segments_use_stable_ids_and_merge_in_source_order(self):
         parts = [Path(f"part-{index}.ogg") for index in range(4)]
         job_id = "1" * 32
-        progress = AsyncMock()
-        with patch("app.stt.transcribe_background", new_callable=AsyncMock) as transcribe:
+        queue = STTQueue(GeminiSTTProvider([]))
+        job = STTJob(3, 4, "صدا", None, id=job_id)
+        queue.controls[job_id] = False
+        status = {"worker_parts_started": 2}
+        run = Transcription(queue, job, status, {"active": {}})
+        with patch("app.stt_pipeline.transcribe_background", new_callable=AsyncMock) as transcribe:
             transcribe.side_effect = [part.stem for part in parts]
-            text = await transcribe_worker_segments(
-                parts, "worker-test", job_id, started_count=2,
-                cancelled=lambda: False, on_batch=progress,
-            )
+            text = await run.batch(parts, "audio/ogg", worker=True, background=True)
             first_calls = transcribe.await_args_list[:]
             transcribe.side_effect = [part.stem for part in parts]
-            await transcribe_worker_segments(
-                parts, "worker-test", job_id, started_count=4,
-                cancelled=lambda: False, on_batch=AsyncMock(),
-            )
+            await run.batch(parts, "audio/ogg", worker=True, background=True)
             second_calls = transcribe.await_args_list[4:]
 
         self.assertEqual(text, "\n\n".join(part.stem for part in parts))
         self.assertEqual([call.kwargs["resume"] for call in first_calls], [True, True, False, False])
         self.assertEqual([call.args[3] for call in first_calls], [call.args[3] for call in second_calls])
         self.assertEqual(len({call.args[3] for call in first_calls}), 4)
-        self.assertEqual([call.args for call in progress.await_args_list], [(0, 3), (3, 4)])
+        self.assertEqual(status["worker_parts_started"], 4)
+        self.assertTrue(all(call.kwargs["resume"] for call in second_calls))
 
     async def test_worker_only_queue_uploads_long_voice_without_splitting(self):
         async with async_session() as db:
@@ -262,7 +262,7 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
             job = STTJob(user.id, source.id, "رونویسی", None, output_mode="temporary")
             await db.commit()
 
-        async def download(_message, file_name):
+        async def download(_message, file_name, **kwargs):
             Path(file_name).write_bytes(b"OggS sample")
             return file_name
 
@@ -271,9 +271,9 @@ class STTQueueTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("app.stt.settings.transcribe_api_key", SecretStr("worker-test")),
             patch("app.stt.telegram.tg_client", telegram_client),
-            patch("app.stt.supports_background_jobs", new_callable=AsyncMock, return_value=False),
-            patch("app.stt.split_long_media") as split,
-            patch("app.stt.transcribe_file", new_callable=AsyncMock, return_value="متن کامل.") as transcribe,
+            patch("app.stt_pipeline.supports_background_jobs", new_callable=AsyncMock, return_value=False),
+            patch("app.stt_pipeline.split_long_media") as split,
+            patch("app.stt_pipeline.transcribe_file", new_callable=AsyncMock, return_value="متن کامل.") as transcribe,
         ):
             try:
                 await queue.enqueue(job)

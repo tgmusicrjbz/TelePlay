@@ -99,9 +99,12 @@ def _send_request(request: Request) -> str:
     return _transcript(_fetch_json(request))
 
 
-async def transcribe_file(path: Path, mime_type: str, api_key: str) -> str:
+async def transcribe_file(
+    path: Path, mime_type: str, api_key: str, *, retry_delays: tuple[int, ...] = RETRY_DELAYS,
+    on_retry: Callable[[int, Exception], None] | None = None,
+) -> str:
     request = await asyncio.to_thread(_make_request, path, mime_type, api_key)
-    for delay in (*RETRY_DELAYS, None):
+    for delay in (*retry_delays, None):
         try:
             return await asyncio.wait_for(
                 asyncio.to_thread(_send_request, request), timeout=CLIENT_TIMEOUT_SECONDS,
@@ -109,6 +112,8 @@ async def transcribe_file(path: Path, mime_type: str, api_key: str) -> str:
         except TranscribeWorkerError as error:
             if delay is None or error.status not in RETRY_STATUSES:
                 raise
+            if on_retry:
+                on_retry(delay, error)
             await asyncio.sleep(delay)
         except TimeoutError as error:
             raise RuntimeError("زمان انتظار برای پاسخ سرویس رونویسی تمام شد.") from error
@@ -122,6 +127,7 @@ async def supports_background_jobs(api_key: str) -> bool:
 
 async def transcribe_background(
     path: Path, mime_type: str, api_key: str, job_id: str, *, resume: bool, cancelled: Callable[[], bool],
+    on_stage: Callable[[str, Exception | None], None] | None = None,
 ) -> str:
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
         raise ValueError("Invalid transcription job ID")
@@ -141,12 +147,18 @@ async def transcribe_background(
         return None
 
     loop = asyncio.get_running_loop()
+    if resume and on_stage:
+        on_stage("بررسی نتیجهٔ قبلی Worker", None)
     payload = await lookup(loop.time() + BACKGROUND_VISIBILITY_SECONDS) if resume else None
     if payload is None and not cancelled():
+        if on_stage:
+            on_stage("ارسال صدا به Worker", None)
         upload = await asyncio.to_thread(_make_request, path, mime_type, api_key, url, "PUT")
         try:
             payload = await asyncio.to_thread(_fetch_json, upload, CLIENT_TIMEOUT_SECONDS, (200, 202))
         except TranscribeConnectionError as error:
+            if on_stage:
+                on_stage("بررسی رسید ارسال به Worker", error)
             # The upload may have been accepted before the connection dropped.
             payload = await lookup(loop.time() + BACKGROUND_VISIBILITY_SECONDS)
             if payload is None and not cancelled():
@@ -154,6 +166,7 @@ async def transcribe_background(
 
     visibility_deadline = loop.time() + BACKGROUND_VISIBILITY_SECONDS
     deadline = loop.time() + BACKGROUND_TIMEOUT_SECONDS
+    waiting = False
     while not cancelled() and loop.time() < deadline:
         state = payload.get("state") if payload else "pending"
         if state == "done":
@@ -162,16 +175,20 @@ async def transcribe_background(
             raise RuntimeError("سرویس رونویسی نتوانست تبدیل فایل بلند را کامل کند.")
         if state != "pending":
             raise RuntimeError("وضعیت کار از سرویس رونویسی معتبر نبود.")
+        if on_stage and not waiting:
+            on_stage("انتظار برای نتیجهٔ Worker", None)
+            waiting = True
         await asyncio.sleep(BACKGROUND_POLL_SECONDS)
         if cancelled():
             break
         try:
             payload = await lookup(visibility_deadline)
-        except TranscribeConnectionError:
-            continue
-        except TranscribeWorkerError as error:
-            if error.status not in RETRY_STATUSES:
+        except (TranscribeConnectionError, TranscribeWorkerError) as error:
+            if isinstance(error, TranscribeWorkerError) and error.status not in RETRY_STATUSES:
                 raise
+            if on_stage and waiting:
+                on_stage("تلاش دوباره برای دریافت نتیجهٔ Worker", error)
+                waiting = False
             continue
         if payload is None and not cancelled():
             raise RuntimeError("کار رونویسی در سرویس پیدا نشد.")

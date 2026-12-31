@@ -31,6 +31,7 @@ from .drive_exporter import drive_exporter
 from .tts import tts_queue
 from . import speech_review
 from .stt import stt_queue
+from .routers.stt_diagnostics import router as speech_diagnostics_router
 from .monitoring import source_monitor_service, telegram_monitor_pool
 from .media_studio import media_studio
 from .security_headers import browser_security_headers
@@ -363,6 +364,7 @@ app.include_router(playlists_router, prefix="/api")
 app.include_router(accounts_router, prefix="/api")
 app.include_router(tts_router, prefix="/api")
 app.include_router(stt_router, prefix="/api")
+app.include_router(speech_diagnostics_router, prefix="/api")
 app.include_router(packs_router, prefix="/api")
 app.include_router(bot_messages_router, prefix="/api")
 app.include_router(admin_groups_router, prefix="/api")

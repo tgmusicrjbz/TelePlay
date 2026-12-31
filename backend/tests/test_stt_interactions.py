@@ -41,7 +41,13 @@ def test_hydrogen_uploads_audio_and_polls_interaction():
         source = Path(directory) / "speech.mp3"
         source.write_bytes(b"audio")
         with patch("app.stt.urlopen", side_effect=respond), patch("app.stt.time.sleep"):
-            result = GeminiSTTProvider(["key"], stt_model="gemini-4-hydrogen")._request("key", source, "audio/mpeg", "")
+            stages = []
+            result = GeminiSTTProvider(["key"], stt_model="gemini-4-hydrogen")._request(
+                "key", source, "audio/mpeg", "", on_stage=stages.append,
+            )
+            assert any("بارگذاری صدا" in stage for stage in stages)
+            assert any("پیگیری پردازش" in stage for stage in stages)
+            assert not any("key" in stage or "audio-1" in stage for stage in stages)
 
     assert result == "متن کامل صوت"
     interaction = next(request for request in requests if request.full_url.split("?")[0].endswith("/interactions"))

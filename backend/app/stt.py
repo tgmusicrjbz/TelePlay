@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 import json
 import logging
-import mimetypes
+from functools import cached_property
 import os
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -28,20 +28,11 @@ from sqlalchemy import select
 from . import telegram
 from .config import get_settings
 from .database import async_session
-from . import speech_review
 from .models import File, Folder, TTSUsage, User
 from .gemini_catalog import is_transcriber
 from .gemini_keys import decrypt_user_keys
 from .processing_jobs import create_job, load_jobs, update_job
 from .services import sanitize_filename
-from .transcribe_worker import (
-    BACKGROUND_DURATION_SECONDS,
-    BACKGROUND_FILE_BYTES,
-    MAX_FILE_BYTES,
-    supports_background_jobs,
-    transcribe_background,
-    transcribe_file,
-)
 from .tts import GeminiRequestError
 
 logger = logging.getLogger(__name__)
@@ -152,56 +143,29 @@ def split_long_media(path: Path, directory: Path, duration: int, segment_seconds
     directory.mkdir(parents=True, exist_ok=True)
     pattern = directory / "speech-%03d.mp3"
     command = [
-        "ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-vn",
+        "ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-i", str(path), "-vn",
         "-ac", "1", "-ar", "16000", "-b:a", "48k",
         "-f", "segment", "-segment_time", str(segment_seconds),
         "-reset_timestamps", "1", str(pattern),
     ]
-    subprocess.run(command, check=True, capture_output=True)
+    subprocess.run(command, check=True, capture_output=True, timeout=175)
     return sorted(directory.glob("speech-*.mp3"))
 
 
 def split_worker_media(path: Path, directory: Path) -> list[Path]:
     subprocess.run(
         [
-            "ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-vn",
+            "ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-i", str(path), "-vn",
             "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k",
             "-f", "segment", "-segment_time", str(WORKER_SEGMENT_SECONDS),
             "-reset_timestamps", "1", str(directory / "worker-%06d.ogg"),
         ],
-        check=True, capture_output=True,
+        check=True, capture_output=True, timeout=175,
     )
     parts = sorted(directory.glob("worker-*.ogg"))
     if not parts:
         raise RuntimeError("فایل صوتی برای رونویسی آماده نشد.")
     return parts
-
-
-async def transcribe_worker_segments(
-    parts: list[Path], api_key: str, job_id: str, *,
-    started_count: int, cancelled: Callable[[], bool],
-    on_batch: Callable[[int, int], Awaitable[None]],
-) -> str:
-    texts = []
-    total = len(parts)
-    for start in range(0, total, WORKER_SEGMENT_PARALLELISM):
-        if cancelled():
-            return ""
-        end = min(start + WORKER_SEGMENT_PARALLELISM, total)
-        await on_batch(start, end)
-        results = await asyncio.gather(*(
-            transcribe_background(
-                parts[index], "audio/ogg", api_key,
-                uuid.uuid5(uuid.UUID(job_id), f"opus-90s:{index}").hex,
-                resume=index < started_count, cancelled=cancelled,
-            )
-            for index in range(start, end)
-        ), return_exceptions=True)
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-            texts.append(result)
-    return "\n\n".join(texts)
 
 
 def extract_interaction_text(payload: dict) -> str:
@@ -296,18 +260,36 @@ class GeminiSTTProvider:
         ready = [key for key in ordered if self.cooldowns.get(key, datetime.min) <= now]
         return ready or ordered
 
-    async def transcribe(self, path: Path, mime_type: str, prompt: str, on_fallback: Callable[[str], Awaitable[None]] | None = None) -> str:
+    async def transcribe(
+        self, path: Path, mime_type: str, prompt: str,
+        on_fallback: Callable[[str], Awaitable[None]] | None = None,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> str:
         last_error: Exception | None = None
         async def report(message: str) -> None:
             if on_fallback:
                 await on_fallback(message)
+
+        async def request(key: str, *models: str):
+            # Each parallel part has its own callback. Do not let a timed-out
+            # thread change a later attempt's diagnostics.
+            loop = asyncio.get_running_loop()
+            task = asyncio.current_task()
+
+            def notify(stage: str):
+                if on_stage and task and not task.done():
+                    on_stage(stage)
+
+            options = {"on_stage": lambda stage: loop.call_soon_threadsafe(notify, stage)} if on_stage else {}
+            return await asyncio.to_thread(self._request, key, path, mime_type, prompt, *models, **options)
+
         async with self._key_lock:
             ordered_keys = self._ordered_keys()
             if ordered_keys:
                 self.cursor = (self.api_keys.index(ordered_keys[0]) + 1) % len(self.api_keys)
         for key in ordered_keys:
             try:
-                result = await asyncio.to_thread(self._request, key, path, mime_type, prompt)
+                result = await request(key)
                 return result
             except IncompleteTranscriptError as error:
                 # A different model may finish the same short audio when the
@@ -316,7 +298,7 @@ class GeminiSTTProvider:
                 fallback_model = "gemini-2.5-flash" if self.stt_model != "gemini-2.5-flash" else "gemini-3.8-flash"
                 await report(f"پاسخ مدل کامل نبود؛ تلاش با مدل جایگزین {fallback_model}")
                 try:
-                    return await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
+                    return await request(key, fallback_model)
                 except (IncompleteTranscriptError, GeminiRequestError, TimeoutError, URLError):
                     raise error
             except GeminiRequestError as error:
@@ -328,7 +310,7 @@ class GeminiSTTProvider:
                             continue
                         await report(f"مدل انتخابی پاسخ نداد؛ تلاش با مدل جایگزین {fallback_model}")
                         try:
-                            result = await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
+                            result = await request(key, fallback_model)
                             return result
                         except GeminiRequestError as fallback_error:
                             last_error = fallback_error
@@ -359,7 +341,7 @@ class GeminiSTTProvider:
                         continue
                     await report(f"پردازش با مدل انتخابی انجام نشد؛ تلاش با مدل جایگزین {fallback_model}")
                     try:
-                        return await asyncio.to_thread(self._request, key, path, mime_type, prompt, fallback_model)
+                        return await request(key, fallback_model)
                     except (GeminiRequestError, RuntimeError, TimeoutError, URLError) as fallback_error:
                         last_error = fallback_error
                 await report("مدل‌های جایگزین هم پاسخ ندادند؛ بررسی کلید بعدی")
@@ -429,7 +411,12 @@ class GeminiSTTProvider:
     def _json_request(request: Request, timeout: int = 180) -> tuple[dict, object]:
         try:
             with urlopen(request, timeout=timeout) as response:
-                return json.loads(response.read().decode("utf-8")), response.headers
+                data = json.loads(response.read().decode("utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError
+                return data, response.headers
+        except ValueError as error:
+            raise RuntimeError("پاسخ Gemini معتبر نبود.") from error
         except HTTPError as error:
             try:
                 detail = error.read().decode("utf-8")[:1500]
@@ -437,8 +424,16 @@ class GeminiSTTProvider:
                 detail = str(error)
             raise GeminiRequestError(error.code, detail) from error
 
-    def _request(self, key: str, path: Path, mime_type: str, custom_prompt: str, model_override: str | None = None) -> str:
+    def _request(
+        self, key: str, path: Path, mime_type: str, custom_prompt: str, model_override: str | None = None,
+        *, on_stage: Callable[[str], None] | None = None,
+    ) -> str:
         selected_model = model_override or self.stt_model
+
+        def stage(label: str):
+            if on_stage:
+                on_stage(f"{label} · {selected_model}")
+
         size = path.stat().st_size
         instruction = (
             "محتوای این فایل صوتی یا ویدیویی را بدون خلاصه‌سازی و بدون تغییر معنا، دقیق رونویسی کن. "
@@ -455,6 +450,7 @@ class GeminiSTTProvider:
         dedicated = is_transcriber(selected_model)
         interaction = dedicated or selected_model == "gemini-4-hydrogen"
         if size <= 12 * 1024 * 1024 and not interaction:
+            stage("ارسال مستقیم و انتظار پاسخ Gemini")
             payload={"contents":[{"role":"user","parts":[
                 {"text":instruction},
                 {"inlineData":{"mimeType":mime_type,"data":base64.b64encode(path.read_bytes()).decode("ascii")}},
@@ -462,6 +458,7 @@ class GeminiSTTProvider:
             endpoint=f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?{urlencode({'key':key})}"
             result,_=self._json_request(Request(endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"},method="POST"),300)
             return extract_candidate_text(result)
+        stage("آغاز بارگذاری در Gemini")
         start = Request(
             f"https://generativelanguage.googleapis.com/upload/v1beta/files?{urlencode({'key': key})}",
             data=json.dumps({"file": {"display_name": path.name}}).encode(),
@@ -475,8 +472,12 @@ class GeminiSTTProvider:
             method="POST",
         )
         try:
-            with urlopen(start, timeout=60) as response:
-                upload_url = response.headers.get("X-Goog-Upload-URL")
+            try:
+                with urlopen(start, timeout=60) as response:
+                    upload_url = response.headers.get("X-Goog-Upload-URL")
+            except HTTPError as error:
+                error.close()
+                raise GeminiRequestError(error.code, "") from error
             if not upload_url:
                 raise RuntimeError("آدرس آپلود Gemini دریافت نشد.")
             upload = Request(
@@ -484,6 +485,7 @@ class GeminiSTTProvider:
                 headers={"Content-Type": mime_type, "X-Goog-Upload-Command": "upload, finalize", "X-Goog-Upload-Offset": "0"},
                 method="POST",
             )
+            stage("بارگذاری صدا در Gemini")
             uploaded, _ = self._json_request(upload, 300)
             remote = uploaded.get("file", uploaded)
             file_uri = remote.get("uri")
@@ -491,6 +493,7 @@ class GeminiSTTProvider:
             if not file_uri:
                 raise RuntimeError("فایل صوتی در Gemini آماده نشد.")
             state = str(remote.get("state", "ACTIVE")).upper()
+            stage("بررسی آماده‌شدن فایل در Gemini")
             for _ in range(60):
                 if state == "ACTIVE":
                     break
@@ -506,6 +509,7 @@ class GeminiSTTProvider:
                 state = str(remote.get("state", "ACTIVE")).upper()
             else:
                 raise RuntimeError("آماده‌شدن فایل برای تبدیل بیش از حد طول کشید.")
+            stage("انتظار پاسخ مدل Gemini")
             if interaction:
                 payload = {
                     "model": selected_model if selected_model == "gemini-4-hydrogen" else f"models/{selected_model}",
@@ -536,6 +540,8 @@ class GeminiSTTProvider:
                             break
                         if not interaction_id:
                             raise RuntimeError("شناسهٔ پردازش Gemini دریافت نشد؛ نتیجه قابل پیگیری نیست.")
+                        if _ == 0:
+                            stage("پیگیری پردازش پس‌زمینهٔ Gemini")
                         time.sleep(2)
                         result, _ = self._json_request(Request(
                             f"https://generativelanguage.googleapis.com/v1beta/interactions/{quote(str(interaction_id).split('/')[-1], safe='')}?{urlencode({'key': key})}",
@@ -550,6 +556,7 @@ class GeminiSTTProvider:
                     if not text:
                         raise RuntimeError("Gemini متن معتبری از فایل برنگرداند.")
                     if custom_prompt.strip() and dedicated:
+                        stage("اعمال دستور روی رونویسی")
                         text = self._text_request(key, text, custom_prompt.strip())
                     return text
 
@@ -661,6 +668,11 @@ class STTQueue:
         self.durable_job_ids: set[str] = set()
         self.request_semaphore = asyncio.Semaphore(6)
         self._recovered = False
+
+    @cached_property
+    def processor(self):
+        from .stt_pipeline import SpeechProcessor
+        return SpeechProcessor(self)
 
     @property
     def available(self) -> bool:
@@ -826,23 +838,26 @@ class STTQueue:
         while True:
             job = await self.queue.get()
             try:
-                if not self.controls.get(job.id):
-                    await self._process(job)
+                if not self.controls.get(job.id, True):
+                    await self.processor.process(job)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                if not self.controls.get(job.id):
-                    logger.exception("STT job %s failed", job.id)
-                    self.statuses[job.id].update(state="error", message=str(error) or "تبدیل صدا به متن انجام نشد.", finished_at=datetime.utcnow().isoformat())
+                if not self.controls.get(job.id, True):
+                    logger.error("STT job %s failed (%s)", job.id, type(error).__name__)
+                    self.statuses[job.id].update(state="error", message="تبدیل صدا به متن انجام نشد.", finished_at=datetime.utcnow().isoformat())
                     await self._persist_status(job.id)
             finally:
                 if job.status_chat_id and job.status_message_id and self.statuses.get(job.id, {}).get("state") in TERMINAL_STATES:
                     try:
-                        await telegram.tg_client.delete_messages(job.status_chat_id, job.status_message_id)
+                        await asyncio.wait_for(telegram.tg_client.delete_messages(job.status_chat_id, job.status_message_id), 20)
                     except Exception:
                         logger.debug("Could not remove STT status message", exc_info=True)
                 if job.cleanup_source and self.statuses.get(job.id, {}).get("state") in TERMINAL_STATES:
-                    await self._cleanup_temporary_source(job)
+                    try:
+                        await asyncio.wait_for(self._cleanup_temporary_source(job), 60)
+                    except Exception:
+                        logger.warning("Could not clean up temporary STT source for %s", job.id)
                 self.queue.task_done()
 
     async def _cleanup_temporary_source(self, job: STTJob) -> None:
@@ -858,235 +873,6 @@ class STTQueue:
                 await telegram.tg_client.delete_messages(channel_id or settings.telegram_storage_channel_id, message_id)
             except Exception:
                 logger.warning("Could not remove temporary STT source %s", message_id, exc_info=True)
-
-    async def _process(self, job: STTJob) -> None:
-        provider = GeminiSTTProvider(
-            list(dict.fromkeys((job.api_keys or []) + self.provider.api_keys)),
-            stt_model=job.stt_model or settings.gemini_stt_model,
-            text_model=job.text_model or "gemini-3.8-flash",
-            stt_mode=job.stt_mode,
-        )
-        worker_key = settings.transcribe_api_key.get_secret_value()
-        worker_can_transcribe = bool(worker_key and not job.prompt.strip() and job.stt_mode == "verbatim")
-        if not provider.api_keys and (not worker_can_transcribe or any(job.post_prompts or [])):
-            raise RuntimeError("برای این نوع رونویسی یا ویرایش متن، کلید Gemini لازم است.")
-        async with async_session() as db:
-            user = await db.get(User, job.user_id)
-            message = None
-            if job.private_message_id and user:
-                # Load direct requests in the signed-in user's private chat.
-                # The transient descriptor is never inserted into the library.
-                await db.commit()
-                message = await telegram.tg_client.get_messages(user.telegram_id, job.private_message_id)
-                media = next((getattr(message, kind, None) for kind in ("audio", "voice", "document", "video", "video_note")
-                              if getattr(message, kind, None)), None)
-                if media is None or getattr(message.chat, "id", None) != user.telegram_id:
-                    raise RuntimeError("پیام صوتی اصلی دیگر در دسترس نیست.")
-                mime = getattr(media, "mime_type", None) or ("audio/ogg" if message.voice else "video/mp4")
-                source = File(file_name=getattr(media, "file_name", None) or "audio",
-                              mime_type=mime, duration=getattr(media, "duration", None),
-                              file_type="video" if mime.startswith("video/") or message.video or message.video_note else "audio")
-            else:
-                source = await db.scalar(select(File).where(File.id == job.source_file_id, File.user_id == job.user_id))
-            if source is None or user is None:
-                raise RuntimeError("فایل صوتی پیدا نشد.")
-            has_audio_variant = source.file_type == "video" and bool(source.audio_variant_message_id)
-            channel_id = (
-                source.audio_variant_storage_channel_id or source.storage_channel_id or user.storage_channel_id or settings.telegram_storage_channel_id
-                if has_audio_variant else source.storage_channel_id or user.storage_channel_id or settings.telegram_storage_channel_id
-            )
-            message_id = source.audio_variant_message_id if has_audio_variant else source.channel_message_id
-            await db.commit()  # Release the connection before external work and status writes.
-            if message is None:
-                message = await telegram.tg_client.get_messages(channel_id, message_id)
-            if not message:
-                raise RuntimeError("نسخه اصلی فایل در دسترس نیست.")
-            with tempfile.TemporaryDirectory(prefix="komod-stt-") as directory:
-                suffix = ".m4a" if has_audio_variant else Path(source.file_name).suffix or mimetypes.guess_extension(source.mime_type or "") or ".bin"
-                input_path = Path(directory) / f"source{suffix}"
-                self.statuses[job.id].update(state="downloading", message="دریافت نسخه کم‌حجم صدا" if has_audio_variant else "دریافت فایل", progress=10)
-                await self._persist_status(job.id)
-                downloaded = await telegram.tg_client.download_media(message, file_name=str(input_path))
-                if not downloaded:
-                    raise RuntimeError("دریافت فایل از فضای ذخیره‌سازی انجام نشد.")
-                media_path = Path(downloaded)
-                mime_type = "audio/mp4" if has_audio_variant else source.mime_type or mimetypes.guess_type(media_path.name)[0] or "audio/ogg"
-                if job.lyrics_mode:
-                    self.statuses[job.id].update(message="تقویت صدای خواننده", progress=25)
-                    await self._persist_status(job.id)
-                    focused = Path(directory) / "voice.mp3"
-                    if await asyncio.to_thread(enhance_singing, media_path, focused):
-                        media_path, mime_type = focused, "audio/mpeg"
-                media_size = media_path.stat().st_size
-                use_worker = worker_can_transcribe and (media_size <= MAX_FILE_BYTES or not provider.api_keys)
-                if use_worker and mime_type == "application/octet-stream":
-                    mime_type = mimetypes.guess_type(media_path.name)[0] or mime_type
-                source_duration = int(source.duration or 0)
-                if source_duration <= 0:
-                    source_duration = await asyncio.to_thread(probe_media_duration, media_path)
-                resume_worker = bool(self.statuses[job.id].get("worker_background"))
-                started_parts = int(self.statuses[job.id].get("worker_parts_started") or 0)
-                long_worker_media = source_duration >= BACKGROUND_DURATION_SECONDS or media_size > BACKGROUND_FILE_BYTES
-                needs_audio_extraction = source.file_type == "video" and not has_audio_variant
-                segment_worker = use_worker and not resume_worker and bool(shutil.which("ffmpeg")) and (
-                    started_parts > 0 or (long_worker_media and await supports_background_jobs(worker_key))
-                )
-                async_worker = use_worker and (segment_worker or resume_worker)
-                async def transcribe_with_recovery(path: Path, media_type: str, prompt: str, label: str) -> str:
-                    async def notify(message: str) -> None:
-                        self.statuses[job.id].update(state="transcribing", message=message)
-                        await self._persist_status(job.id)
-                    try:
-                        async with self.request_semaphore:
-                            return await provider.transcribe(path, media_type, prompt, on_fallback=notify)
-                    except IncompleteTranscriptError:
-                        await notify("پاسخ کامل نبود؛ تقسیم صدا به قطعه‌های کوتاه‌تر و تلاش دوباره")
-                        retry_dir = Path(directory) / f"retry-{label}"
-                        retry_duration = await asyncio.to_thread(probe_media_duration, path)
-                        retry_parts = await asyncio.to_thread(split_long_media, path, retry_dir, retry_duration, 45, True)
-                        if len(retry_parts) <= 1:
-                            raise
-                        recovered = []
-                        for retry_part in retry_parts:
-                            if self.controls.get(job.id):
-                                return ""
-                            async with self.request_semaphore:
-                                recovered.append(await provider.transcribe(retry_part, "audio/mpeg", prompt, on_fallback=notify))
-                        return "\n\n".join(recovered)
-                # Hydrogen can handle several minutes of audio in one request.
-                # Avoid turning an ordinary voice message into many concurrent
-                # API calls, which needlessly consumes project RPM and uploads.
-                hydrogen = provider.stt_model == "gemini-4-hydrogen"
-                segment_seconds = 8 * 60 if hydrogen else STT_SEGMENT_SECONDS
-                segments = []
-                if not use_worker and not job.lyrics_mode and (not hydrogen or source_duration > segment_seconds):
-                    segments = await asyncio.to_thread(split_long_media, media_path, Path(directory), source_duration, segment_seconds)
-                needs_compression = (
-                    (media_size > MAX_FILE_BYTES or (async_worker and needs_audio_extraction))
-                    if use_worker else
-                    (source.file_type == "video" and not has_audio_variant) or media_size > 18 * 1024 * 1024
-                )
-                if not segment_worker and not segments and needs_compression and shutil.which("ffmpeg"):
-                    compressed = Path(directory) / "speech.mp3"
-                    command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(media_path), "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(compressed)]
-                    await asyncio.to_thread(subprocess.run, command, check=True, capture_output=True)
-                    media_path, mime_type = compressed, "audio/mpeg"
-                if self.controls.get(job.id):
-                    return
-                if segment_worker:
-                    parts = await asyncio.to_thread(split_worker_media, media_path, Path(directory))
-
-                    async def report_batch(start: int, end: int) -> None:
-                        self.statuses[job.id].update(
-                            state="transcribing",
-                            message=f"رونویسی بخش‌های {start + 1} تا {end} از {len(parts)}",
-                            progress=35 + int(start / len(parts) * 42),
-                            worker_parts_started=max(started_parts, end),
-                        )
-                        await self._persist_status(job.id)
-
-                    markdown = await transcribe_worker_segments(
-                        parts, worker_key, job.id, started_count=started_parts,
-                        cancelled=lambda: bool(self.controls.get(job.id)), on_batch=report_batch,
-                    )
-                elif segments:
-                    total_segments = len(segments)
-                    chunks = [""] * total_segments
-                    parallelism = min(total_segments, max(1, min(4, len(provider.api_keys))))
-                    for batch_start in range(0, total_segments, parallelism):
-                        if self.controls.get(job.id):
-                            return
-                        batch_end = min(total_segments, batch_start + parallelism)
-                        progress = 35 + int((batch_start / total_segments) * 42)
-                        self.statuses[job.id].update(
-                            state="transcribing",
-                            message=f"تبدیل هم‌زمان بخش‌های {batch_start + 1} تا {batch_end} از {total_segments}",
-                            progress=progress,
-                        )
-                        await self._persist_status(job.id)
-
-                        async def transcribe_segment(index: int) -> tuple[int, str]:
-                            segment_prompt = (
-                                f"{job.prompt.strip()}\n\n" if job.prompt.strip() else ""
-                            ) + "متن همین قطعه را کامل و بدون خلاصه‌سازی بنویس. عنوان یا شمارهٔ بخش و توضیح اضافی ننویس."
-                            content = await transcribe_with_recovery(segments[index], "audio/mpeg", segment_prompt, str(index))
-                            content = normalize_transcript(content, keep_timestamps=prompt_requests_timestamps(job.prompt))
-                            if not content:
-                                raise RuntimeError(f"متن قطعهٔ {index + 1} از فایل خالی برگشت.")
-                            return index, content
-
-                        results = await asyncio.gather(*(transcribe_segment(index) for index in range(batch_start, batch_end)))
-                        for index, content in results:
-                            chunks[index] = content
-                        self.statuses[job.id].update(progress=35 + int((batch_end / total_segments) * 42))
-                        await self._persist_status(job.id)
-                    markdown = "\n\n".join(chunks)
-                else:
-                    self.statuses[job.id].update(state="transcribing", message="در حال تبدیل", progress=45)
-                    await self._persist_status(job.id)
-                    if async_worker:
-                        self.statuses[job.id].update(
-                            worker_background=True, message="در حال پیگیری رونویسی فایل بلند",
-                        )
-                        await self._persist_status(job.id)
-                        async with self.request_semaphore:
-                            markdown = await transcribe_background(
-                                media_path, mime_type, worker_key, job.id,
-                                resume=resume_worker, cancelled=lambda: bool(self.controls.get(job.id)),
-                            )
-                    elif use_worker:
-                        async with self.request_semaphore:
-                            markdown = await transcribe_file(media_path, mime_type, worker_key)
-                    else:
-                        markdown = await transcribe_with_recovery(media_path, mime_type, job.prompt, "full")
-                    markdown = normalize_transcript(markdown, keep_timestamps=prompt_requests_timestamps(job.prompt))
-            if self.controls.get(job.id):
-                return
-            for index, instruction in enumerate(job.post_prompts or []):
-                if self.controls.get(job.id):
-                    return
-                progress = min(82, 60 + int((index / max(1, len(job.post_prompts or []))) * 20))
-                self.statuses[job.id].update(state="transcribing", message=f"پردازش هوشمند؛ مرحله {index + 1} از {len(job.post_prompts or [])}", progress=progress)
-                await self._persist_status(job.id)
-                markdown = await provider.refine_text(markdown, instruction)
-            timestamp_prompt = "\n".join([job.prompt, *(job.post_prompts or [])])
-            markdown = normalize_transcript(markdown, keep_timestamps=prompt_requests_timestamps(timestamp_prompt))
-            if job.lyrics_mode:
-                markdown = re.sub(r"\n+(?=\[\d+:)", "\n", markdown)
-            if job.output_mode == "temporary":
-                if job.telegram_id:
-                    with tempfile.TemporaryDirectory(prefix="komod-stt-preview-") as directory:
-                        path = Path(directory) / f"{sanitize_filename(job.title or 'متن')}.md"
-                        path.write_text(markdown, encoding="utf-8")
-                        delivered = await telegram.tg_client.send_document(
-                            job.telegram_id,
-                            str(path),
-                            caption=(job.output_caption if job.output_caption is not None else job.title)[:1024],
-                            reply_to_message_id=job.request_message_id,
-                        )
-                self.statuses[job.id].update(state="done", message="متن آماده است", progress=100, content=markdown, finished_at=datetime.utcnow().isoformat())
-                await self._persist_status(job.id)
-                if job.bot_review and job.telegram_id:
-                    await speech_review.offer(job, "stt", delivered)
-                return
-            self.statuses[job.id].update(state="saving", message="ذخیره Markdown", progress=85)
-            await self._persist_status(job.id)
-            stored = await self._store(db, user, job, markdown)
-            if job.telegram_id:
-                try:
-                    delivered = await telegram.tg_client.copy_message(
-                        job.telegram_id,
-                        stored.storage_channel_id or settings.telegram_storage_channel_id,
-                        stored.channel_message_id,
-                        reply_to_message_id=job.request_message_id,
-                    )
-                    if job.bot_review:
-                        await speech_review.offer(job, "stt", delivered)
-                except Exception:
-                    self.statuses[job.id].update(delivery_failed=True)
-                    logger.warning("STT output was saved but could not be sent to user %s", job.telegram_id, exc_info=True)
-            self.statuses[job.id].update(state="done", message="متن ذخیره شد", progress=100, content=markdown, file_id=stored.id, finished_at=datetime.utcnow().isoformat())
-            await self._persist_status(job.id)
 
     async def _store(self, db, user: User, job: STTJob, markdown: str) -> File:
         folder_id = job.folder_id

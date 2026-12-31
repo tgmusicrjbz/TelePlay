@@ -38,6 +38,7 @@ from .castbox import normalize_url as normalize_castbox_url, title_from_url as c
 from .downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .stt import STTJob, consume_stt_quota, stt_queue
+from .stt_diagnostics import format_report, snapshot
 from .drive_exporter import drive_exporter
 from .google_drive import active_credentials
 from .gemini_keys import decrypt_user_keys
@@ -2489,6 +2490,51 @@ async def tts_command(client, message: Message, *, output_mode=None):
     await reply_to_request(message, await bot_message("tts_queued", queue_note=queue_note))
 
 
+@tg_client.on_message(filters.command("sttstatus") & filters.private)
+async def stt_status_command(client, message: Message):
+    if (not message.from_user or message.from_user.id not in settings.admin_users
+            or message.chat.id != message.from_user.id):
+        return
+    reports = await stt_queue.processor.recent(5)
+    text = "\n\n".join(format_report(item, 3) for item in reports)
+    await reply_to_request(message, text[:4000] or "گزارش تازه‌ای از تبدیل صدا وجود ندارد.",
+                           parse_mode=enums.ParseMode.DISABLED)
+
+
+_stt_watchers: set[asyncio.Task] = set()
+
+
+def watch_admin_stt(job: STTJob, sent):
+    # Only edit the acknowledgment in the requesting administrator's private chat.
+    if (job.telegram_id not in settings.admin_users or not sent
+            or getattr(getattr(sent, "chat", None), "id", None) != job.telegram_id):
+        return
+
+    async def refresh():
+        failures = 0
+        while job.telegram_id in settings.admin_users:
+            try:
+                status = stt_queue.status(job.id, job.user_id)
+                if not status:
+                    return
+                trace = stt_queue.processor.traces.get(job.id, {})
+                info = snapshot(status, trace)
+                await asyncio.wait_for(sent.edit(format_report(info), parse_mode=enums.ParseMode.DISABLED), 12)
+                failures = 0
+                if status["state"] in {"done", "error", "cancelled"}:
+                    return
+            except Exception:
+                failures += 1
+                if failures >= 3:
+                    logger.debug("Admin STT message update unavailable for %s", job.id)
+                    return
+            await asyncio.sleep(5 * (failures + 1))
+
+    task = asyncio.create_task(refresh())
+    _stt_watchers.add(task)
+    task.add_done_callback(_stt_watchers.discard)
+
+
 @tg_client.on_message(filters.command("stt") & filters.private)
 @react_to_request("✍️")
 async def stt_command(client, message: Message, source_message: Message | None = None, explicit_prompt: str | None = None, explicit_output_mode: str | None = None, explicit_options: dict | None = None):
@@ -2563,7 +2609,8 @@ async def stt_command(client, message: Message, source_message: Message | None =
     )
     position = await stt_queue.enqueue(job)
     queue_note = f"\nنوبت {to_persian_digits(str(position))} در صف" if position > 1 else ""
-    await reply_to_request(message, await bot_message("stt_queued", queue_note=queue_note))
+    sent = await reply_to_request(message, await bot_message("stt_queued", queue_note=queue_note))
+    watch_admin_stt(job, sent)
 
 
 @tg_client.on_message(filters.command(["link", "playlink", "downloadlink"]) & (filters.private | filters.group))
@@ -7201,7 +7248,8 @@ async def handle_callback(client, callback: CallbackQuery):
         position = await stt_queue.enqueue(job)
         queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
         await callback.answer("استخراج متن شروع شد ✨")
-        await callback.message.reply(f"📝 **دارم متن رو آماده می‌کنم**{queue_note}\nوقتی آماده بشه همین‌جا می‌فرستم.")
+        sent = await callback.message.reply(f"📝 **دارم متن رو آماده می‌کنم**{queue_note}\nوقتی آماده بشه همین‌جا می‌فرستم.")
+        watch_admin_stt(job, sent)
 
     elif data.startswith("filedesc:"):
         file_id = int(data.split(":")[1])
