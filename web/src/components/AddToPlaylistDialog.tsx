@@ -18,7 +18,7 @@ export default function AddToPlaylistDialog() {
     </ModalShell>;
 }
 
-export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id: number }[]; onClose: () => void; inPlayer?: boolean }) {
+export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id: number; file_name?:string }[]; onClose: () => void; inPlayer?: boolean }) {
     const addToast = useAppStore(state => state.addToast);
     const { data: playlists = [], isLoading, isError, refetch } = usePlaylists();
     const add = useAddPlaylistItems();
@@ -35,7 +35,7 @@ export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id
         onClose();
         addToast('افزودن به پلی‌لیست در پس‌زمینه شروع شد.', 'info');
         void add.mutateAsync({ id, fileIds, allowDuplicates: false })
-            .then(() => addToast(`${count.toLocaleString('fa-IR')} فایل بررسی و به پلی‌لیست اضافه شد 🎶`))
+            .then(() => addToast(`${count.toLocaleString('fa-IR')} فایل بررسی و به پلی‌لیست اضافه شد`))
             .catch(error => addToast(playerActionError(error, 'افزودن به پلی‌لیست انجام نشد.'), 'error'));
     };
 
@@ -49,7 +49,7 @@ export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id
             try {
                 const playlist = await create.mutateAsync({ name: cleanName });
                 await add.mutateAsync({ id: playlist.id, fileIds, allowDuplicates: false });
-                addToast(`پلی‌لیست «${cleanName}» ساخته شد و فایل‌ها اضافه شدند 🎶`);
+                addToast(`پلی‌لیست «${cleanName}» ساخته شد و فایل‌ها اضافه شدند`);
             } catch (error) {
                 addToast(playerActionError(error, 'ساخت پلی‌لیست انجام نشد.'), 'error');
             }
@@ -59,7 +59,11 @@ export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id
     return <>
         <header className="shrink-0">
             {inPlayer && <div className="queue-heading">
-                <h2 className="min-w-0 flex-1">افزودن به پلی‌لیست</h2>
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary-500/10 text-primary-300"><ListMusic size={22}/></span>
+                <div className="min-w-0 flex-1 text-right">
+                    <h2>افزودن به پلی‌لیست</h2>
+                    <bdi dir="auto" className="block truncate text-right text-xs font-normal text-dark-300">{files.length===1&&files[0].file_name||files.length.toLocaleString('fa-IR')+' فایل انتخاب شده'}</bdi>
+                </div>
                 <button type="button" autoFocus aria-label="بستن افزودن به پلی‌لیست" onClick={onClose}><X/></button>
             </div>}
             {creating ? (
@@ -78,6 +82,9 @@ export function AddToPlaylistContent({ files, onClose, inPlayer }: { files: { id
             {playlists.length>5&&<input type="search" className="input mt-2 w-full text-sm" aria-label="جست‌وجوی پلی‌لیست"
                 placeholder="جست‌وجوی پلی‌لیست…" value={search} onChange={event=>setSearch(event.target.value)}/>}
         </header>
+        {inPlayer&&playlists.length>0&&<div className="flex shrink-0 items-center justify-between px-2 pt-3 text-xs text-dark-300">
+            <span>پلی‌لیست‌های من</span><span>{visible.length.toLocaleString('fa-IR')} مورد</span>
+        </div>}
         <div className="queue-list">
             {!visible.length&&playlists.length>0&&<p role="status">پلی‌لیستی با این نام پیدا نشد.</p>}
             {visible.map(item => (

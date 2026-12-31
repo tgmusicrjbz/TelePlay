@@ -28,7 +28,7 @@ AI_MODEL_CATALOG_KEY = "ai_model_catalog"
 
 
 def _default_model_costs() -> dict[str, int]:
-    return {item["value"]: int(item.get("cost", 1)) for item in [*model_options(TTS_MODEL_OPTIONS, []), *model_options(STT_MODEL_OPTIONS, []), *TEXT_MODEL_OPTIONS]}
+    return {item["value"]: int(item.get("cost", 1)) for item in [*model_options(TTS_MODEL_OPTIONS, []), *model_options(STT_MODEL_OPTIONS, []), *model_options(TEXT_MODEL_OPTIONS, [])]}
 
 
 def _decode_model_costs(row: AppSetting | None) -> dict[str, int]:

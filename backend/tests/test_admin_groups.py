@@ -15,7 +15,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.database import Base, async_session, engine
-from app.models import TelegramDestination, TelegramGroupSettings, User
+from app.models import GroupCabinet, TelegramDestination, TelegramGroupSettings, User
 from app.routers.admin_groups import GroupSettingsUpdate, list_groups, update_group
 
 
@@ -33,6 +33,19 @@ class AdminGroupSettingsTests(unittest.IsolatedAsyncioTestCase):
             db.add(TelegramGroupSettings(chat_id=-10055, title="گروه آزمایشی"))
             await db.commit()
             self.admin_id = admin.id
+
+    async def test_listing_has_no_side_effects_and_returns_cabinet_settings(self):
+        from sqlalchemy import select
+        async with async_session() as db:
+            admin = await db.get(User, self.admin_id)
+            groups = await list_groups(admin, db)
+            self.assertEqual(groups[0]["group_cabinet_member_daily_limit"], 50)
+            self.assertIsNone(await db.scalar(select(GroupCabinet)))
+            db.add(GroupCabinet(chat_id=-10055, member_daily_add_limit=7, max_storage_bytes=512))
+            await db.commit()
+            group, = await list_groups(admin, db)
+            self.assertEqual(group["group_cabinet_member_daily_limit"], 7)
+            self.assertEqual(group["group_cabinet_max_bytes"], 512)
 
     async def test_admin_can_approve_and_set_exact_limits(self):
         async with async_session() as db:

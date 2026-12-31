@@ -896,8 +896,8 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
                 <AdminVersionCard/>
                 {adminHealthError&&<div className="mt-4 rounded-xl border border-red-500/20 bg-red-500/[.07] p-3 text-sm text-red-200">گرفتن وضعیت سرویس‌ها انجام نشد.</div>}
                 {adminHealthLoading?<div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="h-28 animate-pulse rounded-2xl bg-dark-800/60"/><div className="h-28 animate-pulse rounded-2xl bg-dark-800/60"/></div>:adminHealth&&<>
-                    <div className={`mt-4 flex items-center gap-3 rounded-2xl border p-4 ${adminHealth.overall==='healthy'?'border-emerald-500/20 bg-emerald-500/[.07]':adminHealth.overall==='warning'?'border-amber-500/20 bg-amber-500/[.07]':'border-red-500/20 bg-red-500/[.07]'}`}>{adminHealth.overall==='healthy'?<CheckCircle2 className="h-5 w-5 text-emerald-300"/>:adminHealth.overall==='warning'?<AlertTriangle className="h-5 w-5 text-amber-300"/>:<XCircle className="h-5 w-5 text-red-300"/>}<div><strong className="text-sm">{adminHealth.overall==='healthy'?'همه‌چیز روبه‌راه است':adminHealth.overall==='warning'?'یک بخش نیاز به بررسی دارد':'یک سرویس در دسترس نیست'}</strong><p className="mt-1 text-xs text-dark-400">بررسی‌شده در {formatIranTime(adminHealth.checked_at)}</p></div></div>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">{adminHealth.services.map(service=><ServiceHealthCard key={service.key} service={service}/>)}</div>
+                    <div className={`mt-4 flex items-center gap-3 rounded-2xl border p-4 ${adminHealth.overall==='healthy'?'border-emerald-500/20 bg-emerald-500/[.07]':adminHealth.overall==='warning'?'border-amber-500/20 bg-amber-500/[.07]':'border-red-500/20 bg-red-500/[.07]'}`}>{adminHealth.overall==='healthy'?<CheckCircle2 className="h-5 w-5 text-emerald-300"/>:adminHealth.overall==='warning'?<AlertTriangle className="h-5 w-5 text-amber-300"/>:<XCircle className="h-5 w-5 text-red-300"/>}<div><strong className="text-sm">{adminHealth.overall==='healthy'?'همه‌چیز روبه‌راه است':adminHealth.overall==='warning'?'نیاز به بررسی':'اختلال در دسترسی به سرویس‌ها'}</strong><p className="mt-1 text-xs text-dark-400">بررسی‌شده در {formatIranTime(adminHealth.checked_at)}</p></div></div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">{[...adminHealth.services].sort((a,b)=>['error','warning','healthy','disabled'].indexOf(a.status)-['error','warning','healthy','disabled'].indexOf(b.status)).map(service=><ServiceHealthCard key={service.key} service={service}/>)}</div>
                     {!!adminHealth.timings?.length&&<table className="mt-4 w-full text-right text-xs leading-7">
                         <caption>سرعت در یک ساعت اخیر، به میلی‌ثانیه</caption>
                         <thead><tr><th>عملیات</th><th>نمونه</th><th>میانه</th><th>صدک ۹۵</th></tr></thead>
@@ -964,7 +964,7 @@ function SettingsLayoutPicker({value,onChange}:{value:SettingsHomeLayout;onChang
         {value:'compact',label:'متوسط',icon:<LayoutGrid/>},
         {value:'list',label:'لیستی',icon:<List/>},
     ];
-    return <CustomSelect ariaLabel="تنظیم نما" className="w-32 shrink-0 [&_svg]:h-4 [&_svg]:w-4"
+    return <CustomSelect ariaLabel="تنظیم نما" menuMinWidth={176} className="w-32 shrink-0 [&_svg]:h-4 [&_svg]:w-4"
         value={value} onChange={onChange} options={options}/>;
 }
 function SettingsButton({icon,title,text,onClick,layout='cards'}:{icon:React.ReactElement;title:string;text?:string;onClick:()=>void;layout?:SettingsHomeLayout}) {
@@ -1085,7 +1085,21 @@ function PublicSharesPanel(){
 }
 function ServiceHealthCard({service}:{service:{label:string;status:'healthy'|'warning'|'error'|'disabled';message:string;queued:number;active:number;latency_ms?:number|null}}){
     const palette=service.status==='healthy'?'bg-emerald-400':service.status==='warning'?'bg-amber-400':service.status==='error'?'bg-red-400':'bg-dark-600';
-    return <div className="rounded-2xl border border-white/[.06] bg-dark-800/45 p-4"><div className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${palette}`}/><strong className="text-sm">{service.label}</strong></div><p className="mt-2 min-h-10 text-xs leading-5 text-dark-400">{toPersianDigits(service.message)}</p>{(service.queued>0||service.active>0)&&<div className="mt-2 flex gap-2 text-[11px]"><span className="rounded-lg bg-dark-950/55 px-2 py-1">فعال: {service.active.toLocaleString('fa-IR')}</span><span className="rounded-lg bg-dark-950/55 px-2 py-1">در صف: {service.queued.toLocaleString('fa-IR')}</span></div>}</div>;
+    const label={healthy:'سالم',warning:'نیاز به بررسی',error:'خطا',disabled:'غیرفعال'}[service.status];
+    return <article className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-dark-900/50 p-4">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-sm">{service.label}</strong>
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-xs">
+                <span className={`h-2 w-2 rounded-full ${palette}`}/>{label}
+            </span>
+        </header>
+        <p className="my-3 flex-1 text-xs leading-6 text-dark-300 [overflow-wrap:anywhere]">{toPersianDigits(service.message)}</p>
+        {service.status!=='disabled'&&<dl className="flex justify-between gap-2 border-t border-white/10 pt-3 text-xs">
+            <div><dt className="text-dark-400">فعال</dt><dd className="mt-1 font-bold">{service.active.toLocaleString('fa-IR')}</dd></div>
+            <div><dt className="text-dark-400">در صف</dt><dd className="mt-1 font-bold">{service.queued.toLocaleString('fa-IR')}</dd></div>
+            {service.latency_ms!=null&&<div><dt className="text-dark-400">زمان پاسخ</dt><dd className="mt-1 font-bold">{service.latency_ms.toLocaleString('fa-IR')} میلی‌ثانیه</dd></div>}
+        </dl>}
+    </article>;
 }
 function ThemeColorControl(){
     const notionYar = useAppearance(state => state.prefs.design === 'notionyar');

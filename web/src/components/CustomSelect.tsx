@@ -28,13 +28,14 @@ export default function CustomSelect<T extends string | number | null>({ value, 
         const spaceBelow = window.innerHeight - (triggerTop + triggerHeight) - 12;
         const openAbove = placement === 'top' || spaceBelow < 220;
         const maxHeight = Math.max(120, Math.min(224, openAbove ? triggerTop - 12 : spaceBelow));
+        const width = Math.min(Math.max(menuMinWidth, rect.width), window.innerWidth - 16);
         setMenuStyle({
             position: 'fixed',
             zIndex: 100000,
-            right: Math.max(8, window.innerWidth - rect.right),
+            right: Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - width - 8)),
             top: openAbove ? undefined : triggerTop + triggerHeight + 8,
             bottom: openAbove ? window.innerHeight - triggerTop + 8 : undefined,
-            width: Math.min(Math.max(menuMinWidth,rect.width), window.innerWidth - 16),
+            width,
             maxHeight,
         });
     }, [label, menuMinWidth, placement]);

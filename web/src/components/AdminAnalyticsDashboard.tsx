@@ -24,7 +24,10 @@ export default function AdminAnalyticsDashboard({people=false}:{people?:boolean}
     const validRange=!custom||(Boolean(startDate&&endDate)&&startDate<=endDate&&(Date.parse(endDate)-Date.parse(startDate))/86400000<366);
     const { data, isLoading, isFetching, refetch, isError } = useQuery({queryKey:['adminAnalytics',custom,days,startDate,endDate],queryFn:async()=>(await api.get<Analytics>('/admin/analytics',{params:custom?{start_date:startDate,end_date:endDate}:{days}})).data,enabled:validRange,staleTime:60_000});
     const daily=useMemo(()=>{if(!data)return [];const byDate=new Map(data.daily.map(item=>[item.date,item]));return Array.from({length:data.days},(_,index)=>{const date=new Date(`${data.start_date}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+index);const key=date.toISOString().slice(0,10);return byDate.get(key)||{date:key,files:0,bytes:0,jobs:0,errors:0}})},[data]);
-    const maxFiles=Math.max(1,...daily.map(day=>day.files));
+    const [inspected,setInspected]=useState('');
+    const step=Math.max(1,Math.ceil(Math.max(0,...daily.map(day=>day.files))/4));
+    const selectedDay=daily.find(day=>day.date===inspected)??daily[daily.length-1];
+    const dateLabel=(date:string)=>new Date(date+'T12:00:00Z').toLocaleDateString('fa-IR');
     const users=(data?.users||[]).filter(user=>`${user.name} ${user.telegram_id}`.toLocaleLowerCase().includes(query.trim().replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).toLocaleLowerCase()))
         .sort((a,b)=>(descending?-1:1)*(a[sort]-b[sort])||a.user_id-b.user_id);
     const totalAdded=data?.users.reduce((sum,user)=>sum+user.added_files,0)||0;
@@ -65,7 +68,36 @@ export default function AdminAnalyticsDashboard({people=false}:{people?:boolean}
         {isLoading&&validRange?<div className="mt-4 h-48 animate-pulse rounded-2xl bg-white/[.04]"/>:data&&validRange&&<>
             {!people ? <>
             <div className="mt-5 grid grid-cols-1 gap-x-6 sm:grid-cols-2"><Metric icon={<FilePlus2/>} label="فایل افزوده‌شده" value={totalAdded.toLocaleString('fa-IR')}/><Metric icon={<HardDrive/>} label="حجم افزوده‌شده" value={formatFileSize(totalBytes)}/><Metric icon={<Activity/>} label="کارهای پردازشی" value={totalJobs.toLocaleString('fa-IR')}/><Metric icon={<AlertTriangle/>} label="کارهای ناموفق" value={errors.toLocaleString('fa-IR')} warning={errors>0}/></div>
-            <div className="mt-6 min-w-0"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">روند افزودن فایل</h3><span className="text-sm text-dark-300">هر ستون یک روز</span></div><div className="mt-4 overflow-x-auto"><div className="flex h-36 items-end gap-1" style={{minWidth:daily.length*9}} role="img" aria-label="نمودار تعداد فایل افزوده شده در هر روز">{daily.map(day=><div key={day.date} className={`group relative flex h-full min-w-0 flex-1 flex-col justify-end ${daily.length===1?'max-w-20':''}`} title={`${new Date(`${day.date}T12:00:00Z`).toLocaleDateString('fa-IR')}: ${day.files.toLocaleString('fa-IR')} فایل، ${formatFileSize(day.bytes)}، ${day.errors.toLocaleString('fa-IR')} خطا`}><div className={`w-full rounded-t-md bg-gradient-to-t ${day.errors?'from-primary-600 to-amber-300':'from-primary-700 to-primary-300'} group-hover:brightness-125`} style={{height:`${Math.max(day.files?8:2,day.files/maxFiles*100)}%`}}/></div>)}</div><div className="mt-2 flex justify-between text-sm text-dark-300" style={{minWidth:daily.length*9}}><span>{new Date(`${daily[0]?.date}T12:00:00Z`).toLocaleDateString('fa-IR')}</span><span>{new Date(`${daily[daily.length-1]?.date}T12:00:00Z`).toLocaleDateString('fa-IR')}</span></div></div></div>
+            <figure className="mt-6 min-w-0 rounded-2xl border border-white/10 p-3 sm:p-5">
+                <figcaption className="flex flex-wrap justify-between gap-2 text-sm">
+                    <strong>تعداد فایل‌های افزوده‌شده در هر روز</strong>
+                    <span className="text-dark-300">هر ستون یک روز</span>
+                </figcaption>
+                <div className="mt-5 flex gap-3 text-xs tabular-nums text-dark-300" dir="ltr">
+                    <div className="relative mt-2 h-36 shrink-0 text-right">
+                        <span className="invisible">{(4*step).toLocaleString('fa-IR')}</span>
+                        {[0,1,2,3,4].map(i=><span key={i} className="absolute right-0 translate-y-1/2" style={{bottom:i*25+'%'}}>{(step*i).toLocaleString('fa-IR')}</span>)}
+                    </div>
+                    <div className="min-w-0 flex-1 overflow-x-auto pb-2 pt-2">
+                        <div style={{minWidth:daily.length*20}}>
+                            <div className="relative flex h-36 items-end gap-1">
+                                {[0,1,2,3,4].map(i=><div key={i} className="pointer-events-none absolute inset-x-0 border-t border-white/10" style={{bottom:i*25+'%'}}/>)}
+                                {daily.map(day=><button key={day.date} type="button" aria-pressed={day===selectedDay}
+                                    onFocus={()=>setInspected(day.date)} onClick={()=>setInspected(day.date)}
+                                    aria-label={dateLabel(day.date)+'، '+day.files.toLocaleString('fa-IR')+' فایل'}
+                                    className="relative flex h-full min-w-0 max-w-20 flex-1 items-end justify-center rounded-t-lg hover:bg-white/5 aria-pressed:bg-primary-500/10">
+                                    <span className="w-full max-w-10 rounded-t-md bg-primary-400" style={{height:day.files/(step*4)*100+'%',minHeight:day.files?1:0}}/>
+                                </button>)}
+                            </div>
+                            {selectedDay&&<div className="mt-3 flex justify-between"><span>{dateLabel(daily[0].date)}</span>{daily.length>1&&<span>{dateLabel(daily[daily.length-1].date)}</span>}</div>}
+                        </div>
+                    </div>
+                </div>
+                {selectedDay&&<output className="mt-2 flex flex-wrap gap-x-4 gap-y-2 rounded-xl bg-primary-500/10 p-3 text-xs">
+                    <bdi>{dateLabel(selectedDay.date)}</bdi><strong>{selectedDay.files.toLocaleString('fa-IR')} فایل</strong>
+                    <span>{formatFileSize(selectedDay.bytes)}</span><span>{selectedDay.errors.toLocaleString('fa-IR')} خطا</span>
+                </output>}
+            </figure>
             </> : <>
                 <div className="mt-4 grid gap-2 border-t border-white/10 pt-4 lg:grid-cols-2">
                     <div className="relative min-w-0">

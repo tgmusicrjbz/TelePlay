@@ -43,9 +43,9 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
     const current=active&&size(active)?active:tabs[0]?.[0];
     const keys=tabs.map(([key])=>key);
     const tabStrip=useRef<HTMLElement>(null);
-    function changeTab(key:string, animate=true){
+    function changeTab(key:string){
         if(key===current)return;
-        direction.current=animate?Math.sign(tabs.findIndex(t=>t[0]===current)-tabs.findIndex(t=>t[0]===key)):0;
+        direction.current=Math.sign(tabs.findIndex(t=>t[0]===current)-tabs.findIndex(t=>t[0]===key));
         setActive(key);
         setLimit(48);
     }
@@ -61,11 +61,11 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
             if(offset < 0) body.scrollTop+=offset;
             strip.querySelector('[aria-pressed=true]')?.scrollIntoView?.({inline:'nearest',block:'nearest'});
         }
-        if(!direction.current)return;
-        const start=motionEnabled()?{transform:'translateX('+direction.current*26+'px)',opacity:.78}:{opacity:.78};
+        if(!direction.current||!motionEnabled())return;
+        const start={transform:'translateX('+direction.current*14+'%)',opacity:.45};
         direction.current=0;
         const animation=panel.current?.animate?.([start,{transform:'none',opacity:1}],{
-            duration:200,easing:'cubic-bezier(.23,1,.32,1)'
+            duration:260,easing:'cubic-bezier(.23,1,.32,1)'
         });
         return ()=>animation?.cancel();
     },[active,current]);
@@ -116,7 +116,7 @@ export default function ChatProfile({room,boxes,openBox,drawer,close,edit,wallpa
             {loading&&<p role="status" className="px-5 py-2 text-sm text-dark-300">در حال دریافت موارد قدیمی‌تر…</p>}
             {tabs.length>0?<nav ref={tabStrip} aria-label="محتوای چت" className="sticky top-0 z-10 flex overflow-x-auto bg-dark-900 px-2">
                 {tabs.map(([key,label])=><button key={key} aria-pressed={current===key} className="min-h-12 shrink-0 grow border-b-2 border-transparent px-3 text-sm text-dark-300 aria-pressed:border-primary-400 aria-pressed:text-primary-200"
-                    onClick={event=>changeTab(key,event.detail!==0)}>
+                    onClick={()=>changeTab(key)}>
                     {label} <span className="mr-1 text-xs">{size(key).toLocaleString('fa-IR')}</span>
                 </button>)}
             </nav>:!loading&&<p className="py-6 text-center text-sm text-dark-300">هنوز فایلی در این چت نیست.</p>}

@@ -1598,9 +1598,45 @@ input[type=checkbox] { accent-color: var(--ny-accent,rgb(var(--primary-500))); }
 
 /* Keep expanded sheets inside the player or the keyboard-adjusted dialog viewport. */
 :root body [data-sheet-expanded] {
-    height: 100dvh !important;
-    max-height: 100% !important;
-    border-start-start-radius: 0 !important;
-    border-start-end-radius: 0 !important;
-    padding-top: max(1rem, env(safe-area-inset-top));
+    height: min(84dvh, 100%) !important;
+    max-height: min(84dvh, 100%) !important;
 }
+:root body .action-sheet.cabinet-context-menu[data-sheet-expanded] {
+    height: auto !important;
+}
+:root body .action-sheet:is(.cabinet-context-menu, .playlist-menu, [data-pack-context-menu]):not([data-sheet-expanded]) {
+    max-height: min(54dvh, 34rem);
+}
+.action-sheet.cabinet-context-menu > :nth-child(2) {
+    flex: 1 1 auto;
+}
+.action-sheet.cabinet-context-menu .context-footer .context-action-tile > span:last-child {
+    line-height: 1.25;
+}
+.action-sheet.cabinet-context-menu .context-footer {
+    position: relative;
+    z-index: 1;
+}
+
+.lyrics-editor :is(.btn-primary, .btn-secondary), .lyrics-actions > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: 3rem;
+    padding: 4px 8px;
+    font-size: .8125rem;
+    line-height: 1.35;
+    white-space: normal;
+}
+.lyrics-actions > button { flex: 1 1 5.5rem; }
+
+.context-menu-item.open-mode-action {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+}
+.lyrics-actions.grid > button:last-child:nth-of-type(odd) { grid-column: 1 / -1; }
+.lyrics-editor > button, .portrait-sheet .audio-text-tabs button { min-height: 48px; }
+.lyrics-editor textarea:placeholder-shown { direction: rtl; text-align: right; }
+.lyrics-editor button svg { flex-shrink: 0; }

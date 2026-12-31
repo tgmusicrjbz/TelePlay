@@ -41,11 +41,15 @@ export function useSheetDrag(
     }, [enabled, expanded, ref]);
     const actions = useRef({dismiss, expansion});
     const previousTop = useRef<number>();
+    const footerMotion = useRef<Animation>();
     const toggle = useCallback(() => {
         const panel = ref.current;
         const more = actions.current.expansion;
         if (!more) return;
-        if (panel && enabled) previousTop.current = panel.getBoundingClientRect().top;
+        if (panel && enabled) {
+            previousTop.current = panel.getBoundingClientRect().top;
+            footerMotion.current?.cancel();
+        }
         more.change(!more.expanded);
     }, [ref, enabled]);
     useLayoutEffect(() => { actions.current = {dismiss, expansion}; });
@@ -60,7 +64,7 @@ export function useSheetDrag(
         // Keep the bottom actions anchored while the top edge changes height.
         const footer = panel.querySelector<HTMLElement>('.context-footer');
         if (footer && delta && motionEnabled() && footer.animate) {
-            footer.animate([{transform: `translateY(${-delta}px)`}, {transform:'none'}],
+            footerMotion.current = footer.animate([{transform: `translateY(${-delta}px)`}, {transform:'none'}],
                 {duration:220, easing:'cubic-bezier(.32,.72,0,1)'});
         }
     }, [enabled, expansion?.expanded, ref]);
@@ -154,7 +158,9 @@ function bindSheetDrag(panel:HTMLElement, actions:{current:{dismiss:()=>void; ex
         ignoreClickUntil = performance.now() + 400;
         if (event.cancelable) event.preventDefault();
         const threshold = Math.min(84, Math.max(44, panel.offsetHeight * .16));
-        const commit = Math.abs(dy) >= threshold || (Math.abs(dy) >= 22 && velocity * Math.sign(dy) > .55);
+        const commit = dy < 0
+            ? -dy >= Math.max(80, threshold)
+            : dy >= threshold || (dy >= 32 && velocity > .55);
         const more = actions.current.expansion;
         if (commit && more && ((dy < 0 && !more.expanded) || (dy > 0 && more.expanded && dy < threshold*2))) {
             toggle();

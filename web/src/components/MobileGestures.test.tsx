@@ -52,6 +52,8 @@ it('expands, collapses and dismisses without disabling the More button or reduce
     render(<Menu dismiss={dismiss}/>);
     const handle = screen.getByText('Handle');
     const more = screen.getByRole('button');
+    swipe(handle,-35);
+    expect(more).toHaveAttribute('aria-expanded','false');
     swipe(handle,-90);
     expect(more).toHaveAttribute('aria-expanded','true');
     swipe(handle,60);

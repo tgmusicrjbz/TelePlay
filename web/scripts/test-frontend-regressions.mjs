@@ -61,6 +61,23 @@ async function verifyCompactClasses() {
     assert.equal(fields.write(fields.props),'video');
     assert.equal(fields.props.file_type,'video');
 
+    const values = plugin.renderChunk(`
+        const label = "عنوان مشترک";
+        export const labels = [label, "عنوان مشترک"];
+        export function display(value) {
+            switch (value) {
+                case "عنوان مشترک": return "عنوان مشترک";
+                default: return value ? "عنوان مشترک" : "";
+            }
+        }
+    `, {fileName:'values.js'});
+    assert.equal(values.code.split('عنوان مشترک').length, 2);
+    const shared = await import('data:text/javascript,' + encodeURIComponent(values.code));
+    assert.deepEqual(shared.labels, ['عنوان مشترک', 'عنوان مشترک']);
+    assert.equal(shared.display('عنوان مشترک'), 'عنوان مشترک');
+    assert.equal(shared.display(true), 'عنوان مشترک');
+    assert.equal(shared.display(false), '');
+
     const vendor = plugin.renderChunk(`
         export const options = {className:"items-center", longSettingName:5};
         export const read = o=>[o?.longSettingName,o.longSettingName,o.longSettingName,o.longSettingName];

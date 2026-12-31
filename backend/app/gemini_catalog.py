@@ -12,7 +12,8 @@ from .models import AppSetting
 
 logger = logging.getLogger(__name__)
 CACHE_KEY = "gemini_speech_models_v1"
-INTERVAL = 6 * 60 * 60
+INTERVAL = 24 * 60 * 60
+RETRY_INTERVAL = 6 * 60 * 60
 MODEL = re.compile(
     r"gemini-(\d{1,2})(?:\.(\d{1,2}))?-"
     r"(flash(?:-lite)?(?:-preview)?-tts|pro(?:-preview)?-tts|transcribe|flash(?:-lite)?|pro|hydrogen)"
@@ -36,7 +37,7 @@ def _rank(name: str):
 
 
 def classify(rows: list[dict]) -> dict[str, list[str]]:
-    groups = {"tts": set(), "stt": set()}
+    groups = {"tts": set(), "stt": set(), "text": set()}
     for row in rows:
         name = row["name"].removeprefix("models/")
         if not MODEL.fullmatch(name):
@@ -52,6 +53,8 @@ def classify(rows: list[dict]) -> dict[str, list[str]]:
         # belong to a family already supported by the STT adapter.
         if not speech and not dedicated:
             inputs = row.get("inputModalities")
+            if (not inputs or "TEXT" in inputs) and "TEXT" in (row.get("outputModalities") or ["TEXT"]):
+                groups["text"].add(name)
             if inputs is not None and "AUDIO" not in inputs:
                 continue
             if not inputs and "audio" not in row.get("description", "").lower() and name not in {
@@ -93,7 +96,7 @@ def options(task: str, base: list[dict]) -> list[dict]:
         result.append({
             "value": name, "label": name, "profile": "economy" if lite else "quality",
             "cost": 1 if lite else 3 if "-pro" in name or is_transcriber(name) else 2,
-            "description": "تبدیل متن به صدا" if task == "tts" else "تبدیل صدا به متن",
+            "description": "تبدیل متن به صدا" if task == "tts" else "پردازش متن" if task == "text" else "تبدیل صدا به متن",
         })
     return result
 
@@ -107,10 +110,10 @@ async def monitor_models():
             row = await db.get(AppSetting, CACHE_KEY)
             if row:
                 cached = json.loads(row.value)
-                for task in ("tts", "stt"):
+                for task in ("tts", "stt", "text"):
                     names = cached.get(task)
                     if names and isinstance(names, list) and all(
-                        MODEL.fullmatch(name) and ("-tts" in name) == (task == "tts") for name in names
+                        isinstance(name, str) and MODEL.fullmatch(name) and (task != "text" or not is_transcriber(name)) and ("-tts" in name) == (task == "tts") for name in names
                     ):
                         _available[task] = names
     except Exception:
@@ -135,4 +138,6 @@ async def monitor_models():
             break
         else:
             logger.warning("Gemini model listing unavailable, retaining previous speech catalog")
+            await asyncio.sleep(RETRY_INTERVAL)
+            continue
         await asyncio.sleep(INTERVAL)

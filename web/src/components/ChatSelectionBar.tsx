@@ -35,7 +35,7 @@ export default function ChatSelectionBar({files,all,loading,readOnly,clear,toggl
             {anchor&&<CabinetPopover anchor={anchor} label="کارهای گروهی پیام‌ها" onClose={()=>setAnchor(null)}>
                 <button className="context-menu-item w-full" onClick={()=>act(offline)}><DownloadCloud size={18}/>ذخیره آفلاین</button>
                 {!readOnly&&<>
-                    <OpenModeActions files={files} layout="list" close={clear}/>
+                    <div className="flex justify-evenly gap-2"><OpenModeActions files={files} layout="icons" close={clear}/></div>
                     <div className="mt-1 border-t border-white/10 pt-1">
                         {remove&&<button className="context-menu-item w-full" onClick={()=>act(remove)}><X size={18}/>برداشتن از جعبه</button>}
                         <button className="context-menu-item w-full !text-red-300" onClick={()=>act(deleteFiles)}><Trash2 size={18}/>حذف فایل‌ها</button>

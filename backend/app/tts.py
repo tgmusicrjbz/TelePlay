@@ -88,7 +88,6 @@ TEXT_MODEL_OPTIONS = [
     {"value": "gemini-3.5-flash-lite", "label": "مدل اقتصادی", "description": "برای مرتب‌سازی، پاک‌سازی و ویرایش‌های کوتاه", "profile": "economy", "cost": 1},
     {"value": "gemini-3.8-flash", "label": "مدل کامل", "description": "برای خلاصه‌سازی سنگین و ویرایش چندمرحله‌ای متن", "profile": "quality", "cost": 2},
 ]
-SUPPORTED_TEXT_MODELS = {item["value"] for item in TEXT_MODEL_OPTIONS}
 MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$")
 
 
@@ -99,7 +98,9 @@ def _custom_models(value) -> list[str]:
 
 
 def model_options(base: list[dict], custom: list[str], costs: dict[str, int] | None = None) -> list[dict]:
-    if base is TTS_MODEL_OPTIONS or base is STT_MODEL_OPTIONS:
+    if base is TEXT_MODEL_OPTIONS:
+        base = gemini_catalog.options("text", base)
+    elif base is TTS_MODEL_OPTIONS or base is STT_MODEL_OPTIONS:
         base = gemini_catalog.options("tts" if base is TTS_MODEL_OPTIONS else "stt", base)
     known = {item["value"] for item in base}
     configured = costs or {}
@@ -169,9 +170,13 @@ def normalize_tts_settings(value: dict | None) -> dict:
         raw[field] = requested if requested in allowed or requested in raw[f"custom_{task}_models"] else default
     raw["stt_mode"] = raw.get("stt_mode") if raw.get("stt_mode") in {"verbatim", "smart"} else "verbatim"
     requested_text_model = str(raw.get("text_model") or "gemini-3.8-flash").strip()[:120]
-    if requested_text_model == "gemini-3.8-flash-lite":
+    text_choices = gemini_catalog.options("text", TEXT_MODEL_OPTIONS)
+    text_ids = {item["value"] for item in text_choices}
+    if (requested_text_model == "gemini-3.8-flash-lite" and requested_text_model not in text_ids
+            and requested_text_model not in raw["custom_text_models"]):
         requested_text_model = "gemini-3.5-flash-lite"
-    raw["text_model"] = requested_text_model if requested_text_model in SUPPORTED_TEXT_MODELS or requested_text_model in raw["custom_text_models"] else "gemini-3.8-flash"
+    default_text = "gemini-3.8-flash" if "gemini-3.8-flash" in text_ids else text_choices[0]["value"]
+    raw["text_model"] = requested_text_model if requested_text_model in text_ids or requested_text_model in raw["custom_text_models"] else default_text
     raw["speed"] = min(2.0, max(0.5, float(raw.get("speed") or 1)))
     raw["auto_expression"] = bool(raw.get("auto_expression", True))
     raw["gender"] = raw.get("gender") if raw.get("gender") in {"all", "female", "male"} else DEFAULT_TTS_SETTINGS["gender"]

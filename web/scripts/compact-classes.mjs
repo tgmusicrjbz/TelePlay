@@ -148,9 +148,14 @@ export function compactClasses(sourceFiles) {
                         && parent.expression.getText(file)!=='require'
                     // Repeated status, mode and file type comparisons are
                     // value positions too. Never rewrite directives or keys.
-                    const comparison = !vendor && ts.isBinaryExpression(parent)
+                    const comparison = ts.isBinaryExpression(parent)
                         && [ts.SyntaxKind.EqualsEqualsEqualsToken,ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind)
-                    if(property || argument || comparison)remember(node,code.slice(node.getStart(file)+1,node.end-1))
+                    // Arrays (including SVG node lists), conditional branches
+                    // and return values can also share the same string binding.
+                    const value = ts.isArrayLiteralExpression(parent) || ts.isReturnStatement(parent)
+                        || ts.isConditionalExpression(parent) || ts.isCaseClause(parent)
+                        || ts.isVariableDeclaration(parent) && parent.initializer===node
+                    if(property || argument || comparison || value)remember(node,code.slice(node.getStart(file)+1,node.end-1))
                 }
                 ts.forEachChild(node,visit)
             }

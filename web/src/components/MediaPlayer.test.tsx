@@ -43,8 +43,9 @@ function renderPortraitPlayer(description: string | null = null, type='video', f
     } as TelegramFile));
     const store=useAppStore.getState();
     store.startQueue(queue,0);
-    const view = render(<QueryClientProvider client={new QueryClient()}><MediaPlayer/></QueryClientProvider>);
-    return { ...view, resizePlayer };
+    const client=new QueryClient();
+    const view = render(<QueryClientProvider client={client}><MediaPlayer/></QueryClientProvider>);
+    return { ...view, resizePlayer,client };
 }
 
 it('locks portrait controls directly and restores them after a sustained press',()=>{
@@ -167,6 +168,22 @@ it('shows the artist below the name and separates lyrics from the caption for th
     expect(view.queryByRole('dialog')).toBeNull();
     expect(view.queryByText('هنرمند آزمایشی')).toBeNull();
     expect(view.container.querySelector('[data-player-panel-trigger="caption"]')).toBeVisible();
+    view.unmount();
+});
+
+it('uses a matching timed transcript without starting a new speech job',async()=>{
+    localStorage.setItem('access_token','test');
+    vi.spyOn(api,'get').mockResolvedValue({data:{artist:null,lyrics:'سطر اول\nسطر دوم'}});
+    const post=vi.spyOn(api,'post');
+    const view=renderPortraitPlayer(null,'audio');
+    fireEvent.click(await view.findByRole('button',{name:'نمایش متن آهنگ'}));
+    await view.findByText(/سطر اول/);
+    act(()=>view.client.setQueryData(['stt-jobs'],[
+        {source_file_id:1,state:'done',content:'[00:03]سطر اول\n[00:14]سطر دوم'}
+    ]));
+    fireEvent.click(await view.findByRole('button',{name:'سطر دوم'}));
+    expect(view.container.querySelector('audio')?.currentTime).toBe(14);
+    expect(post).not.toHaveBeenCalled();
     view.unmount();
 });
 
@@ -598,12 +615,83 @@ it('searches only when requested and requires confirmation before saving a lyric
     const search=await view.findByRole('button',{name:'جست‌وجو'});
     expect(post).not.toHaveBeenCalled();
     fireEvent.click(search);
-    expect(await view.findByText('موزیک‌تگ')).toBeVisible();
+    expect(await view.findByText('متن پیشنهادی')).toBeVisible();
+    expect(view.queryByText('موزیک‌تگ')).toBeNull();
+    expect(view.queryByRole('button',{name:'کاشوب'})).toBeNull();
     fireEvent.click(await view.findByText('انتقال به پیش‌نویس'));
     expect(post).toHaveBeenCalledWith('/stream/1/lyrics-search',{mode:'search'},expect.anything());
     expect(view.getByDisplayValue('متن پیشنهادی')).toBeVisible();
     expect(patch).not.toHaveBeenCalled();
     fireEvent.click(view.getByText('ذخیره متن'));
     await vi.waitFor(()=>expect(patch).toHaveBeenCalledWith('/files/1',{lyrics:'متن پیشنهادی'}));
+    view.unmount();
+});
+
+it('shows authorized search controls, Persian errors and a back action in the lyrics editor',async()=>{
+    localStorage.setItem('access_token','test');
+    vi.spyOn(api,'get').mockImplementation(async url=>({
+        data:url==='/stt/jobs'?[]:{artist:null,lyrics:null,can_attach_kashoob:true}
+    }) as any);
+    vi.spyOn(api,'post').mockRejectedValue({response:{status:503,data:{detail:'API_KEY_INVALID'}}});
+    const view=renderPortraitPlayer(null,'audio');
+    fireEvent.click(view.container.querySelector('[data-player-panel-trigger="caption"]')!);
+    fireEvent.click(await view.findByText('جست‌وجوی بیشتر'));
+    expect(await view.findByRole('button',{name:'کاشوب'})).toBeVisible();
+    fireEvent.click(view.getByText('بازگشت به ویرایش'));
+    expect(view.getByPlaceholderText('هر بند را در یک خط بنویس…')).toHaveAttribute('dir','rtl');
+    fireEvent.click(view.getByRole('button',{name:'رونوشت صدا'}));
+    const transcribe=view.getByRole('button',{name:'تبدیل گفتار به متن'});
+    await vi.waitFor(()=>expect(transcribe).toBeEnabled());
+    fireEvent.click(transcribe);
+    expect(await view.findByRole('alert')).toHaveTextContent('کلید جمنای');
+    fireEvent.click(view.getByRole('dialog').querySelector('header button')!);
+    expect(view.getByText('جست‌وجوی بیشتر')).toBeVisible();
+    view.unmount();
+});
+
+it('keeps the locked gesture speed when opening quick controls and releases it on manual choice',()=>{
+    vi.useFakeTimers();
+    localStorage.setItem('komod-playback-speed','1.25');
+    const view=renderPortraitPlayer();
+    const media=view.container.querySelector('video')!;
+    const touch=view.container.querySelector<HTMLElement>('.portrait-touch')!;
+    touch.getBoundingClientRect=()=>new DOMRect(0,0,390,844);
+    touch.setPointerCapture=vi.fn();
+    const point=(type:string,x:number,y:number)=>{
+        const event=new MouseEvent(type,{bubbles:true,clientX:x,clientY:y});
+        fireEvent(touch,Object.assign(event,{pointerType:'touch',pointerId:1}));
+    };
+    point('pointerdown',20,400);
+    act(()=>vi.advanceTimersByTime(350));
+    point('pointermove',20,300);
+    point('pointerup',20,300);
+    point('pointerdown',190,400);
+    act(()=>vi.advanceTimersByTime(500));
+    const quick=view.container.querySelector('.quick-speed')!;
+    expect(quick.querySelector('bdi')).toHaveTextContent('۲×');
+    expect(media.playbackRate).toBe(2);
+    expect(localStorage.getItem('komod-playback-speed')).toBe('1.25');
+    fireEvent.click(quick.querySelectorAll('button')[2]);
+    expect(media.playbackRate).toBe(1);
+    view.unmount();
+});
+
+it('retains the final moved position when a mobile browser drops pointer capture',()=>{
+    const view=renderPortraitPlayer();
+    const media=view.container.querySelector('video')!;
+    Object.defineProperty(media,'duration',{value:60});
+    fireEvent.loadedMetadata(media);
+    const rail=view.getByLabelText('موقعیت پخش').parentElement!;
+    rail.getBoundingClientRect=()=>new DOMRect(0,700,300,44);
+    for(const [name,x] of [['pointerdown',30],['pointermove',200],['lostpointercapture',0]] as const){
+        const event=new MouseEvent(name,{bubbles:true,clientX:x});
+        fireEvent(rail,Object.assign(event,{pointerId:1,isPrimary:true,pointerType:'touch'}));
+    }
+    expect(media.currentTime).toBe(40);
+    for(const [name,x] of [['pointerdown',200],['pointermove',150],['pointerup',0]] as const){
+        const event=new MouseEvent(name,{bubbles:true,clientX:x});
+        fireEvent(rail,Object.assign(event,{pointerId:2,isPrimary:true,pointerType:'touch'}));
+    }
+    expect(media.currentTime).toBe(30);
     view.unmount();
 });

@@ -3,9 +3,9 @@ import { useUpdateFile, type TelegramFile } from '../lib/api';
 import SyncedText from './SyncedText';
 import { useSheetDrag } from './useSheetDrag';
 import { useFilterSlide } from './useFilterSlide';
-import LyricsSource from './LyricsSource';
+import { useAppStore } from '../lib/store';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { ChevronsUpDown, LockKeyhole, Play, UnlockKeyhole, X } from 'lucide-react';
+import { ArrowRight, ChevronsUpDown, LockKeyhole, Play, UnlockKeyhole, X } from 'lucide-react';
 
 interface Gesture {
     id: number;
@@ -29,6 +29,8 @@ interface Props {
     loading: boolean;
     blocked: boolean;
     speed: number;
+    locked?: boolean;
+    onLock?: (locked:boolean)=>void;
     toggle: () => void;
     onSkip: (seconds: -10 | 10) => void;
     onQuickMenu?: () => void;
@@ -36,15 +38,20 @@ interface Props {
     navigate: (direction: 1 | -1) => void;
 }
 
-export function PortraitGestures({ video, playing, loading, blocked, speed, toggle, onSkip, navigate, available, onQuickMenu }: Props) {
+export function PortraitGestures({ video, playing, loading, blocked, speed, locked, onLock, toggle, onSkip, navigate, available, onQuickMenu }: Props) {
     const gesture = useRef<Gesture | null>(null);
     const pendingTap = useRef<{ seconds: -10 | 10; timer: number }>();
     const cancelTap = () => {
         window.clearTimeout(pendingTap.current?.timer);
         pendingTap.current = undefined;
     };
-    const [boost, setBoost] = useState<'off' | 'held' | 'locked'>('off');
+    const [localBoost, setLocalBoost] = useState<'off' | 'held' | 'locked'>('off');
 
+    const boost = locked ? 'locked' : localBoost;
+    function setBoost(value: typeof localBoost) {
+        setLocalBoost(onLock && value==='locked' ? 'off' : value);
+        if(value!=='held') onLock?.(value==='locked');
+    }
     const [notice, setNotice] = useState<'held'|'locked'|'unlocked'|null>(null);
     const noticeTimer = useRef<number>();
     const motion = useRef<Animation>();
@@ -81,7 +88,7 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
             gesture.current = null;
             resetMotion();
             feedback(null);
-            setBoost('off');
+            setLocalBoost('off');
         };
         if (blocked) cancel();
         window.addEventListener('blur', cancel);
@@ -102,7 +109,7 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, togg
             ? new DOMMatrixReadOnly(getComputedStyle(target).transform).m42 : 0;
         resetMotion();
         if (target && initialOffset) target.style.transform = `translate3d(0,${initialOffset}px,0)`;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* WebView touch capture */ }
         const rect = event.currentTarget.getBoundingClientRect();
         const position = (event.clientX - rect.left) / rect.width;
         // Reserve the centre for immediate play/pause, including the whole play button.
@@ -239,7 +246,9 @@ function CaptionEditor({file,close}:{file:TelegramFile;close:()=>void}){
     const update=useUpdateFile();
     return <form className="min-h-0 overflow-y-auto" onSubmit={event=>{
         event.preventDefault();
-        update.mutate({id:file.id,description:draft.trim()||null},{onSuccess:close});
+        void update.mutateAsync({id:file.id,description:draft.trim()||null}).catch(()=>
+            useAppStore.getState().addToast('کپشن ذخیره نشد. دوباره تلاش کن.','error'));
+        close();
     }}>
         <label className="block text-sm">کپشن فایل
             <AutoTextarea autoFocus dir="auto" rows={5} maxLength={20000} className="input my-3 w-full text-right leading-7"
@@ -253,10 +262,10 @@ function CaptionEditor({file,close}:{file:TelegramFile;close:()=>void}){
     </form>;
 }
 
-export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCaption, onEditCaption, onEditLyrics, onSearchLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, lyricsSource, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
+export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCaption, onEditCaption, onEditLyrics, onSearchLyrics, onRetry, lyricsFirst, loading, failed, title, text, lyrics, onBack, time=0, onSeek, onClose, label='توضیحات ویدیو' }: {
     editingCaption?:boolean; onEditCaption?:(editing:boolean)=>void;
     editor?:React.ReactNode; captionFile?:TelegramFile; onEditLyrics?:()=>void; onSearchLyrics?:()=>void; onRetry?:()=>void; audio?:boolean; lyricsFirst?:boolean; loading?:boolean; failed?:boolean;
-    time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; lyricsSource?: string; onClose: () => void;
+    time?:number; onSeek?:(time:number)=>void; label?: string; title: string; text: string; lyrics?: string; onBack?: () => void; onClose: () => void;
 }) {
     const [showLyrics, setShowLyrics] = useState(Boolean(lyricsFirst||lyrics||!text));
     const panel = useRef<HTMLElement>(null);
@@ -269,7 +278,9 @@ export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCap
         <section ref={panel} className="portrait-sheet" data-player-panel="caption" role="dialog" aria-label={label}>
             <header>
                 <h2 dir="auto">{title}</h2>
-                <button type="button" autoFocus aria-label="بستن" onClick={onClose}><X size={20}/></button>
+                <button type="button" autoFocus aria-label={onBack?'بازگشت':'بستن'} onClick={onBack??onClose}>
+                    {onBack?<ArrowRight size={20}/>:<X size={20}/>}
+                </button>
             </header>
             {editor?<div className="min-h-0 overflow-y-auto overscroll-contain">{editor}</div>:
             editingCaption&&captionFile?<CaptionEditor file={captionFile} close={()=>onEditCaption?.(false)}/>:<>
@@ -279,16 +290,15 @@ export function VideoCaptionSheet({ audio=false, editor, captionFile, editingCap
             </div>}
             {!displayingLyrics&&captionFile&&<button type="button" className="btn-secondary mb-3 min-h-11 shrink-0 text-sm"
                 onClick={()=>onEditCaption?.(true)}>ویرایش کپشن فایل</button>}
-            {displayingLyrics&&<div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 text-xs">
-                {onEditLyrics&&<button type="button" className="btn-secondary min-h-11 flex-1" onClick={onEditLyrics}>
+            {displayingLyrics&&<div className="lyrics-actions mb-3 grid shrink-0 grid-cols-2 gap-2 text-xs">
+                {onEditLyrics&&<button type="button" className="btn-secondary col-span-2 h-11" onClick={onEditLyrics}>
                     {lyrics?'ویرایش متن':'افزودن متن'} و همگام‌سازی
                 </button>}
                 {!lyrics&&!loading&&onSearchLyrics&&<button type="button" className="btn-secondary min-h-11" onClick={onSearchLyrics}>جست‌وجوی بیشتر</button>}
-                {!lyrics&&!loading&&onRetry&&<button type="button" className="min-h-11 px-2 text-primary-200" onClick={onRetry}>تلاش دوباره</button>}
+                {!lyrics&&!loading&&onRetry&&<button type="button" className="btn-secondary h-11 px-2" onClick={onRetry}>تلاش دوباره</button>}
             </div>}
             {displayingLyrics&&lyrics&&onSeek?<SyncedText text={lyrics} time={time} seek={onSeek}/>:
                 <p key={String(showLyrics)} className="text-right" dir="auto">{displayingLyrics ? lyrics||empty : text||'این آهنگ کپشن ندارد.'}</p>}
-            {displayingLyrics && lyricsSource && <LyricsSource url={lyricsSource} className="px-4 pb-4"/>}
             </>}
         </section>
     </div>;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, FilePlus, Image, Mic, Paperclip, Pencil, Send, Square, Sticker, Trash2, X } from 'lucide-react';
 import { api, formatDuration, Pack, PackItem, TelegramFile, useAddPackItems, useUpdateFile, useUploadFile } from '../lib/api';
+import { useAppStore } from '../lib/store';
 import CabinetPopover from './CabinetPopover';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -106,6 +107,9 @@ export default function ChatComposer({pack,drawer,edit,onCancel,onSaved,selectin
         return ()=>URL.revokeObjectURL(url);
     },[attachment]);
     function attach(file?:File){setAttachment(file);uploaded.current=undefined;setError('')}
+    function reportFailure(){
+        useAppStore.getState().addToast('تغییرات پیام ذخیره نشد. اتصال و دسترسی را بررسی کن.','error');
+    }
     async function save(){
         if(busy||(!edit&&!text&&!attachment))return;
         if(edit?.field==='body'&&!text){setError('متن یادداشت نمی‌تواند خالی باشد.');return}
@@ -113,20 +117,29 @@ export default function ChatComposer({pack,drawer,edit,onCancel,onSaved,selectin
         try{
             if(edit){
                 const id=edit.item.file.id;
-                let result=edited;
                 if(edit.field==='body'){
-                    result=(await api.patch<{content:string}>('/files/'+id+'/text',{content:edited})).data.content;
-                    void client.invalidateQueries({queryKey:['files']});
-                    void client.invalidateQueries({queryKey:['packs','detail',pack.id]});
-                }else if(edit.field==='tags'){
+                    onSaved(edit,edited);
+                    return;
+                }
+                if(edit.field==='tags'){
                     const tags=text.split(/[،,\n]/).map(t=>t.trim().replace(/^#/,'')).filter(Boolean);
                     if(tags.length>20||tags.some(t=>t.length>40)){setError('حداکثر ۲۰ تگ و ۴۰ نویسه برای هر تگ مجاز است.');return}
-                    await update.mutateAsync({id,tags});
+                    void update.mutateAsync({id,tags}).catch(reportFailure);
                 }else if(!drawer && edit.item.caption?.trim()){
-                    const {data}=await api.put<Pack>('/packs/'+pack.id+'/items/'+edit.item.id+'/caption',{description:text});
-                    client.setQueryData(['packs','detail',pack.id],data);
-                }else await update.mutateAsync({id,description:text});
-                onSaved(edit,result);
+                    const key=['packs','detail',pack.id];
+                    const patchCaption=(caption:string|null|undefined)=>client.setQueryData<Pack>(key,current=>current&&({
+                        ...current,items:current.items.map(item=>item.id===edit.item.id?{...item,caption:caption??null}:item)
+                    }));
+                    patchCaption(text);
+                    void api.put<Pack>('/packs/'+pack.id+'/items/'+edit.item.id+'/caption',{description:text})
+                        .then(()=>client.invalidateQueries({queryKey:key}))
+                        .catch(()=>{
+                            const current=client.getQueryData<Pack>(key)?.items.find(item=>item.id===edit.item.id);
+                            if(current?.caption===text)patchCaption(edit.item.caption);
+                            reportFailure();
+                        });
+                }else void update.mutateAsync({id,description:text}).catch(reportFailure);
+                onSaved(edit,edited);
                 return;
             }
             const file=attachment??new File([text],'یادداشت-'+Date.now()+'.md',{type:'text/markdown;charset=utf-8'});

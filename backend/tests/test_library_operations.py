@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 _temp = tempfile.TemporaryDirectory()
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{(Path(_temp.name) / 'library.sqlite').as_posix()}"
+_library_url = f"sqlite+aiosqlite:///{(Path(_temp.name) / 'library.sqlite').as_posix()}"
+os.environ.setdefault("DATABASE_URL", _library_url)
 os.environ["TELEGRAM_API_ID"] = "12345"
 os.environ["TELEGRAM_API_HASH"] = "test-hash"
 os.environ["TELEGRAM_BOT_TOKEN"] = "test-token"
@@ -24,10 +25,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi import HTTPException
 from starlette.datastructures import Headers, UploadFile
 from starlette.requests import Request
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import selectinload
+from sqlalchemy.pool import NullPool
 
-from app.database import Base, async_session, engine
+from app.database import Base, async_session
 from app.models import AuthSession, BotUserState, ErrorLog, File, Folder, Pack, PackItem, Playlist, PlaylistItem, ProcessingJob, SecurityEvent, SourceMonitor, TTSUsage, User, WatchProgress
 from app.config import _session_values
 from app.monitoring import TelegramMonitorClientPool, _matches, settings as monitor_settings, source_monitor_service, telegram_monitor_pool
@@ -73,6 +76,28 @@ from app.routers.packs import create_pack, get_pack, remove_pack_item, reorder_p
 from app.schemas import BatchFileUpdate, CredentialsUpdate, FileDescriptionUpdate, FileUpdate, FolderUpdate, PackCreate, PackReorder, PasswordLoginRequest, PasswordRegisterRequest, PlayerStateUpdate, PlaylistAddItems, PlaylistCreate, PlaylistReorder, PlaylistUpdate, PublicShareCreate, PublicShareUnlock, SavedFilter, SavedFiltersUpdate, TagBatchDelete, TagDefinition, TagSettingsUpdate
 from app.telegram import configure_main_client, start_one_client
 from app import telegram
+
+
+# Discovery can import app.database before this file. Keep schema resets on a
+# private database, including sessions opened by imported routers and workers.
+engine = create_async_engine(_library_url, poolclass=NullPool)
+_session_binding = patch.dict(async_session.kw, bind=engine)
+
+
+@event.listens_for(engine.sync_engine, "connect")
+def _configure_temp_sqlite(connection, _record):
+    # Only this disposable database can skip disk flushes during schema resets.
+    cursor = connection.cursor()
+    cursor.execute("PRAGMA synchronous = OFF")
+    cursor.close()
+
+
+def setUpModule():
+    _session_binding.start()
+
+
+def tearDownModule():
+    _session_binding.stop()
 
 
 class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
@@ -430,6 +455,33 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await backfill_one(original, performer="artist", title="title"))
                 remote.assert_not_called()
 
+    async def test_kashoob_detection_requires_permission_and_a_matching_track(self):
+        from app.lyrics_sources import SourceLyrics
+        from app.lyrics_worker import backfill_one
+        async with async_session() as db:
+            denied, linked, devotional, ordinary = songs = [
+                self.make_file(self.user_id, self.folder_id, n) for n in range(995, 999)
+            ]
+            for song in songs:
+                song.file_type, song.duration, song.artist = "audio", 123, "نمونه"
+            denied.description = linked.description = "https://kashoob.com/audio/ABC123"
+            db.add_all(songs)
+            await db.commit()
+            found = SourceLyrics("متن آزمایشی", linked.description)
+            with patch("app.lyrics_worker.lookup_lyrics", return_value=None), \
+                 patch("app.lyrics_worker.find_kashoob_lyrics", return_value=found) as find:
+                self.assertTrue(await backfill_one(denied, title="نوحه نمونه"))
+                self.assertTrue(await backfill_one(ordinary, title="قطعه", allow_kashoob=True))
+                find.assert_not_called()
+                self.assertTrue(await backfill_one(linked, title="قطعه", allow_kashoob=True))
+                self.assertEqual(find.call_args.args[0], [linked.description])
+                self.assertTrue(await backfill_one(devotional, title="نوحه نمونه", allow_kashoob=True))
+                self.assertEqual(find.call_count, 2)
+                self.assertEqual(find.call_args.args[0], [])
+            for song in songs:
+                await db.refresh(song, ["custom_lyrics"])
+            self.assertEqual([song.custom_lyrics for song in songs], [None, found.text, found.text, None])
+
     async def test_foreground_lyrics_only_updates_the_requested_track(self):
         from app.lyrics_sources import SourceLyrics
         from app.lyrics_worker import backfill_one
@@ -726,7 +778,7 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(metadata["tags"], ["تبلیغ", "دستی"])
 
     async def asyncSetUp(self):
-        # Another test module may have imported app.database before our environment override.
+        self.assertIs(async_session.kw["bind"], engine)
         self.assertEqual(engine.dialect.name, "sqlite")
         self.assertEqual(Path(engine.url.database).resolve(), (Path(_temp.name) / "library.sqlite").resolve())
         async with engine.begin() as connection:
@@ -1656,7 +1708,9 @@ class LibraryOperationsTests(unittest.IsolatedAsyncioTestCase):
         await render_playlist_detail(panel, 111, playlist.id)
         markup = panel.edit.await_args.kwargs["reply_markup"]
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertEqual(markup.inline_keyboard[2][0].text, "▶️ پخش همه (از اول)")
+        play_from_start = markup.inline_keyboard[2][0]
+        self.assertEqual(play_from_start.text, "پخش از ابتدا")
+        self.assertEqual(play_from_start.callback_data, f"plplay:{playlist.id}:0")
         self.assertIn("⚙️ تنظیمات نام و توضیح", labels)
         self.assertIn("🗑️ حذف پلی‌لیست", labels)
 

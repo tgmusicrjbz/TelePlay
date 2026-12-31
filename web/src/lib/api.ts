@@ -4,7 +4,7 @@ import { takeTimings } from './timing';
  */
 import axios, { type AxiosRequestConfig } from 'axios';
 import { useMemo } from 'react';
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { cachedCurrentUser, clearCurrentAccountSession, syncCurrentAccount, updateCurrentAccountTokens } from './accounts';
 import { queueOfflineMutation, shouldQueueOffline } from './offlineMutations';
 import { isEffectivelyOnline, markServerReachable, markServerUnreachable } from './connectivity';
@@ -659,7 +659,7 @@ const recentArtists=new Map<string,string>();
 export function useAudioInfo(file?: TelegramFile | null, findLyrics=false) {
     const id = file?.file_type === 'audio' ? file.id : 0;
     const client=useQueryClient();
-    const key=['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id];
+    const key=['audio-info', localStorage.getItem('komod-current-account'), file?.user_id, id, file?.file_unique_id, localStorage.getItem('komod-active-workspace-permission')];
     const cached=client.getQueryData<AudioInfo>(key);
     const lookup=findLyrics&&!file?.is_hidden;
     // Keep only the track identity in this tab. Never store lyrics or vault metadata.
@@ -701,6 +701,7 @@ export const useFile = (fileId: number, enabled = true) => {
 export const useUpdateFile = () => {
     const queryClient = useQueryClient();
     return useMutation({
+        mutationKey: ['edit-file'],
         mutationFn: async ({ id, ...data }: { id: number; file_name?: string; artist?: string | null; description?: string | null; folder_id?: number | null; is_favorite?: boolean; is_pinned?: boolean; is_hidden?: boolean; is_blurred?: boolean; tags?: string[] }) => {
             const cached=queryClient.getQueryData<TelegramFile>(['file',id]);
             // A description editor must only report success after the server
@@ -749,6 +750,10 @@ export const useUpdateFile = () => {
         },
         onSuccess: (updated,variables) => {
             queryClient.setQueryData(['file',variables.id],updated);
+            queryClient.setQueriesData<InfiniteData<FileListResponse>>({queryKey:['chat-drawer']}, history=>{
+                if (!history?.pages.some(page=>page.files.some(file=>file.id===variables.id))) return history;
+                return {...history,pages:history.pages.map(page=>updateFileInList(page,variables.id,updated)!)};
+            });
             if('artist' in variables||'file_name' in variables){
                 queryClient.invalidateQueries({queryKey:['audio-info',localStorage.getItem('komod-current-account'),updated.user_id,updated.id]});
             }
@@ -1951,7 +1956,7 @@ export interface AdminTelegramGroup {
     usage_periods:{seven_days:{tts_count:number;stt_count:number;link_count:number};thirty_days:{tts_count:number;stt_count:number;link_count:number};active_members:number};
 }
 export type AdminTelegramGroupUpdate = Partial<Pick<AdminTelegramGroup,'approved'|'tts_enabled'|'stt_enabled'|'link_enabled'|'stt_ask_prompt'|'link_notify_enabled'|'tts_daily_limit'|'stt_daily_limit'|'link_daily_limit'|'member_tts_daily_limit'|'member_stt_daily_limit'|'member_link_daily_limit'|'voice_name'>>;
-export const useAdminTelegramGroups = (enabled=true) => useQuery({queryKey:['adminTelegramGroups'],enabled,queryFn:async()=>(await api.get<AdminTelegramGroup[]>('/admin/groups')).data});
+export const useAdminTelegramGroups = (enabled=true) => useQuery({queryKey:['adminTelegramGroups'],enabled,queryFn:async()=>(await api.get<AdminTelegramGroup[]>('/admin/groups',{timeout:30000})).data});
 export const useUpdateAdminTelegramGroup = () => {const queryClient=useQueryClient();return useMutation({mutationFn:async({chatId,payload}:{chatId:number;payload:AdminTelegramGroupUpdate})=>(await api.patch<AdminTelegramGroup>(`/admin/groups/${chatId}`,payload)).data,onSuccess:()=>queryClient.invalidateQueries({queryKey:['adminTelegramGroups']})})};
 export const useRemoveAdminTelegramGroup = () => {const queryClient=useQueryClient();return useMutation({mutationFn:async(chatId:number)=>(await api.delete(`/admin/groups/${chatId}`)).data,onSuccess:()=>queryClient.invalidateQueries({queryKey:['adminTelegramGroups']})})};
 export const useAdminTelegramOptions = () => useQuery({queryKey:['adminTelegramOptions'],queryFn:async()=>(await api.get<{link_notify_enabled:boolean}>('/admin/groups/options')).data});
@@ -2061,6 +2066,7 @@ export const useUpdateTTSSettings = () => {
 };
 export const useAIModelCatalog = (enabled=true) => useQuery<AIModelCatalog>({
     queryKey:['ai-model-catalog'],
+    refetchOnMount:'always',
     queryFn:async()=>(await api.get<AIModelCatalog>('/tts/model-catalog')).data,
     enabled,
 });

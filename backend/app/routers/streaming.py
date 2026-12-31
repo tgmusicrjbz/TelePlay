@@ -648,6 +648,8 @@ async def get_audio_info(
         from ..lyrics_worker import backfill_one
         try:
             options = {"message_duration": message_duration} if (file.duration or 0) <= 0 else {}
+            if extras.get("can_attach_kashoob"):
+                options["allow_kashoob"] = True
             if lookup_artist and not useful(clean(artist)):
                 options["inferred"] = True
             await backfill_one(file, performer=lookup_artist, title=track.title or None, **options)

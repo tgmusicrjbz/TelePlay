@@ -10,7 +10,7 @@ from ..bot_ui import group_menu_keyboard
 from .. import telegram
 from ..database import get_db
 from ..models import AppSetting, GroupCabinet, GroupCabinetItem, TelegramDestination, TelegramGroupSettings, TelegramGroupUsage, User
-from ..group_tools import get_group_voice, get_or_create_group_cabinet, set_group_voice
+from ..group_tools import GROUP_VOICE_PREFIX, get_or_create_group_cabinet, set_group_voice
 from ..tts import VOICE_OPTIONS
 from .accounts import require_admin
 
@@ -49,11 +49,21 @@ async def _serialize_groups(db: AsyncSession) -> list[dict]:
     by_chat: dict[int, TelegramDestination] = {}
     for item in destinations:
         by_chat.setdefault(item.chat_id, item)
-    owner_ids = {item.user_id for item in destinations}
+    if not by_chat:
+        return []
+    # A read must never create cabinets or race with group registration.
+    cabinets = {row.chat_id: row for row in (await db.scalars(
+        select(GroupCabinet).where(GroupCabinet.chat_id.in_(list(by_chat)))
+    )).all()}
+    voices = dict((await db.execute(select(AppSetting.key, AppSetting.value).where(
+        AppSetting.key.in_([f"{GROUP_VOICE_PREFIX}{chat_id}" for chat_id in by_chat])
+    ))).all())
+    owner_ids = {item.user_id for item in by_chat.values()}
     owners = (await db.execute(select(User).where(User.id.in_(owner_ids)))).scalars().all() if owner_ids else []
     owner_by_id = {item.id: item for item in owners}
     today = datetime.utcnow().date()
     usage_rows = (await db.execute(select(TelegramGroupUsage).where(
+        TelegramGroupUsage.chat_id.in_(list(by_chat)),
         TelegramGroupUsage.usage_date >= today - timedelta(days=29),
     ))).scalars().all()
     usage_by_chat = {item.chat_id: item for item in usage_rows if item.telegram_user_id == 0 and item.usage_date == today}
@@ -86,7 +96,7 @@ async def _serialize_groups(db: AsyncSession) -> list[dict]:
             "thirty": {f"{operation}_count": 0 for operation in OPERATIONS},
             "members": set(),
         })
-        cabinet = await get_or_create_group_cabinet(db, group.chat_id, title="کمد گروه")
+        cabinet = cabinets.get(group.chat_id)
         result.append({
             "chat_id": group.chat_id, "title": group.title,
             "approved": bool(group.approved), "chat_type": destination.chat_type,
@@ -102,10 +112,10 @@ async def _serialize_groups(db: AsyncSession) -> list[dict]:
                 "seven_days": periods["seven"], "thirty_days": periods["thirty"],
                 "active_members": len(periods["members"]),
             },
-            "voice_name": await get_group_voice(db, group.chat_id),
-            "group_cabinet_max_bytes": int(cabinet.max_storage_bytes or 0),
-            "group_cabinet_member_daily_limit": int(cabinet.member_daily_add_limit or 0),
-            "group_cabinet_storage_channel_id": cabinet.storage_channel_id,
+            "voice_name": voices.get(f"{GROUP_VOICE_PREFIX}{group.chat_id}") or "Kore",
+            "group_cabinet_max_bytes": int(cabinet.max_storage_bytes or 0) if cabinet else 0,
+            "group_cabinet_member_daily_limit": int(cabinet.member_daily_add_limit or 0) if cabinet else 50,
+            "group_cabinet_storage_channel_id": cabinet.storage_channel_id if cabinet else None,
         })
     return result
 

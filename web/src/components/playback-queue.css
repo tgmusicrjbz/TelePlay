@@ -104,3 +104,18 @@
 .playlist-picker .queue-item strong { font-size: .95rem; }
 .playlist-picker .queue-item small { display: block; margin-top: .2rem; color: rgb(var(--dark-300)); }
 .playlist-picker .queue-item > span:first-child { width: 52px; height: 52px; }
+
+.komod-queue-panel.playlist-picker .queue-heading { gap: .75rem; padding-inline-start: 0; }
+.komod-queue-panel.playlist-picker .queue-item {
+    border: 1px solid var(--surface-border);
+    background: rgb(var(--app-white) / .035);
+    padding: .625rem;
+}
+.komod-queue-panel.playlist-picker .queue-item + .queue-item { margin-top: .5rem; }
+.komod-queue-panel.playlist-picker .queue-item:is(:hover,:focus-visible,:active) {
+    background: var(--ny-soft,rgb(var(--primary-500) / .12));
+}
+.komod-queue-panel.playlist-picker .queue-item > svg {
+    width: 36px; height: 36px; padding: 8px; border-radius: 12px;
+    background: var(--ny-soft,rgb(var(--primary-500) / .12));
+}

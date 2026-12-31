@@ -2,12 +2,13 @@
 import asyncio
 from datetime import datetime, timedelta
 import logging
+import re
 
 from sqlalchemy import and_, or_, select, update
 
 from . import telegram
 from .database import async_session
-from .lyrics_sources import SourceLyrics, lookup_lyrics
+from .lyrics_sources import SourceLyrics, lookup_lyrics, find_kashoob_lyrics
 from .track_identity import clean, filename_artist, identify, normalized, track_title, useful, version
 from .models import File
 from .routers.streaming import _audio_metadata, storage_message
@@ -23,7 +24,7 @@ eligible = (
 
 
 async def backfill_one(target: File | None = None, *, performer: str | None = None, title: str | None = None,
-                       message_duration: int | None = None, inferred: bool = False) -> bool:
+                       message_duration: int | None = None, inferred: bool = False, allow_kashoob: bool = False) -> bool:
     now = datetime.utcnow()
     # Bound the in-flight claim to the lookup timeouts. A failed worker must
     # not suppress a user's retry for hours.
@@ -102,7 +103,18 @@ async def backfill_one(target: File | None = None, *, performer: str | None = No
             track = identify(file, audio, tags)
         artist, name = track.artist, track.title
         inferred = not useful(clean(getattr(audio, "performer", None))) and normalized(artist) == normalized(filename_artist(file.file_name) or "")
-    if not match and useful(artist or "") and useful(name):
+    if not match and target is not None and allow_kashoob:
+        links = re.findall(r"https://(?:www\.)?kashoob\.com/audio/[a-zA-Z0-9]{1,32}\b", file.description or "")
+        context = normalized(" ".join([name or "", file.file_name or "", (file.description or "")[:512]]))
+        devotional = re.search(r"\b(?:مداحی|نوحه|نماهنگ|سرود|روضه|مناجات|کاشوب)\b", context)
+        if len(set(links)) == 1 or (devotional and artist):
+            try:
+                match = await asyncio.wait_for(asyncio.to_thread(
+                    find_kashoob_lyrics, links, track_title(name, artist or ""), artist or ""
+                ), timeout=7)
+            except (TimeoutError, OSError, ValueError):
+                logger.debug("Kashoob lookup unavailable")
+    if not (match and match.text) and useful(artist or "") and useful(name):
         options = {"inferred": True} if inferred and not file.artist else {}
         file_title = track_title(file.file_name, artist)
         if version(file_title) - version(name):

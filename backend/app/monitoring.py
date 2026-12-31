@@ -312,7 +312,7 @@ class SourceMonitorService:
                     TelegramDestination.user_id == user.id,
                     TelegramDestination.enabled.is_(True),
                 ))).scalars().all()
-                destinations = [row.chat_id for row in rows]
+                destinations = list(dict.fromkeys(row.chat_id for row in rows))
         if not destinations:
             destinations = [user.telegram_id]
         messages = []
@@ -328,41 +328,62 @@ class SourceMonitorService:
         sent = 0
         recent_ids = recent_ids if recent_ids is not None else []
         recent_set = set(recent_ids)
+
+        def remember(key: str) -> None:
+            recent_ids.append(key)
+            recent_set.add(key)
+            if cursors is not None:
+                cursors["_recent"] = recent_ids[-300:]
+
         for message in reversed(messages):
-            identity = f"telegram:{getattr(getattr(message, 'chat', None), 'id', source)}:{message.id}"
+            channel = getattr(getattr(message, "chat", None), "id", None) or source
+            identity = f"telegram:{channel}:{message.id}"
             if identity in recent_set:
                 continue
             text = str(message.text or message.caption or "")
             entry = {"title": text[:160], "description": text, "type": "text" if message.text else "video" if message.video else "audio" if message.audio or message.voice else "image" if message.photo else "document"}
             if not _matches(entry, filters):
                 continue
+            # A channel can repost the same clip under a different message ID.
+            video = getattr(message, "video", None)
+            document = getattr(message, "document", None)
+            if not video and (getattr(document, "mime_type", None) or "").startswith("video/"):
+                video = document
+            uid = getattr(video, "file_unique_id", None)
+            media_key = f"clip:telegram:{channel}:{uid}" if uid and monitor.source_type == "telegram" else None
+            if media_key and media_key in recent_set:
+                continue
+            # A repost may be the only message still in history after partial delivery.
+            delivery_key = media_key or identity
+            pending = [chat for chat in destinations if f"{delivery_key}:{chat}" not in recent_set]
             before = sent
-            if text and actions.get("text_to_speech"):
+            if pending and text and actions.get("text_to_speech"):
                 async with async_session() as db:
                     owner = await db.get(User, user.id)
                     await consume_tts_quota(db, user.id, len(text))
                     preferences = load_tts_settings(owner)
                     preferences["model"] = route_ai_model(preferences, "tts", len(text))
                     personal_keys = decrypt_user_keys(owner.gemini_api_keys_encrypted)
-                for chat_id in destinations:
+                for chat_id in pending:
                     await tts_queue.enqueue(TTSJob(
                         user_id=user.id, telegram_id=user.telegram_id, output_chat_id=chat_id,
                         text=text, title=str(actions.get("tts_title") or entry["title"] or "صدای پست")[:160],
                         folder_id=None, preferences=preferences, output_mode="telegram",
                         api_keys=personal_keys,
                     ))
+                    remember(f"{delivery_key}:{chat_id}")
                     sent += 1
             elif actions.get("copy_source", True):
-                for chat_id in destinations:
+                for chat_id in pending:
                     await message.copy(chat_id)
+                    remember(f"{delivery_key}:{chat_id}")
                     sent += 1
+            if sent > before or not pending:
+                remember(identity)
+                if media_key:
+                    remember(media_key)
             if monitor.source_type == "saved_messages" and actions.get("delete_source"):
                 await client.delete_messages("me", message.id)
-            if sent > before:
-                recent_ids.append(identity)
-                recent_set.add(identity)
-                if cursors is not None:
-                    cursors["_recent"] = recent_ids[-300:]
         return sent, max(message.id for message in messages)
 
 

@@ -31,7 +31,7 @@ export default function OpenModeActions({files,layout,close}:{files:TelegramFile
         return layout==='tiles'
             ? <ActionTile key={label} icon={<Icon/>} label={label} disabled={disabled} onClick={()=>apply(enabled)}/>
             : <button key={label} type="button" className="context-menu-item open-mode-action shrink-0 rounded-xl" title={label} aria-label={label} disabled={disabled} onClick={()=>void apply(enabled)}>
-                <Icon size={17}/><span>{label}</span>
+                <Icon size={17}/>{layout==='list'&&<span>{label}</span>}
             </button>;
     })}</>;
 }

@@ -3,10 +3,9 @@ import { AudioLines, Search } from 'lucide-react';
 import { api, type AudioInfo } from '../lib/api';
 
 type Track = {artist:string; title:string};
-type Candidate = Track & {lyrics:string; url?:string; source:keyof typeof labels};
+type Candidate = Track & {lyrics:string; url?:string; source:string};
 type Result = {tracks:Track[]; matches:Candidate[]; partial:boolean};
 type Mode = 'recognize'|'search'|'kashoob';
-const labels = {lrclib:'LRCLIB', library:'کمد من', kashoob:'کاشوب', musictag:'موزیک‌تگ', songday:'ترانه روز'};
 
 export default function LyricsSearch({id,info,choose}:{id:number;info?:AudioInfo;choose:(text:string)=>void}){
     const [artist,setArtist]=useState(info?.artist||'');
@@ -49,12 +48,12 @@ export default function LyricsSearch({id,info,choose}:{id:number;info?:AudioInfo
     }
 
     return <section className="space-y-3 border-y border-white/10 py-3 text-sm leading-6" aria-label="جست‌وجوی متن آهنگ">
-        <p className="text-dark-300">برای جست‌وجو در منابع فارسی و LRCLIB، عنوان را خالی بگذار تا مشخصات فایل بررسی شود یا نام‌ها را به فارسی یا فینگلیش بنویس.</p>
+        <p className="text-dark-300">برای تشخیص خودکار، عنوان را خالی بگذار یا نام آهنگ و خواننده را به فارسی یا فینگلیش بنویس.</p>
         <div className="grid grid-cols-2 gap-2">
             <label>عنوان آهنگ<input dir="auto" className="input mt-1 w-full text-right" maxLength={180} value={title} onChange={event=>setTitle(event.target.value)} placeholder="تشخیص خودکار" onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();void search('search')}}}/></label>
             <label>خواننده<input dir="auto" className="input mt-1 w-full text-right" maxLength={180} value={artist} onChange={event=>setArtist(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();void search('search')}}}/></label>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="lyrics-actions flex flex-wrap gap-2">
             <button type="button" className="btn-primary flex min-h-11 flex-1 items-center justify-center gap-2" disabled={!!busy} onClick={()=>void search('search')}><Search size={16}/>جست‌وجو</button>
             {info?.can_attach_kashoob&&<button type="button" className="btn-secondary min-h-11" disabled={!!busy} onClick={()=>void search('kashoob')}>کاشوب</button>}
             <button type="button" className="btn-secondary flex min-h-11 items-center gap-1" aria-expanded={keys} disabled={!!busy} onClick={()=>setKeys(!keys)}><AudioLines size={16}/>تشخیص از صدا</button>
@@ -74,7 +73,6 @@ export default function LyricsSearch({id,info,choose}:{id:number;info?:AudioInfo
             {!result.matches.length&&<p role="status">{result.partial?'منبع متن در دسترس نبود. دوباره تلاش کن.':result.tracks.length?'متن منطبقی پیدا نشد. املای دیگری را امتحان کن یا رونوشت صدا بگیر.':'آهنگ شناسایی نشد. عنوان را وارد کن.'}</p>}
             {result.matches.map((item,index)=><details key={index} className="rounded-xl border border-white/10 p-3" open={result.matches.length===1}>
                 <summary className="min-h-11 cursor-pointer [overflow-wrap:anywhere]"><bdi>{item.artist}</bdi> · <bdi>{item.title}</bdi>
-                    <span className="block text-xs text-dark-300">{labels[item.source]}</span>
                 </summary>
                 <p dir="auto" className="my-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-right [overflow-wrap:anywhere]">{item.lyrics}</p>
                 <button type="button" className="btn-secondary min-h-11 w-full" onClick={()=>choose(item.lyrics)}>انتقال به پیش‌نویس</button>

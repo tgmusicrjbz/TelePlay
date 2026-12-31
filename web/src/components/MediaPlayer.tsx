@@ -2,11 +2,11 @@ import { recordTime } from '../lib/timing';
 import { backupOrigin, constrainedNetwork } from '../lib/networkQuality';
 import {miniDefault} from '../lib/visualDefaults';
 import LyricsEditor from './LyricsEditor';
+import { alignWithTranscript } from '../lib/alignTranscript';
 import {collapsePlayer,playerFrame} from '../lib/playerMotion';
 import { createPortal } from 'react-dom';
 import { useChatMedia, stepChatMedia, openChatMedia } from '../lib/chatMedia';
 import { Loader2, Pencil, Rewind } from 'lucide-react';
-import { useUpdateFile } from '../lib/api';
 import './player-viewport.css';
 import SheetPresence, { motionEnabled } from './SheetPresence';
 import { useSheetDrag } from './useSheetDrag';
@@ -21,7 +21,7 @@ import CoverImage from './CoverImage';
  */
 import { useRef, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
 import { X, Repeat, Repeat1, Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Download, AlertTriangle, Copy, FastForward, ChevronDown, Repeat2, Shuffle, Headphones, RotateCw, Clock3, ListPlus, ListMusic, Trash2, Film, LockKeyhole, UnlockKeyhole, MoreVertical, ListEnd, FileText, PanelBottomOpen, ArrowRight, Music2, PictureInPicture2, Plus, Minus } from 'lucide-react';
-import { PlaylistSummary, TelegramFile, useUpdateProgress, useAudioInfo, useFile, api, useDeleteFile, useRemovePlaylistItem, resolveServerUrl } from '../lib/api';
+import { PlaylistSummary, TelegramFile, useUpdateProgress, useAudioInfo, useFile, useSTTJobs, useUpdateFile, api, useDeleteFile, useRemovePlaylistItem, resolveServerUrl } from '../lib/api';
 import { useAppearance } from '../lib/appearance';
 import { useAppStore } from '../lib/store';
 import PlaybackQueue from './PlaybackQueue';
@@ -157,7 +157,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const manualSeekEntry = useRef<string | null>(null);
-    const seekDrag = useRef<{pointerId:number; rect:DOMRect} | null>(null);
+    const seekDrag = useRef<{pointerId:number; rect:DOMRect; lastTime?:number} | null>(null);
     const [scrubTime, setScrubTime] = useState<number | null>(null);
     const [duration, setDuration] = useState(0);
     const [volume, setVolume] = useState(1);
@@ -196,7 +196,13 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     };
     useEffect(()=>{const sync=()=>setMiniPlayerMode(miniDefault());window.addEventListener('komod-mini-player-default-changed',sync);return()=>window.removeEventListener('komod-mini-player-default-changed',sync)},[]);
     const compactInline = inline && !inlineExpanded && !isFullscreen;
-    const [playbackSpeed, setPlaybackSpeed] = usePlaybackSpeed(file.file_type === 'video');
+    const [savedSpeed, saveSpeed] = usePlaybackSpeed(file.file_type === 'video');
+    const [lockedEntry, setLockedEntry] = useState<string | null>(null);
+    const playbackSpeed = lockedEntry === playbackEntryKey ? 2 : savedSpeed;
+    const setPlaybackSpeed = (speed: number) => {
+        setLockedEntry(null);
+        saveSpeed(speed);
+    };
     const [isLoading, setIsLoading] = useState(true);
     const [showLoadingStatus,setShowLoadingStatus]=useState(false);
     useEffect(()=>{if(!isLoading){setShowLoadingStatus(false);return}const timer=window.setTimeout(()=>setShowLoadingStatus(true),450);return()=>window.clearTimeout(timer)},[isLoading]);
@@ -617,6 +623,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
     };
 
+    useEffect(()=>setLockedEntry(null),[playbackEntryKey, portrait]);
     const [speedSliderPosition, setSpeedSliderPosition] = useState<number | null>(null);
     useLayoutEffect(() => {
         const media = videoRef.current;
@@ -624,7 +631,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         media.defaultPlaybackRate = playbackSpeed;
         media.playbackRate = playbackSpeed;
     }, [playbackEntryKey, playbackSpeed, playbackSourceReady, audioVariantUrl, compatibleVideoUrl, offlineStreamUrl]);
-    useEffect(() => setSpeedSliderPosition(null), [playbackEntryKey]);
+    useEffect(() => setSpeedSliderPosition(null), [playbackEntryKey,lockedEntry]);
 
     const speedPosition = speedSliderPosition ?? mapSpeed(playbackSpeed, 'speed', 'position');
     const selectSpeed = (speed: number) => {
@@ -703,7 +710,18 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [artistDraft,setArtistDraft]=useState<{initial:string;value:string}|null>(null);
     useEffect(()=>setArtistDraft(null),[playbackEntryKey,showMoreMenu]);
 
-    const lyrics = audioInfo?.lyrics?.trim();
+    // Observe the existing job cache without submitting or polling a transcription.
+    const {data:transcripts}=useSTTJobs(false);
+    const lyrics = useMemo(()=>{
+        const text=audioInfo?.lyrics?.trim();
+        if(!text||!showCaption||file.is_hidden||isVideo)return text;
+        for(const job of transcripts??[]){
+            if(job.source_file_id!==file.id||job.state!=='done'||!job.content)continue;
+            const aligned=alignWithTranscript(text,job.content,duration);
+            if(aligned!==text)return aligned;
+        }
+        return text;
+    },[audioInfo?.lyrics,file.id,file.is_hidden,duration,showCaption,isVideo,transcripts]);
     const hasText = !isVideo || Boolean(caption);
     const textLabel = isVideo ? 'توضیحات ویدیو' : lyrics ? (caption && caption !== lyrics ? 'متن آهنگ و کپشن' : 'متن آهنگ') : caption ? 'توضیحات آهنگ' : 'متن آهنگ و کپشن';
     useLayoutEffect(() => {
@@ -1137,7 +1155,11 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         if (drag?.pointerId !== event.pointerId) return;
         seekDrag.current = null;
         setScrubTime(null);
-        if (event.type === 'pointerup') commitSeek(scrubPosition(event.clientX, drag.rect));
+        if (event.type === 'pointerup') {
+            const missingPosition=event.pointerType==='touch'&&event.clientX===0&&event.clientY===0;
+            commitSeek(missingPosition&&drag.lastTime!==undefined?drag.lastTime:scrubPosition(event.clientX,drag.rect));
+        }
+        else if (drag.lastTime !== undefined) commitSeek(drag.lastTime);
     };
 
     const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1624,10 +1646,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         <span className="time-label">{formatPersianMetaTime(safeCurrentTime)}</span>
         <div className="progress-track-area" onPointerLeave={() => setProgressPreview(null)}
             onPointerDown={event => {
-                if (!portrait || !event.isPrimary || event.button !== 0 || !safeDuration || controlsLocked || openPanel) return;
+                if ((!portrait && (event.pointerType!=='touch'||!isVideo||rotateStage)) || !event.isPrimary ||
+                    event.button !== 0 || !safeDuration || controlsLocked || openPanel) return;
                 event.preventDefault();
                 const rect = event.currentTarget.getBoundingClientRect();
-                event.currentTarget.setPointerCapture(event.pointerId);
+                // Some WebViews implement pointer events without capture.
+                try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* implicit touch capture */ }
                 seekDrag.current = {pointerId:event.pointerId, rect};
                 setScrubTime(scrubPosition(event.clientX, rect));
             }}
@@ -1635,7 +1659,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onPointerMove={event => {
                 const drag = seekDrag.current;
                 if (drag?.pointerId === event.pointerId) {
-                    setScrubTime(scrubPosition(event.clientX, drag.rect));
+                    drag.lastTime = scrubPosition(event.clientX, drag.rect);
+                    setScrubTime(drag.lastTime);
                     return;
                 }
                 if (event.pointerType === 'touch' || controlsLocked || !safeDuration) return;
@@ -1768,11 +1793,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <form className="p-2" onSubmit={e=>{
                     e.preventDefault();
                     if(!canRename||updateTrack.isPending)return;
-                    updateTrack.mutate({id:file.id,
+                    setArtistDraft(null);
+                    setShowMoreMenu(false);
+                    void updateTrack.mutateAsync({id:file.id,
                         ...(artistChanged?{artist:artistDraft.value.trim()||null}:{}),
-                        ...(nextName!==currentName?{file_name:nextName}:{})},{
-                        onSuccess:()=>{setArtistDraft(null);setShowMoreMenu(false);addToast('مشخصات آهنگ ذخیره شد.')},
-                    });
+                        ...(nextName!==currentName?{file_name:nextName}:{})})
+                        .catch(()=>addToast('مشخصات آهنگ ذخیره نشد. دوباره تلاش کن.','error'));
                 }}>
                     <label className="mb-3 block text-sm">نام فایل
                         <input required autoFocus dir="auto" className="input mt-2 w-full text-right" maxLength={255}
@@ -2039,7 +2065,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 <div data-player-surface className={`komod-player-surface ${isVideo && !showControls && !controlsLocked && !audioOnly && !videoHidden && !showQueue && !playlistTarget && !showMoreMenu && !showSpeedMenu && !showSleepMenu && !showVolumePopover ? 'komod-overlays-hidden' : ''}`} dir="rtl">
                     {portrait ? <div className="portrait-video">
                         {!controlsLocked && <>
-                            <PortraitGestures key={playbackEntryKey} video={videoRef} speed={playbackSpeed}
+                            <PortraitGestures key={playbackEntryKey} video={videoRef} speed={savedSpeed}
+                                locked={lockedEntry===playbackEntryKey} onLock={locked=>setLockedEntry(locked?playbackEntryKey:null)}
                                 playing={isPlaying} loading={isLoading} blocked={Boolean(openPanel)}
                                 toggle={togglePlay} onSkip={skipByDoubleTap} onQuickMenu={() => { ignoreHoldClick.current = true; setQuickMenu(true); }} navigate={navigateVideo} available={step=>neighbors[step]>=0}/>
                             {!isPlaying && !isLoading && <button type="button" className="portrait-mute" onClick={toggleMute}
@@ -2178,7 +2205,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             <SheetPresence>{!isMinimized && openPanel === 'caption' && <VideoCaptionSheet key={playbackEntryKey}
                 onEditLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0?()=>setEditingText('lyrics'):undefined}
                 onSearchLyrics={!isVideo&&!readOnlyWorkspace&&file.id>0&&!file.is_hidden?()=>setEditingText('search'):undefined}
-                editingCaption={editingText==='caption'}
+                editingCaption={editingText==='caption'} onBack={editingText?()=>setEditingText(null):undefined}
                 onEditCaption={editing=>setEditingText(editing?'caption':null)}
                 editor={(editingText==='lyrics'||editingText==='search')&&<LyricsEditor key={file.id} startSearch={editingText==='search'} file={file} caption={caption} info={audioInfo}
                     onSaved={()=>setEditingText(null)} onCancel={()=>setEditingText(null)}
@@ -2186,7 +2213,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 captionFile={!isVideo&&!readOnlyWorkspace&&file.id>0?(extendedFile?.id===file.id?extendedFile:file):undefined}
                 onRetry={file.id>0?()=>void retryAudio():undefined}
                 audio={!isVideo} lyricsFirst={lyricsFirst} loading={fetchingArtist} failed={textError} label={textLabel} title={cleanFileName} text={caption || ''} lyrics={lyrics}
-                time={safeCurrentTime} onSeek={commitSeek} lyricsSource={audioInfo?.source_url} onClose={() => setShowCaption(false)} />}</SheetPresence>
+                time={safeCurrentTime} onSeek={commitSeek} onClose={() => setShowCaption(false)} />}</SheetPresence>
             <SheetPresence>{!isMinimized && playlistTarget && (
                 <div className="komod-queue-overlay absolute inset-0 z-[100]" onPointerUp={event => event.stopPropagation()}>
                     <section ref={pickerRef} dir="rtl" data-player-panel="playlist" role="dialog" aria-label="افزودن به پلی‌لیست" className="komod-queue-panel playback-queue playlist-picker" onClick={event => event.stopPropagation()}>
