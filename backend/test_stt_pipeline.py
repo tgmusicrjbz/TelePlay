@@ -153,11 +153,15 @@ def test_admin_route_and_bot_are_restricted(monkeypatch):
     monkeypatch.setattr(stt.settings, "admin_users_str", "8")
     recent = AsyncMock(return_value=[])
     monkeypatch.setattr(stt.stt_queue.processor, "recent", recent)
+    tts_recent = AsyncMock(return_value=[{"state": "synthesizing"}])
+    monkeypatch.setattr(bot.tts_queue.processor, "recent", tts_recent)
     msg = Obj(from_user=Obj(id=1), chat=Obj(id=8), reply=AsyncMock())
 
     async def scenario():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             assert (await client.get("/admin/stt/diagnostics")).status_code == 403
+            assert (await client.get("/admin/tts/diagnostics")).status_code == 403
+            tts_recent.assert_not_awaited()
             await bot.stt_status_command(None, msg)
             recent.assert_not_awaited()
             msg.reply.assert_not_awaited()
@@ -166,6 +170,10 @@ def test_admin_route_and_bot_are_restricted(monkeypatch):
             await bot.stt_status_command(None, msg)
             msg.reply.assert_not_awaited()
             msg.chat.id = 8
+            response = await client.get("/admin/tts/diagnostics")
+            assert response.json() == [{"state": "synthesizing"}]
+            assert "no-store" in response.headers["cache-control"]
+            recent.assert_not_awaited()
             response = await client.get("/admin/stt/diagnostics")
             assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
             await bot.stt_status_command(None, msg)

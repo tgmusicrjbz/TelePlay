@@ -7,13 +7,17 @@ import { toPersianDigits } from '../lib/uiText';
 type Step = { stage: string; reason: string; part: number; offset: number };
 export type Report = {
     id: string; state: string; elapsed: number; queue: number | null; audio: number;
-    created_at?: string; download?: number | null; active_seconds?: Record<string, number>;
+    delivery_failed?: boolean; created_at?: string; download?: number | null; active_seconds?: Record<string, number>;
     progress: number; idle: number; completed: number; total: number;
     active: Record<string, string>; events: Step[]; last_issue?: Step;
 };
 
 const labels: Record<string, string> = {
     queued: 'در صف', done: 'تکمیل شد', cancelled: 'لغو شد', error: 'ناموفق',
+};
+const phases: Record<string,string> = {
+    downloading: 'دریافت فایل', saving: 'آماده‌سازی متن', transcribing: 'رونویسی',
+    synthesizing: 'ساخت صدا', merging: 'اتصال قطعه‌های صدا', uploading: 'ارسال صدا', paused: 'متوقف شده',
 };
 const seconds = (n: number) => n.toLocaleString('fa-IR', {maximumFractionDigits: 1}) + ' ثانیه';
 const digits = (n: number) => n.toLocaleString('fa-IR');
@@ -26,22 +30,22 @@ export function ReportRow({ item }: { item: Report }) {
     const last = item.events[item.events.length - 1];
     const running = !labels[item.state];
     const pending = running || item.state === 'queued';
-    const stale = running && item.idle >= 60;
+    const stale = running && item.state !== 'paused' && item.idle >= 60;
     const active = Object.entries(item.active);
-    const phase = item.state === 'downloading' ? 'دریافت فایل' : item.state === 'saving' ? 'آماده‌سازی متن' : 'رونویسی';
-    const StatusIcon = item.state === 'error' ? AlertCircle : item.state === 'done' ? CheckCircle2 :
+    const phase = phases[item.state] ?? 'در حال پردازش';
+    const StatusIcon = item.state === 'error' || item.delivery_failed ? AlertCircle : item.state === 'done' ? CheckCircle2 :
         item.state === 'cancelled' ? XCircle : item.state === 'queued' ? Clock3 : Activity;
-    const statusColor = item.state === 'error' ? 'text-red-300' :
+    const statusColor = item.state === 'error' || item.delivery_failed ? 'text-red-300' :
         item.state === 'done' ? 'text-emerald-300' : 'text-primary-200';
     const lastIsIssue = last && item.last_issue && last.stage === item.last_issue.stage &&
         last.part === item.last_issue.part && last.reason === item.last_issue.reason;
     return <details className="group rounded-xl bg-dark-950/50 text-xs leading-6">
         <summary className="flex cursor-pointer list-none items-center gap-2 p-3 [&::-webkit-details-marker]:hidden">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <div className="flex flex-wrap items-center gap-x-2">
                     <strong className={'inline-flex items-center gap-1.5 ' + statusColor}>
                         <StatusIcon className="h-3.5 w-3.5" aria-hidden="true"/>
-                        {labels[item.state] || phase}
+                        {item.delivery_failed ? 'ارسال ناموفق' : labels[item.state] || phase}
                         {running && (' · ' + digits(item.state === 'downloading' ? item.download ?? item.progress : item.progress) + '٪')}
                     </strong>
                     <bdi dir="ltr" className="font-mono text-dark-400">#{item.id}</bdi>
@@ -89,31 +93,75 @@ export function ReportRow({ item }: { item: Report }) {
     </details>;
 }
 
-export default function STTDiagnostics({userId}: {userId: number}) {
-    const [open, setOpen] = useState(false);
+type Props = {userId: number; mode: 'tts' | 'stt'};
+
+export function SpeechDiagnostics({userId, mode, embedded = false}: Props & {embedded?: boolean}) {
     const reports = useQuery({
-        queryKey: ['admin-stt-diagnostics', userId],
-        queryFn: async () => (await api.get<Report[]>('/admin/stt/diagnostics')).data,
-        enabled: open, refetchInterval: open ? 4000 : false, retry: 1, gcTime: 0,
+        queryKey: ['admin-speech-diagnostics', mode, userId],
+        queryFn: async ({signal}) => (await api.get<Report[]>(`/admin/${mode}/diagnostics`, {signal})).data,
+        refetchInterval: 4000, retry: false, gcTime: 0,
     });
-    return <section dir="rtl" className="mb-3 rounded-2xl border border-white/[.07] bg-dark-900/70 p-3">
-        <button type="button" className="flex min-h-10 w-full items-center gap-2 text-start text-sm font-semibold"
-            aria-expanded={open} onClick={() => setOpen(value => !value)}>
-            <Activity className="h-4 w-4 text-primary-300"/>پایش تبدیل صدا به متن
-            <ChevronDown className={'ms-auto h-4 w-4 ' + (open ? 'rotate-180' : '')}/>
-        </button>
-        {open && <div className="mt-2 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs text-dark-300">
-                <span>درخواست‌های اخیر</span>
-                <button type="button" aria-label="به‌روزرسانی گزارش" className="btn-icon shrink-0"
-                    disabled={reports.isFetching} onClick={() => void reports.refetch()}>
-                    <RefreshCw className={'h-4 w-4 ' + (reports.isFetching ? 'animate-spin' : '')}/>
-                </button>
-            </div>
+    const title = mode === 'tts' ? 'پایش تبدیل متن به صدا' : 'پایش تبدیل صدا به متن';
+    return <section dir="rtl" aria-label={title} className="rounded-2xl border border-white/[.07] bg-dark-900/70 p-3 sm:p-5">
+        <div className="mb-3 flex items-center justify-between gap-2">
+            {embedded ? <span className="text-xs text-dark-300">درخواست‌های اخیر</span> : <h2 className="flex items-center gap-2 text-sm font-bold">
+                <Activity className="h-4 w-4 text-primary-300" aria-hidden/>{title}
+            </h2>}
+            <button type="button" aria-label="به‌روزرسانی گزارش" className="btn-icon shrink-0"
+                disabled={reports.isFetching} onClick={() => void reports.refetch()}>
+                <RefreshCw className={'h-4 w-4 ' + (reports.isFetching ? 'animate-spin' : '')}/>
+            </button>
+        </div>
+        <div className="space-y-2">
             {reports.isError ? <p className="text-xs text-red-300">گزارش به‌روز نشد.</p> :
                 reports.isPending ? <p className="text-xs">در حال دریافت گزارش…</p> :
                 reports.data.length === 0 ? <p className="text-xs text-dark-400">هنوز گزارشی ثبت نشده است.</p> :
                 reports.data.map(item => <ReportRow item={item} key={item.id}/>)}
-        </div>}
+        </div>
     </section>;
+}
+
+export default function TransferDiagnostics({userId}: {userId:number}) {
+    const [open, setOpen] = useState(false);
+    return <div className="mb-3">
+        <button type="button" className="flex min-h-12 w-full items-center gap-2 rounded-xl bg-dark-900/70 px-3 text-start text-sm font-semibold"
+            aria-expanded={open} onClick={() => setOpen(value => !value)}>
+            <Activity className="h-4 w-4 text-primary-300" aria-hidden/>پایش تبدیل صدا به متن
+            <ChevronDown className={'ms-auto h-4 w-4 ' + (open ? 'rotate-180' : '')}/>
+        </button>
+        {open && <SpeechDiagnostics userId={userId} mode="stt" embedded/>}
+    </div>;
+}
+
+export type SpeechPanel = 'input' | 'output' | 'settings' | 'history' | 'monitor';
+
+type NavigationProps = {
+    mode: Props['mode']; desktop: boolean; adminId?: number; hasActiveJobs: boolean;
+    panel: SpeechPanel; onChange: (panel: SpeechPanel) => void;
+};
+
+export function SpeechNavigation({mode, desktop, adminId, panel, onChange, hasActiveJobs}: NavigationProps) {
+    const admin = adminId != null;
+    const input = mode === 'tts' ? (desktop ? 'ساخت صدا' : 'متن') : (desktop ? 'رونویسی' : 'ورودی');
+    const items = [
+        {value:'input', label:input}, {value:'output', label:'خروجی'}, {value:'history', label:'تاریخچه'},
+        {value:'settings', label:'تنظیمات'}, {value:'monitor', label:'پایش'},
+    ] as const;
+    return <>
+        <div role="group" aria-label="مسیر کار" className={'settings-segments grid ' +
+            (admin ? 'grid-cols-5 lg:grid-cols-4' : 'grid-cols-4 lg:grid-cols-3')}>
+            {items.map(({value,label}) => {
+                if ((desktop && value === 'output') || (!admin && value === 'monitor')) return null;
+                const active = panel === value || (desktop && value === 'input' && panel === 'output');
+                return <button type="button" key={value} aria-pressed={active} onClick={() => onChange(value)}
+                    className={'relative flex min-h-10 items-center justify-center gap-1 rounded-xl text-xs ' +
+                        (active ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.04]')}>
+                    {label}
+                    {value === 'history' && hasActiveJobs &&
+                        <span aria-label="پردازش فعال" className="absolute end-1 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400"/>}
+                </button>;
+            })}
+        </div>
+        {admin && panel === 'monitor' && <SpeechDiagnostics key={mode} userId={adminId} mode={mode}/>}
+    </>;
 }

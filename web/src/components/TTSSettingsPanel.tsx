@@ -12,6 +12,7 @@ import CustomSelect from './CustomSelect';
 import ModalShell from './ModalShell';
 import { folderTreeLabel } from '../lib/folderTreeLabel';
 import SpeechJobProgress from './SpeechJobProgress';
+import { SpeechNavigation, type SpeechPanel } from './SpeechDiagnostics';
 import { buildSTTJobPayloads, isFinishedSpeechJob } from '../lib/speechJobs';
 import { useAppStore } from '../lib/store';
 
@@ -214,7 +215,7 @@ function STTRefinementEditor({job,folderOptions,onClose,onSaved}:{job:STTJobStat
 const speechSurface = 'settings-surface settings-panel';
 const settingsSave = 'btn-primary mt-4 flex min-h-11 w-full items-center justify-center gap-2 disabled:opacity-40 lg:w-auto lg:min-w-36';
 
-export default function TTSSettingsPanel(){
+export default function TTSSettingsPanel({adminId}: {adminId?: number}){
     const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
     useEffect(() => {
         const media = window.matchMedia('(min-width: 1024px)');
@@ -226,12 +227,24 @@ export default function TTSSettingsPanel(){
         const requested=localStorage.getItem('komod-speech-mode');
         return requested==='stt'?'stt':'tts';
     });
-    const [ttsPanel,setTtsPanel]=useState<'input'|'settings'|'output'|'history'>(()=>{const saved=localStorage.getItem('komod-tts-panel');return ['input','settings','output','history'].includes(saved||'')?saved as 'input'|'settings'|'output'|'history':'input'});
+    const [ttsView,setTtsPanel]=useState<SpeechPanel>(()=>{
+        const saved=localStorage.getItem('komod-tts-panel');
+        if(saved==='settings'||saved==='output'||saved==='history') return saved;
+        if(saved==='input') return 'input';
+        return 'input';
+    });
+    const ttsPanel = ttsView === 'monitor' && adminId == null ? 'input' : ttsView;
     const [ttsSettingsTab,setTtsSettingsTab]=useState<'voice'|'style'|'model'|'keys'>('voice');
     const [sttSearch,setSttSearch]=useState('');
     const [sttFileId,setSttFileId]=useState(()=>Number(localStorage.getItem('komod-stt-source-file')||0));
     const [sttFileIds,setSttFileIds]=useState<Set<number>>(()=>{try{const many=JSON.parse(localStorage.getItem('komod-stt-source-files')||'[]') as number[];if(many.length)return new Set(many)}catch{/* legacy value below */}const id=Number(localStorage.getItem('komod-stt-source-file')||0);return id?new Set([id]):new Set()});
-    const [sttPanel,setSttPanel]=useState<'source'|'settings'|'output'|'history'>(()=>{const saved=localStorage.getItem('komod-stt-panel');return ['source','settings','output','history'].includes(saved||'')?saved as 'source'|'settings'|'output'|'history':sttFileId?'output':'source'});
+    const [sttView,setSttPanel]=useState<SpeechPanel>(()=>{
+        const saved=localStorage.getItem('komod-stt-panel');
+        if(saved==='settings'||saved==='output'||saved==='history') return saved;
+        if(saved==='source') return 'input';
+        return sttFileId ? 'output' : 'input';
+    });
+    const sttPanel = sttView === 'monitor' && adminId == null ? 'input' : sttView;
     const {data:settings,isLoading}=useTTSSettings();
     const {data:jobs=[]}=useTTSJobs(speechMode==='tts');
     const {data:folders=[]}=useFolderTree(false,desktop||speechMode==='stt'||ttsPanel==='output'||ttsPanel==='settings',speechMode==='stt');
@@ -330,8 +343,12 @@ export default function TTSSettingsPanel(){
 
     useEffect(()=>{if(settings){setVoice(settings.voice);setGender(settings.gender);setPitch(settings.pitch);setUseCase(settings.use_case);setStyle(settings.style);setSpeed(settings.speed);setModel(settings.model);setSttModel(settings.stt_model);setSttMode(settings.stt_mode);setTextModel(settings.text_model);setAiRoutingMode(settings.ai_routing_mode);setAutoExpression(settings.auto_expression);setFolder(settings.folder_id?String(settings.folder_id):'default')}},[settings]);
     useEffect(()=>localStorage.setItem('komod-speech-mode',speechMode),[speechMode]);
-    useEffect(()=>localStorage.setItem('komod-tts-panel',ttsPanel),[ttsPanel]);
-    useEffect(()=>localStorage.setItem('komod-stt-panel',sttPanel),[sttPanel]);
+    useEffect(()=>{
+        if (ttsPanel !== 'monitor') localStorage.setItem('komod-tts-panel', ttsPanel);
+    },[ttsPanel]);
+    useEffect(()=>{
+        if (sttPanel !== 'monitor') localStorage.setItem('komod-stt-panel', sttPanel === 'input' ? 'source' : sttPanel);
+    },[sttPanel]);
     useEffect(()=>localStorage.setItem('komod-stt-source-files',JSON.stringify([...sttFileIds])),[sttFileIds]);
     useEffect(()=>localStorage.setItem('komod-stt-output-mode',sttOutput),[sttOutput]);
     useEffect(()=>()=>{if(previewUrl.startsWith('blob:'))URL.revokeObjectURL(previewUrl)},[previewUrl]);
@@ -395,7 +412,7 @@ export default function TTSSettingsPanel(){
         <AutoTextarea ref={textAreaRef} value={text} onChange={event=>setText(normalizeDirectorNotes(event.target.value))} className={`input mt-1.5 min-w-0 w-full resize-none leading-8 [overflow-wrap:anywhere] ${fullscreen?'min-h-0 flex-1 overflow-y-auto':'min-h-48'}`} placeholder="متنت را اینجا بنویس یا بچسبان…" maxLength={200000}/>
     </label>;
     const ttsWorkflow = ttsPanel === 'input' || ttsPanel === 'output';
-    const sttWorkflow = sttPanel === 'source' || sttPanel === 'output';
+    const sttWorkflow = sttPanel === 'input' || sttPanel === 'output';
     const ttsModelCard = <ModelUsageCard title={aiRoutingMode === 'manual' ? 'مدل انتخابی ساخت صدا' : 'مدل پیشنهادی برای این متن'} modelLabel={ttsOption?.label || model} modelId={ttsOption?.value || model} cost={ttsOption?.cost} quota={settings?.quota?.tts}/>;
     const sttModelCard = <ModelUsageCard title={aiRoutingMode === 'manual' ? 'مدل انتخابی رونویسی' : 'مدل پیشنهادی رونویسی'} modelLabel={sttOption?.label || sttModel} modelId={sttOption?.value || sttModel} cost={sttOption?.cost} quota={settings?.quota?.stt}/>;
     return <div className="space-y-4">
@@ -410,17 +427,10 @@ export default function TTSSettingsPanel(){
         {!desktop && (speechMode==='tts'?ttsWorkflow:sttPanel==='output') && <div data-mobile-speech-action className="sticky top-0 z-20 rounded-2xl border border-white/[.07] bg-dark-900/95 p-1.5 shadow-lg shadow-black/10 backdrop-blur-sm lg:hidden">
             {speechMode==='tts'?ttsSubmitButton:sttSubmitButton}
         </div>}
-        {speechMode==='tts'&&<div role="group" aria-label="مسیر کار" className="settings-segments grid grid-cols-4 lg:grid-cols-3">
-            {([{
-                value:'input',label:desktop ? 'ساخت صدا' : 'متن',
-            },{value:'output',label:'خروجی'},{value:'history',label:'تاریخچه'},{value:'settings',label:'تنظیمات'}] as const).filter(item => !desktop || item.value !== 'output').map(item => {
-                const active = ttsPanel === item.value || (desktop && item.value === 'input' && ttsPanel === 'output');
-                return <button type="button" key={item.value} aria-pressed={active} onClick={() => setTtsPanel(item.value)}
-                    className={`flex min-h-10 items-center justify-center gap-1 rounded-xl px-1 text-xs ${active ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.04]'}`}>
-                    {item.label}{item.value === 'history' && jobs.some(job => !isFinishedSpeechJob(job.state)) && <span aria-label="پردازش فعال" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400"/>}
-                </button>;
-            })}
-        </div>}
+        <SpeechNavigation mode={speechMode} desktop={desktop} adminId={adminId}
+            panel={speechMode==='tts' ? ttsPanel : sttPanel}
+            onChange={speechMode==='tts' ? setTtsPanel : setSttPanel}
+            hasActiveJobs={(speechMode==='tts' ? jobs : sttJobs).some(job=>!isFinishedSpeechJob(job.state))}/>
         {speechMode === 'tts' && ttsWorkflow && <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start">
             {(desktop || ttsPanel === 'input') && <section className={speechSurface}>
                 <h2 className="settings-heading font-bold"><span><Wand2 size={20}/></span>متن ورودی</h2>
@@ -455,19 +465,8 @@ export default function TTSSettingsPanel(){
             </section>}
         </div>}
         {speechMode === 'stt' && <>
-            <div role="group" aria-label="مسیر کار" className="settings-segments grid grid-cols-4 lg:grid-cols-3">
-            {([{
-                value:'source',label:desktop ? 'رونویسی' : 'ورودی',
-            },{value:'output',label:'خروجی'},{value:'history',label:'تاریخچه'},{value:'settings',label:'تنظیمات'}] as const).filter(item => !desktop || item.value !== 'output').map(item => {
-                const active = sttPanel === item.value || (desktop && item.value === 'source' && sttPanel === 'output');
-                return <button type="button" key={item.value} aria-pressed={active} onClick={() => setSttPanel(item.value)}
-                    className={`flex min-h-10 items-center justify-center gap-1 rounded-xl px-1 text-xs ${active ? 'app-control-selected' : 'text-dark-400 hover:bg-white/[.04]'}`}>
-                    {item.label}{item.value === 'history' && sttJobs.some(job => !isFinishedSpeechJob(job.state)) && <span aria-label="پردازش فعال" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400"/>}
-                </button>;
-            })}
-        </div>
             {sttWorkflow && <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start">
-                {(desktop || sttPanel === 'source') && <section className={speechSurface}>
+                {(desktop || sttPanel === 'input') && <section className={speechSurface}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h2 className="settings-heading font-bold"><span><FileAudio size={20}/></span>فایل ورودی</h2>
                         <input ref={sttUploadInputRef} type="file" multiple accept="audio/*,video/*,.mkv,.m4a,.flac,.opus" className="hidden"

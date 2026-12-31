@@ -43,7 +43,7 @@ import { createPortal } from 'react-dom';
 
 const TagSettingsPanel=lazy(()=>import('./TagSettingsPanel'));
 const TagDisplaySettingsPanel=lazy(()=>import('./TagSettingsPanel').then(module=>({default:module.TagDisplaySettingsPanel})));
-const STTDiagnostics=lazy(()=>import('./STTDiagnostics'));
+const TransferDiagnostics=lazy(()=>import('./SpeechDiagnostics'));
 const TransferCenter=lazy(()=>import('./TransferCenter'));
 const TTSSettingsPanel=lazy(()=>import('./TTSSettingsPanel'));
 const MarkdownSettingsPanel=lazy(()=>import('./MarkdownSettingsPanel'));
@@ -800,9 +800,9 @@ export default function SettingsPage({ headerTarget, guideTarget, onReplay }: { 
             {sharePickerOpen&&selectedSubsection==='access-sharing'&&<SharingScopePicker folders={folderTree} folderIds={shareFolderIds} setFolderIds={setShareFolderIds} fileIds={shareFileIds} setFileIds={setShareFileIds} initialTab={sharePickerTab} onClose={()=>setSharePickerOpen(false)}/>}
         </div>}
 
-        {user?.is_admin && (view === 'tts' || view === 'transfers') &&
-            <SettingsLazy><STTDiagnostics userId={user.id}/></SettingsLazy>}
-        {view === 'tts' && <SettingsLazy><TTSSettingsPanel/></SettingsLazy>}
+        {user?.is_admin && view === 'transfers' &&
+            <SettingsLazy><TransferDiagnostics userId={user.id}/></SettingsLazy>}
+        {view === 'tts' && <SettingsLazy><TTSSettingsPanel adminId={user?.is_admin ? user.id : undefined}/></SettingsLazy>}
         {view === 'admin-captions' && user?.is_admin && <SettingsLazy><DeliverySettingsPanel section="captions"/></SettingsLazy>}
         {view === 'markdown' && <SettingsLazy><MarkdownSettingsPanel/></SettingsLazy>}
         {view === 'shortcuts' && desktopShortcuts && <SettingsLazy><KeyboardShortcutsPanel/></SettingsLazy>}
