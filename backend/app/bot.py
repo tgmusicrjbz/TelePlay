@@ -38,7 +38,7 @@ from .castbox import normalize_url as normalize_castbox_url, title_from_url as c
 from .downloader import ImportJob, classify_import_url, link_importer, resolve_link_metadata
 from .tts import TTSJob, VOICE_OPTIONS, consume_tts_quota, load_tts_settings, route_ai_model, tts_queue
 from .stt import STTJob, consume_stt_quota, stt_queue
-from .stt_diagnostics import format_report, snapshot
+from .stt_diagnostics import format_report, public_speech_status, snapshot
 from .drive_exporter import drive_exporter
 from .google_drive import active_credentials
 from .gemini_keys import decrypt_user_keys
@@ -2496,19 +2496,24 @@ async def stt_status_command(client, message: Message):
     if (not message.from_user or message.from_user.id not in settings.admin_users
             or message.chat.id != message.from_user.id):
         return
-    reports = await stt_queue.processor.recent(5)
+    args = getattr(message, "command", None) or []
+    requested = args[1].lstrip("#").lower() if len(args) > 1 else ""
+    reports = await stt_queue.processor.recent(20 if requested else 5)
+    if requested:
+        reports = [item for item in reports if item["id"] == requested]
     if not reports:
-        await reply_to_request(message, "هنوز گزارشی برای صدا به متن ثبت نشده.")
+        await reply_to_request(message, "این شناسه در گزارش‌های اخیر نیست." if requested else "هنوز گزارشی برای صدا به متن ثبت نشده.")
         return
 
-    text = "<b>📝 گزارش صدا به متن</b>"
-    for item in reports:
-        card = format_report(item, limit=3)
-        if len(text) + len(card) + 2 > 4000:
-            card = format_report(item, limit=0)
-            if len(text) + len(card) + 2 > 4000:
-                break
-        text += "\n\n" + card
+    text = format_report(reports[0], history=bool(requested))
+    if len(reports) > 1:
+        text += "\n\n<b>درخواست‌های دیگر</b>"
+        for item in reports[1:]:
+            card = format_report(item, compact=True)
+            if len(text) + len(card) + 2 <= 4000:
+                text += "\n\n" + card
+    if not requested:
+        text += f"\n\nجزئیات مراحل  <code>/sttstatus {reports[0]['id']}</code>"
     await reply_to_request(message, text, parse_mode=enums.ParseMode.HTML)
 
 
@@ -2523,6 +2528,8 @@ def watch_admin_stt(job: STTJob, sent, *, resume=False):
 
 def watch_private_speech(job, sent, queue, *, diagnostics=False, resume=False):
     if not job.telegram_id or job.telegram_id <= 0:
+        return
+    if diagnostics and (queue is not stt_queue or job.telegram_id not in settings.admin_users):
         return
     if not resume and getattr(getattr(sent, "chat", None), "id", None) != job.telegram_id:
         return
@@ -2551,21 +2558,9 @@ def watch_private_speech(job, sent, queue, *, diagnostics=False, resume=False):
             terminal = state in {"done", "error", "cancelled"}
             if diagnostics:
                 report = snapshot(status, queue.processor.traces.get(job.id, {}))
-                text = format_report(report, show_title=True)
+                text = format_report(report)
             else:
-                title = "🎙️ متن به صدا" if queue is tts_queue else "📝 صدا به متن"
-                label = {
-                    "done": "✅ صدا آماده است" if queue is tts_queue else "✅ متن آماده است",
-                    "error": "⚠️ تبدیل انجام نشد", "cancelled": "⏹️ لغو شد",
-                    "paused": "⏸️ متوقف شده", "downloading": "📥 دریافت فایل",
-                    "saving": "💾 ذخیره", "uploading": "📤 ارسال صدا",
-                    "merging": "اتصال بخش‌های صدا", "synthesizing": "ساخت صدا",
-                }.get(state, "در حال رونویسی")
-                if status.get("delivery_failed"):
-                    label = "⚠️ ارسال به تلگرام ناموفق بود. نتیجه را در کمد ببین."
-                if not terminal and status.get("progress"):
-                    label += " · " + to_persian_digits(str(status["progress"])) + "٪"
-                text = f"<b>{title}</b>\n{label}"
+                text = public_speech_status(status, tts=queue is tts_queue)
             try:
                 if text != previous and (diagnostics or state != "queued"):
                     if sent:

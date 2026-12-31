@@ -53,6 +53,58 @@ def panel(mid=1):
     )
 
 
+class SpeechReportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_private_admin_history_is_explicit_and_never_collapses(self):
+        telegram.build_clients()
+        from app import bot
+        from app.stt_diagnostics import snapshot
+        from pyrogram.parser.html import HTML
+
+        msg = panel()
+        msg.from_user = Obj(id=111)
+        msg.command = ["sttstatus", "#abcdef1234"]
+        event = dict(at="2026-12-31T00:00:10", stage="Gemini <test>", part=1, reason="")
+        item = snapshot(dict(id="abcdef1234", state="done", created_at="2026-12-31T00:00:00",
+                             finished_at="2026-12-31T00:03:54.100"),
+                        dict(events=[event], total=21, completed=21, audio=2498))
+        with patch.object(bot.settings, "admin_users_str", "222"), patch.object(
+            bot.stt_queue.processor, "recent", AsyncMock(return_value=[item]),
+        ) as recent:
+            await bot.stt_status_command(None, msg)
+            msg.from_user.id = 222
+            msg.chat.id = -100
+            await bot.stt_status_command(None, msg)
+            recent.assert_not_awaited()
+            msg.reply.assert_not_awaited()
+            msg.chat.id = 222
+            await bot.stt_status_command(None, msg)
+            text = msg.reply.await_args.args[0]
+            self.assertNotIn("blockquote", text)
+            parsed = await HTML(None).parse(text)
+            self.assertIn("Gemini <test>", parsed["message"])
+            self.assertIn("۳ دقیقه و ۵۴٫۱ ثانیه", parsed["message"])
+            msg.command = ["sttstatus"]
+            await bot.stt_status_command(None, msg)
+            self.assertNotIn("Gemini", msg.reply.await_args.args[0])
+
+    async def test_live_status_groups_parallel_parts_and_hides_details_from_users(self):
+        from app.stt_diagnostics import format_report, public_speech_status, snapshot
+
+        status = dict(id="abc1234567", state="transcribing", progress=41, message="private-error",
+                      created_at="2026-12-31T00:00:00")
+        stage = "انتظار پاسخ مدل Gemini · gemini-4-hydrogen"
+        info = snapshot(status, dict(total=21, completed=3, active={"4": stage, "5": stage}))
+        text = format_report(info)
+        self.assertEqual(text.count("gemini-4-hydrogen"), 1)
+        self.assertIn("قطعه‌های ۴، ۵", text)
+        self.assertNotIn("blockquote", text)
+        for tts in (True, False):
+            for state in ("error", "done", "transcribing", "synthesizing"):
+                public = public_speech_status(dict(status, state=state), tts=tts)
+                for value in ("private-error", status["id"], "قطعه", "Gemini", "blockquote"):
+                    self.assertNotIn(value, public)
+
+
 class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         telegram.build_clients()
