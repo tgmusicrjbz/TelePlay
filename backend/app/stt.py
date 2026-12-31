@@ -249,6 +249,7 @@ class GeminiSTTProvider:
         self.text_model = text_model or "gemini-3.8-flash"
         self.stt_mode = stt_mode if stt_mode in {"verbatim", "smart"} else "verbatim"
         self.cursor = 0
+        self.segment_fallback: str | None = None
         self.cooldowns: dict[str, datetime] = {}
         self._key_lock = asyncio.Lock()
 
@@ -264,6 +265,7 @@ class GeminiSTTProvider:
         self, path: Path, mime_type: str, prompt: str,
         on_fallback: Callable[[str], Awaitable[None]] | None = None,
         on_stage: Callable[[str], None] | None = None,
+        segment: bool = False,
     ) -> str:
         last_error: Exception | None = None
         async def report(message: str) -> None:
@@ -276,26 +278,38 @@ class GeminiSTTProvider:
             loop = asyncio.get_running_loop()
             task = asyncio.current_task()
 
+            active = True
+
             def notify(stage: str):
-                if on_stage and task and not task.done():
+                if active and on_stage and task and not task.done():
                     on_stage(stage)
 
             options = {"on_stage": lambda stage: loop.call_soon_threadsafe(notify, stage)} if on_stage else {}
-            return await asyncio.to_thread(self._request, key, path, mime_type, prompt, *models, **options)
+            if segment:
+                options["request_timeout"] = 90
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(self._request, key, path, mime_type, prompt, *models, **options),
+                    100 if segment else 270,
+                )
+            finally:
+                active = False
 
         async with self._key_lock:
             ordered_keys = self._ordered_keys()
             if ordered_keys:
                 self.cursor = (self.api_keys.index(ordered_keys[0]) + 1) % len(self.api_keys)
         for key in ordered_keys:
+            selected = (self.segment_fallback if segment else None) or self.stt_model
             try:
-                result = await request(key)
-                return result
+                if selected != self.stt_model:
+                    return await request(key, selected)
+                return await request(key)
             except IncompleteTranscriptError as error:
                 # A different model may finish the same short audio when the
                 # selected model refuses or truncates its answer. If it also
                 # fails, the queue will split this part into smaller chunks.
-                fallback_model = "gemini-2.5-flash" if self.stt_model != "gemini-2.5-flash" else "gemini-3.8-flash"
+                fallback_model = "gemini-2.5-flash" if selected != "gemini-2.5-flash" else "gemini-3.8-flash"
                 await report(f"پاسخ مدل کامل نبود؛ تلاش با مدل جایگزین {fallback_model}")
                 try:
                     return await request(key, fallback_model)
@@ -304,9 +318,9 @@ class GeminiSTTProvider:
             except GeminiRequestError as error:
                 last_error = error
                 if error.status in {400, 404, 500, 502, 503, 504}:
-                    fallback_models = ["gemini-2.5-flash-lite", "gemini-3.8-flash"] if "lite" in self.stt_model else ["gemini-2.5-flash", "gemini-3.8-flash"]
+                    fallback_models = ["gemini-2.5-flash-lite", "gemini-3.8-flash"] if "lite" in selected else ["gemini-2.5-flash", "gemini-3.8-flash"]
                     for fallback_model in fallback_models:
-                        if fallback_model == self.stt_model:
+                        if fallback_model == selected:
                             continue
                         await report(f"مدل انتخابی پاسخ نداد؛ تلاش با مدل جایگزین {fallback_model}")
                         try:
@@ -337,7 +351,7 @@ class GeminiSTTProvider:
             except RuntimeError as error:
                 last_error = error
                 for fallback_model in ("gemini-2.5-flash", "gemini-3.8-flash"):
-                    if fallback_model == self.stt_model:
+                    if fallback_model == selected:
                         continue
                     await report(f"پردازش با مدل انتخابی انجام نشد؛ تلاش با مدل جایگزین {fallback_model}")
                     try:
@@ -348,7 +362,15 @@ class GeminiSTTProvider:
             except (TimeoutError, URLError) as error:
                 last_error = error
                 self.cooldowns[key] = datetime.utcnow() + timedelta(seconds=15)
-                await report("اتصال به مدل قطع شد؛ تلاش با اتصال بعدی")
+                fallback_model = "gemini-3.5-flash-lite" if selected != "gemini-3.5-flash-lite" else "gemini-2.5-flash"
+                await report(f"قطع ارتباط یا پایان مهلت · تلاش با {fallback_model}")
+                try:
+                    result = await request(key, fallback_model)
+                    if segment:
+                        self.segment_fallback = fallback_model
+                    return result
+                except (RuntimeError, TimeoutError, URLError, GeminiRequestError) as fallback_error:
+                    last_error = fallback_error
         if isinstance(last_error, IncompleteTranscriptError):
             raise last_error
         if isinstance(last_error, GeminiRequestError):
@@ -426,7 +448,7 @@ class GeminiSTTProvider:
 
     def _request(
         self, key: str, path: Path, mime_type: str, custom_prompt: str, model_override: str | None = None,
-        *, on_stage: Callable[[str], None] | None = None,
+        *, on_stage: Callable[[str], None] | None = None, request_timeout: int = 270,
     ) -> str:
         selected_model = model_override or self.stt_model
 
@@ -456,7 +478,7 @@ class GeminiSTTProvider:
                 {"inlineData":{"mimeType":mime_type,"data":base64.b64encode(path.read_bytes()).decode("ascii")}},
             ]}],"generationConfig":{"temperature":0.1}}
             endpoint=f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?{urlencode({'key':key})}"
-            result,_=self._json_request(Request(endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"},method="POST"),300)
+            result,_=self._json_request(Request(endpoint,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"},method="POST"),request_timeout)
             return extract_candidate_text(result)
         stage("آغاز بارگذاری در Gemini")
         start = Request(
@@ -486,7 +508,7 @@ class GeminiSTTProvider:
                 method="POST",
             )
             stage("بارگذاری صدا در Gemini")
-            uploaded, _ = self._json_request(upload, 300)
+            uploaded, _ = self._json_request(upload, request_timeout)
             remote = uploaded.get("file", uploaded)
             file_uri = remote.get("uri")
             file_name = remote.get("name")
@@ -525,7 +547,7 @@ class GeminiSTTProvider:
                 if selected_model == "gemini-4-hydrogen":
                     headers["Api-Revision"] = "2026-05-20"
                 try:
-                    result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers=headers, method="POST"), 600)
+                    result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers=headers, method="POST"), request_timeout)
                 except GeminiRequestError as error:
                     if error.status not in {400, 404}:
                         raise
@@ -568,7 +590,7 @@ class GeminiSTTProvider:
                 "generationConfig": {"temperature": 0.1},
             }
             endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?{urlencode({'key': key})}"
-            result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"), 600)
+            result, _ = self._json_request(Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"), request_timeout)
             return extract_candidate_text(result)
         finally:
             if 'file_name' in locals() and file_name:
@@ -723,6 +745,11 @@ class STTQueue:
             status.update(state="queued", message="ادامه پس از راه‌اندازی دوباره", progress=0, output_mode=job.output_mode,
                           fingerprint=payload.get("fingerprint") or status.get("fingerprint"))
             self.statuses[job_id] = status
+            diagnostics = payload.get("diagnostics") or {}
+            self.processor.traces[job_id] = diagnostics
+            if job.telegram_id == user.telegram_id and job.telegram_id in settings.admin_users and job.request_message_id:
+                from .bot import watch_admin_stt
+                watch_admin_stt(job, None, resume=True)
             self.controls[job_id] = False
             self.durable_job_ids.add(job_id)
             await self._persist_status(job_id)

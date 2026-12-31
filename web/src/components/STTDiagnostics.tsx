@@ -26,7 +26,9 @@ export function ReportRow({ item }: { item: Report }) {
     const last = item.events[item.events.length - 1];
     const running = !labels[item.state];
     const pending = running || item.state === 'queued';
-    const stale = pending && item.idle >= 60;
+    const stale = running && item.idle >= 60;
+    const active = Object.entries(item.active);
+    const phase = item.state === 'downloading' ? 'دریافت فایل' : item.state === 'saving' ? 'آماده‌سازی متن' : 'رونویسی';
     const StatusIcon = item.state === 'error' ? AlertCircle : item.state === 'done' ? CheckCircle2 :
         item.state === 'cancelled' ? XCircle : item.state === 'queued' ? Clock3 : Activity;
     const statusColor = item.state === 'error' ? 'text-red-300' :
@@ -39,7 +41,7 @@ export function ReportRow({ item }: { item: Report }) {
                 <div className="flex flex-wrap items-center gap-x-2">
                     <strong className={'inline-flex items-center gap-1.5 ' + statusColor}>
                         <StatusIcon className="h-3.5 w-3.5" aria-hidden="true"/>
-                        {labels[item.state] || 'در حال اجرا'}
+                        {labels[item.state] || phase}
                         {running && (' · ' + digits(item.state === 'downloading' ? item.download ?? item.progress : item.progress) + '٪')}
                     </strong>
                     <bdi dir="ltr" className="font-mono text-dark-400">#{item.id}</bdi>
@@ -50,7 +52,13 @@ export function ReportRow({ item }: { item: Report }) {
                         })}
                     </time>}
                 </div>
-                {running && last && !lastIsIssue && <div className="break-words text-dark-100">{stepLabel(last)}</div>}
+                {item.total > 0 && <div>تکمیل {digits(item.completed)} از {digits(item.total)} قطعه</div>}
+                {running && active.map(([index, stage]) =>
+                    <div key={index} className={(item.active_seconds?.[index] ?? 0) >= 60 ? 'text-amber-300' : 'text-primary-200'}>
+                        <span>قطعهٔ {toPersianDigits(index)} · {toPersianDigits(stage)}</span>
+                        {item.active_seconds?.[index] != null && <span> · {seconds(item.active_seconds[index])}</span>}
+                    </div>)}
+                {running && !active.length && last && !lastIsIssue && <div className="break-words text-dark-100">{stepLabel(last)}</div>}
                 {stale && <div className="text-amber-300">
                     {seconds(item.idle)} بدون تغییر مرحله
                 </div>}
@@ -68,15 +76,9 @@ export function ReportRow({ item }: { item: Report }) {
                 </>}
                 {item.audio > 0 && <span>طول صوت {seconds(item.audio)}</span>}
             </div>
-            {item.total > 0 && <div>تکمیل {digits(item.completed)} از {digits(item.total)} قطعه</div>}
-            {running && Object.entries(item.active).map(([index, stage]) =>
-                <div key={index} className={(item.active_seconds?.[index] ?? 0) >= 60 ? 'text-amber-300' : 'text-primary-200'}>
-                    <span>قطعهٔ {toPersianDigits(index)} · {toPersianDigits(stage)}</span>
-                    {item.active_seconds?.[index] != null && <span> · {seconds(item.active_seconds[index])}</span>}
-                </div>)}
             {!last && !pending && <p>جزئیات مراحل این درخواست ثبت نشده است.</p>}
             <ol className="mt-2 max-h-56 space-y-1 overflow-y-auto overscroll-contain">
-                {item.events.map((event, index) => <li key={index} className="flex items-baseline gap-2">
+                {(lastIsIssue ? item.events.slice(0, -1) : item.events).map((event, index) => <li key={index} className="flex items-baseline gap-2">
                     <span className="shrink-0 tabular-nums text-dark-400">{seconds(event.offset)}</span>
                     <span className="min-w-0 break-words">{stepLabel(event)}
                         {event.reason && <bdi className="text-amber-300"> · {event.reason}</bdi>}

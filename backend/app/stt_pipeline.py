@@ -85,11 +85,19 @@ class SpeechProcessor:
 
     async def process(self, job: STTJob):
         status = self.queue.statuses[job.id]
-        trace = {"started": datetime.utcnow().isoformat(), "active": {}}
-        self.traces[job.id] = trace
+        trace = self.traces.setdefault(job.id, {})
+        trace.update(started=datetime.utcnow().isoformat(), active={}, active_since={})
+        if trace.get("events"):
+            last = trace["events"][-1]
+            record(trace, last["stage"], part=last["part"], reason="راه‌اندازی مجدد سرویس · شروع دوبارهٔ پردازش")
+            for key in ("download", "total", "completed"):
+                trace.pop(key, None)
         self._trim()
         run = Transcription(self.queue, job, status, trace)
         task = asyncio.create_task(run.execute())
+        loop = asyncio.get_running_loop()
+        changed = checkpoint = loop.time()
+        marker = None
         try:
             while not task.done():
                 await asyncio.wait({task}, timeout=1)
@@ -97,6 +105,24 @@ class SpeechProcessor:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
                     break
+                if task.done():
+                    break
+                now = loop.time()
+                current = ((trace.get("events") or [{}])[-1].get("at"), trace.get("download"), status.get("progress"))
+                if current != marker:
+                    marker, changed = current, now
+                elif now - changed >= 630:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    raise TimeoutError("توقف پیشرفت برای بیش از ۱۰ دقیقه")
+                if job.id in self.queue.durable_job_ids and now - checkpoint >= 30:
+                    checkpoint = now
+                    try:
+                        await asyncio.wait_for(self._save_trace(job.id, trace), 5)
+                    except TimeoutError:
+                        logger.warning("STT checkpoint timeout for %s", job.id)
+            if task.cancelled() and not run.cancelled():
+                raise RuntimeError("پردازش در میانهٔ کار قطع شد")
             if run.cancelled():
                 await asyncio.gather(task, return_exceptions=True)
             else:
@@ -104,11 +130,16 @@ class SpeechProcessor:
         except asyncio.CancelledError:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            if job.id in self.queue.durable_job_ids and status["state"] not in TERMINAL_STATES:
+                try:
+                    await asyncio.wait_for(self._save_trace(job.id, trace), 5)
+                except TimeoutError:
+                    logger.warning("STT shutdown checkpoint timeout for %s", job.id)
             raise
         except Exception as error:
             if not run.cancelled():
-                previous = trace["events"][-1]
-                if not previous["reason"]:
+                previous = (trace.get("events") or [{"stage": "شروع پردازش", "part": 0, "reason": ""}])[-1]
+                if not previous["reason"] or str(error) == "توقف پیشرفت برای بیش از ۱۰ دقیقه":
                     run.note(previous["stage"], error, previous["part"])
                 logger.error("STT job %s failed at %s: %s", job.id, previous["stage"], failure_reason(error))
                 # Keep raw HTTP bodies, request URLs, local paths and RPC details private.
@@ -175,11 +206,14 @@ class Transcription:
             await self.update(message=message)
 
         async def request(source: Path, media_type: str):
-            self.note(f"Gemini · {self.provider.stt_model}", part=part)
+            self.note("انتظار برای اتصال به Gemini", part=part)
             async with self.queue.request_semaphore:
+                model = (self.provider.segment_fallback if part else None) or self.provider.stt_model
+                self.note(f"Gemini · {model}", part=part)
                 result = await asyncio.wait_for(
                     self.provider.transcribe(source, media_type, prompt, on_fallback=fallback,
-                                             on_stage=lambda stage: self.note(stage, part=part)), 600,
+                                             on_stage=lambda stage: self.note(stage, part=part), segment=bool(part)),
+                    220 if part else 600,
                 )
             return self.checked(result)
 
@@ -278,16 +312,18 @@ class Transcription:
         parallel = WORKER_SEGMENT_PARALLELISM if worker else max(1, min(4, len(self.provider.api_keys)))
         started = self.status.get("worker_parts_started", 0)
 
+        failed = {}
+
         async def one(index: int):
             try:
                 result = await self.convert(parts[index], mime, index + 1, worker, background, index < started)
             except Exception as error:
-                stage = self.trace["active"].pop(str(index + 1), "تبدیل قطعه")
-                record(self.trace, stage, reason=failure_reason(error), part=index + 1)
-                return stage, error
+                stage = self.trace["active"].get(str(index + 1), "تبدیل قطعه")
+                failed[id(error)] = (stage, index + 1)
+                raise
             finally:
                 self.trace.get("active_since", {}).pop(str(index + 1), None)
-            self.trace["active"].pop(str(index + 1), None)
+                self.trace["active"].pop(str(index + 1), None)
             self.trace["completed"] += 1
             record(self.trace, "تکمیل قطعه", part=index + 1)
             self.status["progress"] = 35 + int(self.trace["completed"] / total * 42)
@@ -299,15 +335,17 @@ class Transcription:
             await self.update(state="transcribing", message=f"رونویسی بخش‌های {start + 1} تا {end} از {total}",
                               progress=35 + int(start / total * 42),
                               **({"worker_parts_started": max(started, end)} if background else {}))
-            results = await asyncio.gather(*(one(i) for i in range(start, end)), return_exceptions=True)
-            for part, result in enumerate(results, start + 1):
-                if isinstance(result, BaseException):
-                    raise result
-                if isinstance(result, tuple):
-                    stage, error = result
+            tasks = [asyncio.create_task(one(i)) for i in range(start, end)]
+            try:
+                chunks.extend(await asyncio.gather(*tasks))
+            except BaseException as error:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                if id(error) in failed:
+                    stage, part = failed[id(error)]
                     record(self.trace, stage, reason=failure_reason(error), part=part)
-                    raise error
-                chunks.append(result)
+                raise
         return "\n\n".join(chunks)
 
     async def compress(self, path: Path):
@@ -352,12 +390,11 @@ class Transcription:
         if size > MAX_FILE_BYTES and self.provider.api_keys and not resume:
             worker = False
         if not worker and not self.job.lyrics_mode and duration >= BACKGROUND_DURATION_SECONDS:
-            seconds = 480 if self.provider.stt_model == "gemini-4-hydrogen" else 120
-            if duration >= seconds:
-                self.note("تقسیم فایل برای Gemini")
-                pieces = await asyncio.wait_for(asyncio.to_thread(split_long_media, path, path.parent, duration, seconds), 180)
-                if pieces:
-                    return await self.batch(pieces, "audio/mpeg", worker=False)
+            seconds = 120
+            self.note("تقسیم صدا به قطعه‌های ۲ دقیقه‌ای")
+            pieces = await asyncio.wait_for(asyncio.to_thread(split_long_media, path, path.parent, duration, seconds), 180)
+            if pieces:
+                return await self.batch(pieces, "audio/mpeg", worker=False)
 
         if ffmpeg and (size > (MAX_FILE_BYTES if worker else 18 * 1024 * 1024) or (video and (not worker or resume))):
             self.note("استخراج و فشرده‌سازی صدا")
@@ -509,14 +546,20 @@ class Transcription:
                 message = "متن آماده است"
                 if job.telegram_id:
                     self.note("ارسال متن به تلگرام")
+                    await self.update(state="saving", message="ارسال متن به تلگرام", progress=90)
                     with tempfile.TemporaryDirectory(prefix="komod-stt-preview-") as directory:
                         path = Path(directory) / f"{sanitize_filename(job.title or 'متن')}.md"
                         path.write_text(markdown, encoding="utf-8")
-                        delivered = await asyncio.wait_for(telegram.tg_client.send_document(
-                            job.telegram_id, str(path),
-                            caption=(job.output_caption if job.output_caption is not None else job.title)[:1024],
-                            reply_to_message_id=job.request_message_id,
-                        ), 90)
+                        try:
+                            delivered = await asyncio.wait_for(telegram.tg_client.send_document(
+                                job.telegram_id, str(path),
+                                caption=(job.output_caption if job.output_caption is not None else job.title)[:1024],
+                                reply_to_message_id=job.request_message_id,
+                            ), 90)
+                        except Exception as error:
+                            self.note("ارسال متن به تلگرام", error)
+                            extra["delivery_failed"] = True
+                            message = "ارسال به تلگرام ناموفق بود. متن در تاریخچهٔ تبدیل آماده است."
             else:
                 message = "متن ذخیره شد"
                 self.note("ذخیره در کمد")
@@ -534,7 +577,8 @@ class Transcription:
                         ), 60)
                     except Exception as error:
                         extra["delivery_failed"] = True
-                        self.note("ذخیره موفق بود، ارسال به تلگرام انجام نشد", error)
+                        message = "متن در کمد ذخیره شد. ارسال به تلگرام ناموفق بود."
+                        self.note("ارسال به تلگرام", error)
             self.note(message)
             await self.update(state="done", message=message, progress=100, content=markdown,
                               finished_at=datetime.utcnow().isoformat(), **extra)

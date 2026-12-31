@@ -33,7 +33,7 @@ const kindLabel = {download:'دانلود',offline:'آفلاین',upload:'آپل
 
 const visibleState=(state:string):VisibleState=>{
  if(state==='synthesizing'||state==='transcribing')return'downloading';
- if(state==='merging')return'saving';
+ if(state==='merging'||state==='uploading')return'saving';
  return(['queued','downloading','saving','paused','cancelled','done','error'].includes(state)?state:'queued') as VisibleState;
 };
 
@@ -153,6 +153,7 @@ function TransferRow({row,onPause,onCancel,onRetry,onMove}:{row:Row;onPause:()=>
  const active=row.kind!=='sync'&&['queued','downloading','saving','paused'].includes(row.state);
  const Icon=row.kind==='sync'?RefreshCw:row.kind==='link'?Link2:row.kind==='drive'?DownloadCloud:row.kind==='upload'?Upload:row.kind==='download'?Download:row.kind==='tts'?AudioLines:row.kind==='stt'?FileAudio:DownloadCloud;
  const canPause=(row.kind==='tts'||(row.kind==='offline'&&row.id.startsWith('playlist-')))&&active;
+ const speechDetail=(row.kind==='tts'||row.kind==='stt')&&row.detail&&row.state!=='error';
  const percent=Math.max(0,Math.min(100,Math.round(row.percent)));
  const retry=(row.kind==='link'||row.kind==='drive')&&['error','cancelled'].includes(row.state);
  const iconTone=row.state==='done'?'bg-emerald-500/12 text-emerald-300':row.state==='error'||row.state==='cancelled'?'bg-red-500/12 text-red-300':row.state==='paused'?'bg-amber-400/10 text-amber-200':'bg-primary-500/10 text-primary-300';
@@ -164,10 +165,10 @@ function TransferRow({row,onPause,onCancel,onRetry,onMove}:{row:Row;onPause:()=>
    <strong dir="auto" className="block text-right text-sm leading-6 [overflow-wrap:anywhere]">{row.title}</strong>
    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-dark-400">
     <span>{kindLabel[row.kind]}</span>
-    <span className={row.state==='error'?'text-red-300':row.state==='done'?'text-emerald-300':''}>{stateLabel(row.state)}</span>
-    {active&&<span className="text-primary-200">{percent.toLocaleString('fa-IR')}٪</span>}
+    <span className={row.state==='error'?'text-red-300':row.state==='done'?'text-emerald-300':''}>{speechDetail?toPersianDigits(row.detail):stateLabel(row.state)}</span>
+    {active&&row.state!=='queued'&&<span className="text-primary-200">{percent.toLocaleString('fa-IR')}٪</span>}
    </div>
-   {row.detail&&row.detail!==stateLabel(row.state)&&<p dir="auto" className="mt-1 text-right text-xs leading-5 text-dark-400 [overflow-wrap:anywhere]">{row.detail.replace(/[0-9]+(?=\s*[%٪])/g,digits=>toPersianDigits(digits))}</p>}
+   {!speechDetail&&row.detail&&row.detail!==stateLabel(row.state)&&<p dir="auto" className="mt-1 text-right text-xs leading-5 text-dark-400 [overflow-wrap:anywhere]">{row.detail.replace(/[0-9]+(?=\s*[%٪])/g,digits=>toPersianDigits(digits))}</p>}
   </div>
   {(active||retry)&&<div className="flex w-full items-center justify-end gap-1 sm:w-auto">
    {retry&&<button className="btn-secondary flex items-center gap-2 text-xs" onClick={onRetry}><RefreshCw size={15}/>تلاش دوباره</button>}

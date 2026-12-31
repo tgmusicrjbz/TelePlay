@@ -293,7 +293,8 @@ def test_worker_only_recovers_timeout_by_shortening_audio(monkeypatch, tmp_path)
 def test_gemini_stage_is_bound_to_the_correct_part(monkeypatch, tmp_path):
     run = setup_run(monkeypatch, prompt="secret")
 
-    def respond(key, path, mime, prompt, *, on_stage):
+    def respond(key, path, mime, prompt, *, on_stage, request_timeout):
+        assert request_timeout == 90
         on_stage("بارگذاری صدا در Gemini")
         return "result"
 
@@ -319,3 +320,71 @@ def test_private_incomplete_file_retries_with_verified_media(monkeypatch, tmp_pa
     path, *_ = asyncio.run(run.download(Obj(telegram_id=777), None, tmp_path))
     assert path.read_bytes() == b"sample"
     assert "اندازه" in run.trace["last_issue"]["reason"]
+
+def test_hydrogen_long_audio_uses_two_minute_parts(monkeypatch, tmp_path):
+    run = setup_run(monkeypatch, prompt="custom")
+    run.provider.stt_model = "gemini-4-hydrogen"
+    source = tmp_path / "long.ogg"
+    source.write_bytes(b"audio")
+    with patch.object(pipeline, "split_long_media", return_value=[source]) as split, patch.object(
+        run, "batch", return_value="text",
+    ):
+        assert asyncio.run(run.transcribe(source, "audio/ogg", 2498, False)) == "text"
+    assert split.call_args.args[-1] == 120
+
+
+def test_timeout_switches_remaining_parts_to_working_model(monkeypatch, tmp_path):
+    run = setup_run(monkeypatch)
+    run.provider.stt_model = "gemini-4-hydrogen"
+    with patch.object(run.provider, "_request", side_effect=[TimeoutError(), "first", "second"]) as req:
+        result = asyncio.run(run.batch([tmp_path / "a", tmp_path / "b"], "audio/mpeg", worker=False))
+    assert result == "first\n\nsecond"
+    assert [call.args[-1] for call in req.call_args_list[1:]] == ["gemini-3.5-flash-lite"] * 2
+
+
+def test_failed_segment_cancels_waiting_sibling(monkeypatch, tmp_path):
+    run = setup_run(monkeypatch, keys=("a", "b"))
+    cancelled = asyncio.Event()
+
+    async def convert(path, mime, part, *args):
+        run.note("Gemini", part=part)
+        if part == 2:
+            raise RuntimeError("failed")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    async def scenario():
+        with patch.object(run, "convert", side_effect=convert), pytest.raises(RuntimeError, match="failed"):
+            await asyncio.wait_for(run.batch([tmp_path / "a", tmp_path / "b"], "audio/mpeg", worker=False), 1)
+        assert cancelled.is_set() and run.trace["last_issue"]["part"] == 2
+        assert not run.trace["active"]
+
+    asyncio.run(scenario())
+
+def test_admin_edit_outage_keeps_watching_and_reports_final_error(monkeypatch):
+    telegram.build_clients()
+    from app import bot
+    monkeypatch.setattr(stt.settings, "admin_users_str", "8")
+    job = stt.STTJob(1, 0, "not-for-report", None, telegram_id=8, id="watch-test")
+    sent = Obj(chat=Obj(id=8), edit=AsyncMock(side_effect=TimeoutError()))
+    status = dict(id=job.id, state="transcribing", progress=40, created_at="2026-12-30T23:54:50")
+    terminal = dict(status, state="error", finished_at="2026-12-30T23:55:32")
+    trace = {}
+    pipeline.record(trace, "Gemini <test>", reason="پایان مهلت پاسخ", part=2)
+    monkeypatch.setitem(stt.stt_queue.processor.traces, job.id, trace)
+
+    async def scenario():
+        with patch.object(stt.stt_queue, "status", side_effect=[status]*3 + [terminal]), patch.object(
+            bot.asyncio, "sleep", new_callable=AsyncMock,
+        ), patch.object(bot.tg_client, "send_message", new_callable=AsyncMock) as send:
+            bot.watch_admin_stt(job, sent)
+            await asyncio.gather(*bot._stt_watchers)
+            assert sent.edit.await_count == 4
+            send.assert_awaited_once()
+            chat, message = send.await_args.args
+            assert chat == 8 and "قطعهٔ ۲" in message and "Gemini &lt;test&gt;" in message
+            assert message.count("پایان مهلت پاسخ") == 1 and job.title not in message
+
+    asyncio.run(scenario())

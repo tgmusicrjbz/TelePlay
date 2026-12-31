@@ -21,6 +21,8 @@ it('loads on demand and identifies the stalled segment and the previous failure'
     expect(await screen.findByText('#abc123')).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/admin/stt/diagnostics');
     expect(screen.getByText('۸۰ ثانیه بدون تغییر مرحله')).toBeInTheDocument();
+    expect(screen.getByText('قطعهٔ ۲ · Gemini')).toBeVisible();
+    expect(screen.getByText('تکمیل ۱ از ۲ قطعه')).toBeVisible();
     fireEvent.click(screen.getByText('#abc123'));
     expect(screen.getByText('قطعهٔ ۲ · Gemini')).toBeVisible();
     expect(screen.getByText(/۷۳ ثانیه/)).toBeVisible();

@@ -2487,7 +2487,8 @@ async def tts_command(client, message: Message, *, output_mode=None):
     )
     position = await tts_queue.enqueue(job)
     queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
-    await reply_to_request(message, await bot_message("tts_queued", queue_note=queue_note))
+    sent = await reply_to_request(message, await bot_message("tts_queued", queue_note=queue_note))
+    watch_private_speech(job, sent, tts_queue)
 
 
 @tg_client.on_message(filters.command("sttstatus") & filters.private)
@@ -2496,42 +2497,101 @@ async def stt_status_command(client, message: Message):
             or message.chat.id != message.from_user.id):
         return
     reports = await stt_queue.processor.recent(5)
-    text = "گزارش تازه‌ای از تبدیل صدا وجود ندارد."
-    if reports:
-        entries = "\n\n──────────\n\n".join(format_report(item, 3) for item in reports)
-        text = f"📝 گزارش صدا به متن\n\n{entries}"
-    await reply_to_request(message, text[:4000],
-                           parse_mode=enums.ParseMode.DISABLED)
+    if not reports:
+        await reply_to_request(message, "هنوز گزارشی برای صدا به متن ثبت نشده.")
+        return
+
+    text = "<b>📝 گزارش صدا به متن</b>"
+    for item in reports:
+        card = format_report(item, limit=3)
+        if len(text) + len(card) + 2 > 4000:
+            card = format_report(item, limit=0)
+            if len(text) + len(card) + 2 > 4000:
+                break
+        text += "\n\n" + card
+    await reply_to_request(message, text, parse_mode=enums.ParseMode.HTML)
 
 
 _stt_watchers: set[asyncio.Task] = set()
 
 
-def watch_admin_stt(job: STTJob, sent):
-    # Only edit the acknowledgment in the requesting administrator's private chat.
-    if (job.telegram_id not in settings.admin_users or not sent
-            or getattr(getattr(sent, "chat", None), "id", None) != job.telegram_id):
+def watch_admin_stt(job: STTJob, sent, *, resume=False):
+    if job.telegram_id not in settings.admin_users:
         return
+    watch_private_speech(job, sent, stt_queue, diagnostics=True, resume=resume)
+
+
+def watch_private_speech(job, sent, queue, *, diagnostics=False, resume=False):
+    if not job.telegram_id or job.telegram_id <= 0:
+        return
+    if not resume and getattr(getattr(sent, "chat", None), "id", None) != job.telegram_id:
+        return
+    trace = {}
+    if diagnostics:
+        trace = queue.processor.traces.setdefault(job.id, {})
+        if sent and getattr(sent, "id", None):
+            trace["ack_id"] = sent.id
 
     async def refresh():
         failures = 0
-        while job.telegram_id in settings.admin_users:
+        previous = None
+        if diagnostics and not resume and trace.get("ack_id") and job.id in queue.durable_job_ids:
+            # A long queue may outlive this process. Save the private acknowledgment
+            # while waiting so recovery can edit the same message.
+            if queue.statuses.get(job.id, {}).get("state") == "queued":
+                try:
+                    await asyncio.wait_for(queue.processor._save_trace(job.id, trace), 5)
+                except TimeoutError:
+                    logger.warning("Could not checkpoint STT acknowledgment for %s", job.id)
+        while not diagnostics or job.telegram_id in settings.admin_users:
+            status = queue.status(job.id, job.user_id)
+            if not status:
+                return
+            state = status["state"]
+            terminal = state in {"done", "error", "cancelled"}
+            if diagnostics:
+                report = snapshot(status, queue.processor.traces.get(job.id, {}))
+                text = format_report(report, show_title=True)
+            else:
+                title = "🎙️ متن به صدا" if queue is tts_queue else "📝 صدا به متن"
+                label = {
+                    "done": "✅ صدا آماده است" if queue is tts_queue else "✅ متن آماده است",
+                    "error": "⚠️ تبدیل انجام نشد", "cancelled": "⏹️ لغو شد",
+                    "paused": "⏸️ متوقف شده", "downloading": "📥 دریافت فایل",
+                    "saving": "💾 ذخیره", "uploading": "📤 ارسال صدا",
+                    "merging": "اتصال بخش‌های صدا", "synthesizing": "ساخت صدا",
+                }.get(state, "در حال رونویسی")
+                if status.get("delivery_failed"):
+                    label = "⚠️ ارسال به تلگرام ناموفق بود. نتیجه را در کمد ببین."
+                if not terminal and status.get("progress"):
+                    label += " · " + to_persian_digits(str(status["progress"])) + "٪"
+                text = f"<b>{title}</b>\n{label}"
             try:
-                status = stt_queue.status(job.id, job.user_id)
-                if not status:
-                    return
-                trace = stt_queue.processor.traces.get(job.id, {})
-                info = snapshot(status, trace)
-                await asyncio.wait_for(sent.edit(format_report(info), parse_mode=enums.ParseMode.DISABLED), 12)
+                if text != previous and (diagnostics or state != "queued"):
+                    if sent:
+                        await asyncio.wait_for(sent.edit(text, parse_mode=enums.ParseMode.HTML), 12)
+                    elif trace.get("ack_id"):
+                        await asyncio.wait_for(tg_client.edit_message_text(
+                            job.telegram_id, trace["ack_id"], text, parse_mode=enums.ParseMode.HTML), 12)
+                    elif terminal:
+                        raise LookupError("missing acknowledgment")
+                previous = text
                 failures = 0
-                if status["state"] in {"done", "error", "cancelled"}:
-                    return
+            except MessageNotModified:
+                previous = text
             except Exception:
                 failures += 1
-                if failures >= 3:
-                    logger.debug("Admin STT message update unavailable for %s", job.id)
+                if terminal:
+                    if diagnostics or state == "error" or status.get("delivery_failed"):
+                        try:
+                            await asyncio.wait_for(tg_client.send_message(
+                                job.telegram_id, text, parse_mode=enums.ParseMode.HTML), 15)
+                        except Exception:
+                            logger.warning("Speech notification failed for %s", job.id)
                     return
-            await asyncio.sleep(5 * (failures + 1))
+            if terminal:
+                return
+            await asyncio.sleep(min(30, 5 * (failures + 1)))
 
     task = asyncio.create_task(refresh())
     _stt_watchers.add(task)
@@ -2613,7 +2673,10 @@ async def stt_command(client, message: Message, source_message: Message | None =
     position = await stt_queue.enqueue(job)
     queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
     sent = await reply_to_request(message, await bot_message("stt_queued", queue_note=queue_note))
-    watch_admin_stt(job, sent)
+    if job.telegram_id in settings.admin_users:
+        watch_admin_stt(job, sent)
+    else:
+        watch_private_speech(job, sent, stt_queue)
 
 
 @tg_client.on_message(filters.command(["link", "playlink", "downloadlink"]) & (filters.private | filters.group))
@@ -7252,7 +7315,10 @@ async def handle_callback(client, callback: CallbackQuery):
         queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
         await callback.answer("درخواست رونویسی ثبت شد")
         sent = await callback.message.reply(await bot_message("stt_queued", queue_note=queue_note))
-        watch_admin_stt(job, sent)
+        if job.telegram_id in settings.admin_users:
+            watch_admin_stt(job, sent)
+        else:
+            watch_private_speech(job, sent, stt_queue)
 
     elif data.startswith("filedesc:"):
         file_id = int(data.split(":")[1])

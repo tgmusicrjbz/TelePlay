@@ -1,5 +1,6 @@
 """Bounded operational metadata. Never copy provider payloads, prompts or media here."""
 from datetime import datetime
+from html import escape
 import subprocess
 from urllib.error import URLError
 
@@ -7,6 +8,8 @@ from .transcribe_worker import TranscribeConnectionError
 
 # Only fixed, local messages are accepted. Never render a provider exception.
 REASONS = {
+    "توقف پیشرفت برای بیش از ۱۰ دقیقه": "بیش از ۱۰ دقیقه بدون پیشرفت",
+    "پردازش در میانهٔ کار قطع شد": "پردازش در میانهٔ کار قطع شد",
     "پاسخ Gemini معتبر نبود.": "پاسخ نامعتبر Gemini",
     "Gemini متن معتبری از فایل برنگرداند.": "پاسخ خالی Gemini",
     "آماده‌شدن فایل برای تبدیل بیش از حد طول کشید.": "پایان مهلت آماده‌سازی فایل",
@@ -78,7 +81,7 @@ def snapshot(status: dict, trace: dict) -> dict:
         "id": status["id"][:10], "state": status["state"], "progress": status.get("progress", 0),
         "created_at": created.isoformat() + "Z", "elapsed": seconds(end - created),
         "queue": seconds(started - created) if trace.get("started") or status["state"] == "queued" else None,
-        "download": trace.get("download"),
+        "download": trace.get("download"), "delivery_failed": bool(status.get("delivery_failed")),
         "active_seconds": {part: seconds(end - datetime.fromisoformat(since))
                            for part, since in trace.get("active_since", {}).items()},
         "audio": trace.get("audio", 0), "active": trace.get("active", {}),
@@ -89,49 +92,74 @@ def snapshot(status: dict, trace: dict) -> dict:
     }
 
 
-def format_report(info: dict, limit: int = 5) -> str:
+def format_report(info: dict, limit: int = 5, *, show_title: bool = False) -> str:
+    """Render one Telegram report using only escaped diagnostic text."""
     def number(value: int | float) -> str:
         return f"{value:g}".translate(str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫"))
 
-    def label(event: dict) -> str:
+    def stage_label(event: dict) -> str:
         prefix = f"قطعهٔ {number(event['part'])} · " if event["part"] else ""
-        detail = f" — {event['reason']}" if event["reason"] else ""
-        return prefix + event["stage"] + detail
+        return prefix + escape(event["stage"])
 
     state = info["state"]
     status = {
         "queued": "⏳ در صف", "done": "✅ متن آماده است",
-        "error": "⚠️ تبدیل ناموفق بود", "cancelled": "⏹ لغو شد",
-        "downloading": "📥 دریافت صدا", "saving": "💾 ذخیرهٔ متن",
-    }.get(state, "🎙 در حال رونویسی")
-    pending = state not in {"done", "error", "cancelled"}
-    if pending and state != "queued":
+        "error": "⚠️ رونویسی ناموفق", "cancelled": "⏹️ لغو شد",
+        "downloading": "📥 دریافت فایل", "saving": "💾 ذخیرهٔ متن",
+    }.get(state, "🎙️ در حال رونویسی")
+    running = state not in {"done", "error", "cancelled", "queued"}
+    if info.get("delivery_failed"):
+        status = "⚠️ متن آماده است · ارسال به تلگرام ناموفق بود"
+    if running:
         progress = info.get("download") if state == "downloading" else None
         status += f" · {number(info['progress'] if progress is None else progress)}٪"
-    timing = [f"زمان کل {number(info['elapsed'])} ثانیه"]
-    if info.get("queue"):
-        timing.append(f"صف {number(info['queue'])} ثانیه")
-    if info["audio"]:
-        timing.append(f"طول صوت {number(info['audio'])} ثانیه")
 
-    lines = [f"{status}  ·  #{info['id']}", " · ".join(timing)]
-    if info["total"]:
-        lines.append(f"قطعه‌ها {number(info['completed'])} از {number(info['total'])}")
-    if pending:
-        for part, stage in info["active"].items():
-            elapsed = info.get("active_seconds", {}).get(part)
-            detail = f" · {number(elapsed)} ثانیه" if elapsed is not None else ""
-            lines.append(f"قطعهٔ {number(int(part))} · {stage}{detail}")
+    lines = ["<b>📝 صدا به متن</b>\n"] if show_title else []
+    lines.append(f"<b>{status}</b>")
+
+    issue = info.get("last_issue")
+    events = list(info["events"])
+    if info["total"] and (running or state == "error"):
+        lines.append(f"{number(info['completed'])} از {number(info['total'])} قطعه آماده")
+    if running:
+        if info["active"]:
+            for part, stage in info["active"].items():
+                elapsed = info.get("active_seconds", {}).get(part)
+                duration = f" · {number(elapsed)} ثانیه" if elapsed is not None else ""
+                lines.append(f"قطعهٔ {number(int(part))} · {escape(stage)}{duration}")
+        elif events and not events[-1]["reason"]:
+            current = events.pop()
+            if current["stage"] not in {"دریافت فایل از تلگرام", "ذخیره در کمد"}:
+                lines.append(stage_label(current))
         if info["idle"] >= 60:
             lines.append(f"⌛ {number(info['idle'])} ثانیه بدون تغییر مرحله")
 
-    issue = info.get("last_issue")
+    if state == "error" and not issue:
+        lines.append("علت دقیق در گزارش این درخواست ثبت نشده است.")
     if issue:
-        lines += ["", f"{'علت خطا' if state == 'error' else 'آخرین مشکل'} · {label(issue)}"]
-    events = [event for event in info["events"] if not issue or
-              (event["stage"], event["part"], event["reason"]) != (issue["stage"], issue["part"], issue["reason"])]
-    if not pending and events and events[-1]["stage"] in {"متن آماده است", "متن ذخیره شد"}:
-        events.pop()
-    if events and limit > 0:
-        lines += ["", *[f"• {label(event)} · +{number(event['offset'])} ثانیه" for event in events[-limit:]]]
+        title = "علت خطا" if state == "error" else "آخرین مشکل"
+        lines.append(f"<blockquote>{title} · {stage_label(issue)}\n{escape(issue['reason'])}</blockquote>")
+
+    timing = [f"{number(info['elapsed'])} ثانیه"]
+    if running and info.get("queue"):
+        timing.append(f"صف {number(info['queue'])} ثانیه")
+    timing.append(f"<code>#{escape(info['id'])}</code>")
+    lines.append(" · ".join(timing))
+
+    events = [
+        event for event in events
+        if event["stage"] not in {"متن آماده است", "متن ذخیره شد"}
+        and not (running and info["active"].get(str(event["part"])) == event["stage"] and not event["reason"])
+        and not (issue and all(event[key] == issue[key] for key in ("stage", "part", "reason")))
+    ]
+    if limit > 0 and (events or info["audio"] or (not running and info.get("queue"))):
+        history = []
+        if not running and info.get("queue"):
+            history.append(f"انتظار در صف · {number(info['queue'])} ثانیه")
+        if info["audio"]:
+            history.append(f"طول صوت · {number(info['audio'])} ثانیه")
+        for event in events[-limit:]:
+            detail = f" — {escape(event['reason'])}" if event["reason"] else ""
+            history.append(f"+{number(event['offset'])} ثانیه · {stage_label(event)}{detail}")
+        lines.append("<blockquote expandable>" + "\n".join(history) + "</blockquote>")
     return "\n".join(lines)
