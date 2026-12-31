@@ -682,6 +682,7 @@ class STTJob:
     private_message_id: int | None = None
     lyrics_mode: bool = False
     bot_review: dict | None = None
+    prefer_gemini: bool = False
 
 
 class STTQueue:
@@ -745,7 +746,7 @@ class STTQueue:
                 output_caption=payload.get("output_caption"), status_chat_id=payload.get("status_chat_id"),
                 status_message_id=payload.get("status_message_id"),
                 request_message_id=payload.get("request_message_id"),
-                bot_review=payload.get("bot_review"),
+                bot_review=payload.get("bot_review"), prefer_gemini=bool(payload.get("prefer_gemini")),
             )
             status.update(state="queued", message="ادامه پس از راه‌اندازی دوباره", progress=0, output_mode=job.output_mode,
                           fingerprint=payload.get("fingerprint") or status.get("fingerprint"))
@@ -789,6 +790,7 @@ class STTQueue:
             "bot_review": job.bot_review,
             "output_metadata": job.output_metadata,
             "stt_model": job.stt_model,
+            **({"prefer_gemini": True} if job.prefer_gemini else {}),
             "text_model": job.text_model,
             "stt_mode": job.stt_mode, "lyrics_mode": job.lyrics_mode,
         }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
@@ -807,6 +809,7 @@ class STTQueue:
                      "output_mode": job.output_mode, "telegram_id": job.telegram_id,
                      "private_message_id": job.private_message_id,
                      "cleanup_source": job.cleanup_source, "stt_model": job.stt_model,
+                     "prefer_gemini": job.prefer_gemini,
                      "delete_telegram_source": job.delete_telegram_source,
                      "text_model": job.text_model, "stt_mode": job.stt_mode, "lyrics_mode": job.lyrics_mode,
                      "output_metadata": job.output_metadata, "output_caption": job.output_caption, "status_chat_id": job.status_chat_id,

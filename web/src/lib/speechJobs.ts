@@ -17,6 +17,7 @@ export interface STTSourceFile {
 }
 
 export interface STTJobPayload {
+    model?: string;
     file_id: number;
     title: string;
     prompt: string;
@@ -26,6 +27,7 @@ export interface STTJobPayload {
 }
 
 interface BuildSTTJobPayloadsOptions {
+    model?: string;
     selectedFileIds: Iterable<number>;
     files: STTSourceFile[];
     singleTitle: string;
@@ -58,6 +60,7 @@ export function defaultSTTTitle(fileName: string): string {
 
 export function buildSTTJobPayloads({
     selectedFileIds,
+    model,
     files,
     singleTitle,
     titlesByFileId,
@@ -77,6 +80,7 @@ export function buildSTTJobPayloads({
         const requestedTitle = ids.length === 1 ? singleTitle : titlesByFileId[fileId];
         return {
             file_id: fileId,
+            ...(model ? {model} : {}),
             title: requestedTitle?.trim() || defaultSTTTitle(sourceName),
             prompt: normalizedPrompt,
             post_prompts: [...normalizedPostPrompts],

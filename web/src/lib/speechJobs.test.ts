@@ -5,6 +5,7 @@ describe('speech job helpers', () => {
     it('builds one independent STT request per selected file', () => {
         const payloads = buildSTTJobPayloads({
             selectedFileIds: new Set([12, 34]),
+            model: 'gemini-3.8-flash',
             files: [
                 { id: 12, file_name: 'جلسه اول.mp3' },
                 { id: 34, file_name: 'meeting.final.mp4' },
@@ -20,6 +21,7 @@ describe('speech job helpers', () => {
         expect(payloads).toEqual([
             {
                 file_id: 12,
+                model: 'gemini-3.8-flash',
                 title: 'رونویسی جلسه',
                 prompt: 'گوینده‌ها را جدا کن',
                 post_prompts: ['خلاصه کن', 'نکته‌ها را استخراج کن'],
@@ -28,6 +30,7 @@ describe('speech job helpers', () => {
             },
             {
                 file_id: 34,
+                model: 'gemini-3.8-flash',
                 title: 'Meeting notes',
                 prompt: 'گوینده‌ها را جدا کن',
                 post_prompts: ['خلاصه کن', 'نکته‌ها را استخراج کن'],
@@ -52,6 +55,7 @@ describe('speech job helpers', () => {
 
         expect(payload.title).toBe('📝 متن voice.note.v2');
         expect(payload.folder_id).toBeNull();
+        expect(payload).not.toHaveProperty('model');
     });
 
     it('normalizes job progress and terminal states', () => {

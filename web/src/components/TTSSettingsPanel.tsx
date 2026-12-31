@@ -12,6 +12,7 @@ import CustomSelect from './CustomSelect';
 import ModalShell from './ModalShell';
 import { folderTreeLabel } from '../lib/folderTreeLabel';
 import SpeechJobProgress from './SpeechJobProgress';
+import { JobModelPicker, QuickVoiceControls, readingStyles, voiceOptions } from './SpeechPickers';
 import { SpeechNavigation, type SpeechPanel } from './SpeechDiagnostics';
 import { buildSTTJobPayloads, isFinishedSpeechJob } from '../lib/speechJobs';
 import { useAppStore } from '../lib/store';
@@ -168,11 +169,11 @@ function InlineAudioPlayer({src,label,autoPlay=false}:{src:string;label:string;a
     </div>;
 }
 
-function ModelUsageCard({title,modelLabel,modelId,cost=1,quota}:{title:string;modelLabel:string;modelId:string;cost?:number;quota?:{limit:number;used:number;remaining:number|null}}){
+function ModelUsageCard({title,modelLabel,modelId,cost=1,quota,picker}:{picker?:React.ReactNode;title:string;modelLabel:string;modelId:string;cost?:number;quota?:{limit:number;used:number;remaining:number|null}}){
     const remainingAfter=quota?.remaining===null?null:Math.max(0,(quota?.remaining||0)-cost);
     const progress=quota?.limit?Math.min(100,Math.round((quota.used/quota.limit)*100)):0;
     return <div className="mt-4 overflow-hidden rounded-2xl border border-primary-400/15 bg-dark-800/55 p-3">
-        <div className="flex min-w-0 items-center gap-2"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><Coins className="h-5 w-5"/></span><div className="min-w-0 flex-1"><p className="text-[10px] text-dark-400">{title}</p><strong className="mt-0.5 block truncate text-sm text-dark-100">{modelLabel}</strong><code dir="ltr" className="mt-0.5 block truncate text-[9px] text-dark-500">{modelId}</code></div><span className="shrink-0 rounded-xl border border-primary-400/15 bg-primary-500/10 px-3 py-2 text-center"><strong className="block text-sm text-primary-100">×{cost.toLocaleString('fa-IR')}</strong><small className="text-[9px] text-primary-300">هزینه</small></span></div>
+        <div className="flex min-w-0 items-center gap-2">{picker ? <div className="min-w-0 flex-1">{picker}</div> : <><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-500/15 text-primary-200"><Coins className="h-5 w-5"/></span><div className="min-w-0 flex-1"><p className="text-[10px] text-dark-400">{title}</p><strong className="mt-0.5 block truncate text-sm text-dark-100">{modelLabel}</strong><code dir="ltr" className="mt-0.5 block truncate text-[9px] text-dark-500">{modelId}</code></div></>}<span className="shrink-0 rounded-xl border border-primary-400/15 bg-primary-500/10 px-3 py-2 text-center"><strong className="block text-sm text-primary-100">×{cost.toLocaleString('fa-IR')}</strong><small className="text-[9px] text-primary-300">هزینه</small></span></div>
         {quota&&<><div className="mt-3 flex items-center justify-between gap-3 text-[10px] text-dark-400"><span>{quota.remaining===null?'سهمیه نامحدود':`${quota.remaining.toLocaleString('fa-IR')} واحد مانده`}</span><span>{remainingAfter !== null && `بعد از اجرا: ${remainingAfter.toLocaleString('fa-IR')}`}</span></div>{quota.limit>0&&<div className="mt-2 h-1.5 overflow-hidden rounded-full bg-dark-950/60"><div className="h-full rounded-full bg-primary-400 transition-[width]" style={{width:`${progress}%`}}/></div>}</>}
     </div>;
 }
@@ -266,6 +267,10 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
     const dismissSTT=useDismissSTTJob();
     const clearFinishedSTT=useClearFinishedSTTJobs();
     const [voice,setVoice]=useState('Kore');
+    const [jobVoice,setJobVoice]=useState('');
+    const [jobStyle,setJobStyle]=useState('');
+    const [jobTtsModel,setJobTtsModel]=useState('');
+    const [jobSttModel,setJobSttModel]=useState('');
     const [gender,setGender]=useState<'all'|'female'|'male'>('all');
     const [pitch,setPitch]=useState<'all'|'low'|'medium'|'high'>('all');
     const [useCase,setUseCase]=useState<'general'|'audiobook'|'podcast'|'story'|'education'|'news'|'advertising'|'accessibility'>('general');
@@ -361,7 +366,11 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
 
     const save=async(messageText='تنظیمات و کشوی پیش‌فرض صدا ذخیره شد.')=>{if(!settings)return;setMessage(null);try{await update.mutateAsync({voice,gender,pitch,use_case:useCase,style,speed,auto_expression:autoExpression,model,stt_model:sttModel,stt_mode:sttMode,text_model:textModel,ai_routing_mode:aiRoutingMode,folder_id:folder==='default'?null:Number(folder)});setMessage({kind:'ok',text:messageText})}catch(error:any){setMessage({kind:'error',text:error?.response?.data?.detail||'ذخیره تنظیمات انجام نشد.'})}};
     const saveAI=async()=>{if(!settings)return;setMessage(null);try{await update.mutateAsync({voice,model,stt_model:sttModel,stt_mode:sttMode,text_model:textModel,ai_routing_mode:aiRoutingMode});setMessage({kind:'ok',text:'تنظیمات هوش مصنوعی ذخیره شد.'})}catch(error:any){const detail=error?.response?.data?.detail;setMessage({kind:'error',text:typeof detail==='string'?detail:detail?JSON.stringify(detail):error?.code==='ECONNABORTED'?'پاسخ سرور دیر رسید؛ اتصال را بررسی کن و دوباره تلاش کن.':'ذخیره تنظیمات هوش مصنوعی انجام نشد.'})}};
-    const submit=async(modeOverride?:'save'|'preview'|'telegram')=>{const normalized=normalizeDirectorNotes(text).trim();if(!normalized)return;const targetMode=modeOverride||outputMode;setText(normalized);setMessage(null);try{await create.mutateAsync({text:normalized,title:title.trim()||'صدای ساخته‌شده',folder_id:targetMode==='save'?(folder==='default'?null:Number(folder)):null,voice,gender,pitch,use_case:useCase,style,speed,auto_expression:autoExpression,output_mode:targetMode});setMessage({kind:'ok',text:targetMode==='preview'?'صدا در حال آماده‌شدن برای پخش است.':targetMode==='telegram'?'صدا ساخته می‌شود و در تلگرام می‌آید.':'ساخت صدا شروع شد.'});setTtsPanel('history')}catch(error:any){setMessage({kind:'error',text:error?.response?.data?.detail||'ساخت صدا شروع نشد.'})}};
+    const chosenTts=settings?.models.find(item=>item.value===jobTtsModel);
+    const chosenStt=settings?.stt_models.find(item=>item.value===jobSttModel);
+    const outputVoice=settings?.voices.some(item=>item.value===jobVoice) ? jobVoice : voice;
+    const outputStyle=jobStyle || style;
+    const submit=async(modeOverride?:'save'|'preview'|'telegram')=>{const normalized=normalizeDirectorNotes(text).trim();if(!normalized)return;const targetMode=modeOverride||outputMode;setText(normalized);setMessage(null);try{await create.mutateAsync({text:normalized,title:title.trim()||'صدای ساخته‌شده',folder_id:targetMode==='save'?(folder==='default'?null:Number(folder)):null,model:chosenTts?.value,voice:outputVoice,gender,pitch,use_case:useCase,style:outputStyle,speed,auto_expression:autoExpression,output_mode:targetMode});setJobVoice('');setJobStyle('');setJobTtsModel('');setMessage({kind:'ok',text:targetMode==='preview'?'صدا در حال آماده‌شدن برای پخش است.':targetMode==='telegram'?'صدا ساخته می‌شود و در تلگرام می‌آید.':'ساخت صدا شروع شد.'});setTtsPanel('history')}catch(error:any){setMessage({kind:'error',text:error?.response?.data?.detail||'ساخت صدا شروع نشد.'})}};
     const insertText=(value:string,cursorOffset=value.length)=>{const target=textAreaRef.current;const start=target?.selectionStart??text.length;const end=target?.selectionEnd??start;setText(`${text.slice(0,start)}${value}${text.slice(end)}`);requestAnimationFrame(()=>{target?.focus();target?.setSelectionRange(start+cursorOffset,start+cursorOffset)})};
     const insertScopedCue=(tag:string)=>{const target=textAreaRef.current;const start=target?.selectionStart??text.length;const end=target?.selectionEnd??start;const selected=text.slice(start,end)||'متن این بخش';const value=`${tag}${selected}[resumes normal speech]`;insertText(value,tag.length+(end>start?selected.length:0))};
     const loadTextFile=async(file:{id:number;file_name:string})=>{setMessage(null);try{const {data}=await api.get<{content:string}>(`/files/${file.id}/text`);setText(normalizeDirectorNotes(data.content));setTitle(file.file_name.replace(/\.[^.]+$/,'')||'صدای ساخته‌شده');setTextFilePickerOpen(false);setMessage({kind:'ok',text:'متن فایل وارد شد.'})}catch(error:any){setMessage({kind:'error',text:error?.response?.data?.detail||'خواندن فایل متنی انجام نشد.'})}};
@@ -369,7 +378,7 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
     const importSTTFiles=async(fileList:FileList|null)=>{const files=[...(fileList||[])].filter(file=>file.type.startsWith('audio/')||file.type.startsWith('video/')||/\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|mp4|mkv|webm|mov|avi)$/i.test(file.name));if(!files.length){setMessage({kind:'error',text:'فایل صوتی یا ویدیویی معتبری انتخاب نشده.'});return}setMessage(null);const uploaded:number[]=[];let failed=0;for(const file of files){try{const result=await uploadSTT.mutateAsync({file,folderId:null});uploaded.push(result.id)}catch{failed+=1}}if(uploaded.length){setSttFileIds(current=>new Set([...current,...uploaded]));setSttFileId(uploaded[0]);setMessage({kind:failed?'error':'ok',text:failed?`${uploaded.length.toLocaleString('fa-IR')} فایل وارد شد و ${failed.toLocaleString('fa-IR')} مورد خطا داشت.`:`${uploaded.length.toLocaleString('fa-IR')} فایل برای تبدیل انتخاب شد.`})}else setMessage({kind:'error',text:'بارگذاری فایل‌ها انجام نشد.'})};
     const submitSTT=async()=>{
         if(!sttFileIds.size||sttSubmitting)return;
-        const payloads=buildSTTJobPayloads({selectedFileIds:sttFileIds,files:sttFiles?.files||[],singleTitle:sttTitle,titlesByFileId:sttTitles,prompt:sttPrompt,postPrompts:sttPostPrompts,outputMode:sttOutput,folder:sttFolder});
+        const payloads=buildSTTJobPayloads({model:chosenStt?.value,selectedFileIds:sttFileIds,files:sttFiles?.files||[],singleTitle:sttTitle,titlesByFileId:sttTitles,prompt:sttPrompt,postPrompts:sttPostPrompts,outputMode:sttOutput,folder:sttFolder});
         setMessage(null);
         setSttSubmitting(true);
         let succeeded=0,failed=0,lastError:any=null;
@@ -377,7 +386,7 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
         for(const payload of payloads){try{await createSTT.mutateAsync(payload);succeeded+=1}catch(error){failed+=1;lastError=error}}
         setSttSubmitting(false);
         if(!succeeded){setMessage({kind:'error',text:lastError?.response?.data?.detail||'تبدیل صدا به متن شروع نشد.'});return}
-        setSttFileIds(new Set());setSttFileId(0);
+        setJobSttModel('');setSttFileIds(new Set());setSttFileId(0);
         localStorage.removeItem('komod-stt-source-file');localStorage.removeItem('komod-stt-source-title');localStorage.removeItem('komod-stt-source-files');
         setMessage({kind:failed?'error':'ok',text:failed?`${succeeded.toLocaleString('fa-IR')} تبدیل جداگانه شروع شد و ${failed.toLocaleString('fa-IR')} مورد خطا داشت.`:`${succeeded.toLocaleString('fa-IR')} تبدیل به صف اضافه شد.`});
         setSttPanel('history');
@@ -413,8 +422,12 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
     </label>;
     const ttsWorkflow = ttsPanel === 'input' || ttsPanel === 'output';
     const sttWorkflow = sttPanel === 'input' || sttPanel === 'output';
-    const ttsModelCard = <ModelUsageCard title={aiRoutingMode === 'manual' ? 'مدل انتخابی ساخت صدا' : 'مدل پیشنهادی برای این متن'} modelLabel={ttsOption?.label || model} modelId={ttsOption?.value || model} cost={ttsOption?.cost} quota={settings?.quota?.tts}/>;
-    const sttModelCard = <ModelUsageCard title={aiRoutingMode === 'manual' ? 'مدل انتخابی رونویسی' : 'مدل پیشنهادی رونویسی'} modelLabel={sttOption?.label || sttModel} modelId={sttOption?.value || sttModel} cost={sttOption?.cost} quota={settings?.quota?.stt}/>;
+    const ttsPicker = <JobModelPicker label="مدل ساخت صدا" models={settings?.models || []}
+        recommended={ttsOption?.label || model} value={chosenTts?.value || ''} onChange={setJobTtsModel}/>;
+    const sttPicker = <JobModelPicker label="مدل رونویسی" models={settings?.stt_models || []}
+        recommended={sttOption?.label || sttModel} value={chosenStt?.value || ''} onChange={setJobSttModel}/>;
+    const ttsModelCard = <ModelUsageCard title={aiRoutingMode === 'manual' ? 'مدل انتخابی ساخت صدا' : 'مدل پیشنهادی برای این متن'} modelLabel={ttsOption?.label || model} modelId={ttsOption?.value || model} cost={(ttsWorkflow ? chosenTts : undefined)?.cost ?? ttsOption?.cost} quota={settings?.quota?.tts} picker={ttsWorkflow ? ttsPicker : undefined}/>;
+    const sttModelCard = <ModelUsageCard title={aiRoutingMode === 'manual' ? 'مدل انتخابی رونویسی' : 'مدل پیشنهادی رونویسی'} modelLabel={sttOption?.label || sttModel} modelId={sttOption?.value || sttModel} cost={(sttWorkflow ? chosenStt : undefined)?.cost ?? sttOption?.cost} quota={settings?.quota?.stt} picker={sttWorkflow ? sttPicker : undefined}/>;
     return <div className="space-y-4">
         {isLoading&&!settings&&<div className="flex min-h-10 items-center gap-2 rounded-xl border border-primary-400/10 bg-primary-500/[.05] px-3 text-xs text-dark-400"><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary-300/25 border-t-primary-300"/>در حال همگام‌سازی تنظیمات…</div>}
         <header className="lg:flex lg:items-center lg:gap-4">
@@ -458,6 +471,10 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
             {(desktop || ttsPanel === 'output') && <section className={speechSurface}>
                 <h2 className="settings-heading font-bold"><span><AudioLines size={20}/></span>تنظیم خروجی</h2>
                 {ttsModelCard}
+                <div className="mt-3">
+                    <QuickVoiceControls voices={settings?.voices || []} voice={outputVoice} style={outputStyle}
+                        defaultStyle={style} onVoice={setJobVoice} onStyle={setJobStyle}/>
+                </div>
             {settings&&!speechAvailable&&<p className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-200">برای فعال‌شدن این بخش، کلید Gemini باید روی سرور تنظیم شود.</p>}
             <div className="mt-5 grid gap-3 sm:grid-cols-2"><label className="text-xs text-dark-400">نام خروجی<input value={title} onChange={event=>setTitle(event.target.value)} className="input mt-1.5 w-full" maxLength={180}/></label>{outputMode==='save'&&<label className="text-xs text-dark-400">کشوی مقصد و پیش‌فرض<CustomSelect className="mt-1.5" value={folder} onChange={setFolder} options={folderOptions}/></label>}</div>
             <div className="mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/[.07] bg-dark-950/40 p-1" role="radiogroup" aria-label="محل خروجی صدا">{([{value:'save',label:'ذخیره در کمد'},{value:'preview',label:'فقط پخش'},{value:'telegram',label:'فقط تلگرام'}] as const).map(item=><button type="button" key={item.value} role="radio" aria-checked={outputMode===item.value} onClick={()=>setOutputMode(item.value)} className={`min-h-10 rounded-xl px-2 text-xs transition ${outputMode===item.value?'app-control-selected':'text-dark-400 hover:bg-white/[.05] hover:text-white'}`}>{item.label}</button>)}</div>
@@ -477,6 +494,7 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
                             {uploadSTT.isPending?'در حال وارد کردن…':'آپلود از دستگاه'}
                         </button>
                     </div>
+                    {!desktop && <div className="mt-3">{sttPicker}</div>}
                     <input type="search" value={sttSearch} onChange={event=>setSttSearch(event.target.value)} className="input mt-3 w-full"
                         aria-label="جست‌وجوی فایل ورودی" placeholder="جست‌وجوی صدا و ویدیو در کمد"/>
                     <STTFilePicker currentFolderId={currentFolderId} setCurrentFolderId={setCurrentFolderId} files={visibleSTTFiles} folders={folders} selected={sttFileIds} isFetching={sttFilesLoading} searching={Boolean(debouncedSTTSearch.trim())} onSelectedChange={setSttFileIds} onActiveChange={setSttFileId}/>
@@ -516,13 +534,13 @@ export default function TTSSettingsPanel({adminId}: {adminId?: number}){
             <details className="group mb-3 overflow-hidden rounded-2xl border border-white/[.06] bg-dark-950/30"><summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-3 text-xs font-semibold text-primary-200">مدل‌های در دسترس و ضریب مصرف<ChevronDown aria-hidden="true" className="ms-auto h-4 w-4 shrink-0 text-dark-400 transition-transform group-open:rotate-180"/></summary><div className="grid gap-3 border-t border-white/[.06] p-3 sm:grid-cols-3">{([{title:'ساخت صدا',items:settings?.models||[]},{title:'رونویسی',items:settings?.stt_models||[]},{title:'پردازش متن',items:settings?.text_models||[]}] as const).map(group=><div key={group.title}><p className="mb-2 text-[10px] font-semibold text-dark-400">{group.title}</p><div className="space-y-1.5">{group.items.map(item=><div key={item.value} className="flex min-w-0 items-center gap-2 rounded-xl border border-white/[.05] bg-white/[.025] px-2.5 py-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-500/10 text-[10px] font-bold text-primary-200">×{item.cost.toLocaleString('fa-IR')}</span><span className="min-w-0"><strong className="block truncate text-[11px] text-dark-200">{item.label}</strong><code dir="ltr" className="block truncate text-[8px] text-dark-600">{item.value}</code></span></div>)}</div></div>)}</div></details></>}
             {ttsSettingsTab==='voice'&&<>
             <div className="grid gap-3 sm:grid-cols-3"><CustomSelect label="جنس صدا" value={gender} onChange={setGender} options={[...GENDERS]}/><CustomSelect label="زیر و بمی" value={pitch} onChange={setPitch} options={[...PITCHES]}/><CustomSelect label="کاربرد" value={useCase} onChange={setUseCase} options={[...USE_CASES]}/></div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]"><CustomSelect label="گوینده" value={voice} onChange={value => { setVoice(value); setPreviewUrl(''); }} options={availableVoices.map(item=>({value:item.value,label:item.label}))}/><button type="button" disabled={previewing || !settings} onClick={() => { setPreviewUrl(''); void playVoicePreview(voice); }} className="btn-secondary flex min-h-11 items-center justify-center gap-2 px-4 text-xs disabled:opacity-40 sm:mt-[1.375rem]"><Play className="h-4 w-4"/>{previewing?'در حال آماده‌سازی نمونه…':'پخش نمونه'}</button></div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]"><CustomSelect label="گوینده" value={voice} onChange={value => { setVoice(value); setPreviewUrl(''); }} options={voiceOptions(availableVoices)}/><button type="button" disabled={previewing || !settings} onClick={() => { setPreviewUrl(''); void playVoicePreview(voice); }} className="btn-secondary flex min-h-11 items-center justify-center gap-2 px-4 text-xs disabled:opacity-40 sm:mt-[1.375rem]"><Play className="h-4 w-4"/>{previewing?'در حال آماده‌سازی نمونه…':'پخش نمونه'}</button></div>
             {selectedVoice&&<p className="mt-2 rounded-xl bg-white/[.035] px-3 py-2 text-xs leading-6 text-dark-400">{selectedVoice.description}</p>}
             {previewUrl&&<div className="mt-3"><InlineAudioPlayer src={previewUrl} label={`نمونهٔ ${selectedVoice?.label||voice}`} autoPlay/></div>}</>}
             {ttsSettingsTab==='style'&&<>
             <label className="mt-3 block text-xs text-dark-400">سرعت خواندن<div className="mt-1.5 flex min-h-11 items-center gap-3 rounded-xl border border-white/10 bg-dark-800 px-3"><input className="min-w-0 flex-1 accent-primary-500" type="range" min="0.5" max="2" step="0.05" value={speed} onChange={event=>setSpeed(Number(event.target.value))}/><span dir="ltr" className="w-12 text-center text-sm tabular-nums">{speed.toLocaleString('fa-IR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×</span></div></label>
             <label className="mt-3 block text-xs text-dark-400">سبک و دستور خواندن<input value={style} onChange={event=>setStyle(event.target.value)} className="input mt-1.5 w-full" placeholder="مثلاً آرام، صمیمی و داستانی" maxLength={500}/></label>
-            <div className="mt-2 flex flex-wrap gap-2">{['آرام و صمیمی','رسمی و شمرده','پرانرژی و هیجان‌انگیز','داستانی و احساسی','نجواگونه و نزدیک','آموزشی و بسیار واضح'].map(item=><button key={item} onClick={()=>setStyle(item)} className="rounded-full border border-white/[.08] bg-dark-800 px-3 py-2 text-xs text-dark-300 hover:border-primary-400/30">{item}</button>)}</div>
+            <div className="mt-2 flex flex-wrap gap-2">{readingStyles.map(item=><button key={item} onClick={()=>setStyle(item)} className="rounded-full border border-white/[.08] bg-dark-800 px-3 py-2 text-xs text-dark-300 hover:border-primary-400/30">{item}</button>)}</div>
             <label className="mt-4 flex min-h-12 items-center gap-3 rounded-xl bg-dark-800/60 px-3"><input type="checkbox" checked={autoExpression} onChange={event=>setAutoExpression(event.target.checked)} className="h-5 w-5 accent-primary-500"/><span className="text-sm">تشخیص خودکار احساس، مکث و لحن از متن</span></label></>}
             {ttsSettingsTab !== 'keys' && <button type="button" onClick={()=>void save()} disabled={update.isPending} className={settingsSave}><Check className="h-4 w-4"/>ذخیره تنظیمات</button>}
             </div>

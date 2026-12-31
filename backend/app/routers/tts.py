@@ -122,7 +122,15 @@ class AIModelCatalogUpdate(BaseModel):
     costs: dict[str, int] = Field(default_factory=dict)
 
 
+def validate_job_model(task: Literal["tts", "stt"], model: str, catalog: dict[str, list[str]]) -> str:
+    base = TTS_MODEL_OPTIONS if task == "tts" else STT_MODEL_OPTIONS
+    if not any(item["value"] == model for item in model_options(base, catalog[f"{task}_models"])):
+        raise HTTPException(status_code=422, detail="مدل انتخابی در دسترس نیست. فهرست مدل‌ها را تازه کن.")
+    return model
+
+
 class TTSCreate(BaseModel):
+    model: str | None = Field(default=None, min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=200_000)
     title: str = Field(default="صدای ساخته‌شده", min_length=1, max_length=180)
     folder_id: int | None = None
@@ -300,7 +308,10 @@ async def enqueue_tts_job(
         if value is not None:
             preferences[key] = value
     preferences = _with_catalog(preferences, catalog)
-    preferences["model"] = route_ai_model(preferences, "tts", len(payload.text.strip()))
+    preferences["model"] = (
+        validate_job_model("tts", payload.model, catalog) if payload.model
+        else route_ai_model(preferences, "tts", len(payload.text.strip()))
+    )
     costs = await load_model_costs(db)
     quota_cost = model_quota_cost(costs, preferences["model"])
     target_folder_id = payload.folder_id if payload.folder_id is not None else preferences.get("folder_id")

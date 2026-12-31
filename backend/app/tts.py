@@ -140,14 +140,14 @@ def route_ai_model(preferences: dict, task: str, workload: int = 0, has_instruct
 
 
 VOICE_OPTIONS = [
-    {"value": "Kore", "label": "🌷 Kore · گرم و متعادل", "description": "صدایی گرم برای روایت، آموزش و متن‌های روزمره", "gender": "female", "pitch": "medium"},
-    {"value": "Aoede", "label": "✨ Aoede · روشن و لطیف", "description": "مناسب متن‌های دوستانه، معرفی و محتوای سبک", "gender": "female", "pitch": "high"},
-    {"value": "Leda", "label": "🌱 Leda · جوان و روان", "description": "برای گفتگو، داستان کوتاه و محتوای شبکه‌های اجتماعی", "gender": "female", "pitch": "high"},
-    {"value": "Sulafat", "label": "🌙 Sulafat · آرام و عمیق", "description": "برای کتاب صوتی، آرامش و روایت‌های احساسی", "gender": "female", "pitch": "low"},
-    {"value": "Puck", "label": "⚡ Puck · پرانرژی", "description": "برای تبلیغ، سرگرمی و متن‌های هیجان‌انگیز", "gender": "male", "pitch": "high"},
-    {"value": "Charon", "label": "🎙️ Charon · رسمی و شمرده", "description": "برای خبر، مستند، گزارش و محتوای رسمی", "gender": "male", "pitch": "low"},
-    {"value": "Fenrir", "label": "🔥 Fenrir · قدرتمند", "description": "برای روایت حماسی، تریلر و اجرای پرقدرت", "gender": "male", "pitch": "low"},
-    {"value": "Orus", "label": "🧭 Orus · محکم و واضح", "description": "برای آموزش، پادکست و توضیح‌های فنی", "gender": "male", "pitch": "medium"},
+    {"value": "Kore", "label": "♀️ Kore · گرم و متعادل", "description": "صدایی گرم برای روایت، آموزش و متن‌های روزمره", "gender": "female", "pitch": "medium"},
+    {"value": "Aoede", "label": "♀️ Aoede · روشن و لطیف", "description": "مناسب متن‌های دوستانه، معرفی و محتوای سبک", "gender": "female", "pitch": "high"},
+    {"value": "Leda", "label": "♀️ Leda · جوان و روان", "description": "برای گفتگو، داستان کوتاه و محتوای شبکه‌های اجتماعی", "gender": "female", "pitch": "high"},
+    {"value": "Sulafat", "label": "♀️ Sulafat · آرام و عمیق", "description": "برای کتاب صوتی، آرامش و روایت‌های احساسی", "gender": "female", "pitch": "low"},
+    {"value": "Puck", "label": "♂️ Puck · پرانرژی", "description": "برای تبلیغ، سرگرمی و متن‌های هیجان‌انگیز", "gender": "male", "pitch": "high"},
+    {"value": "Charon", "label": "♂️ Charon · رسمی و شمرده", "description": "برای خبر، مستند، گزارش و محتوای رسمی", "gender": "male", "pitch": "low"},
+    {"value": "Fenrir", "label": "♂️ Fenrir · قدرتمند", "description": "برای روایت حماسی، تریلر و اجرای پرقدرت", "gender": "male", "pitch": "low"},
+    {"value": "Orus", "label": "♂️ Orus · محکم و واضح", "description": "برای آموزش، پادکست و توضیح‌های فنی", "gender": "male", "pitch": "medium"},
 ]
 TERMINAL_STATES = {"done", "error", "cancelled"}
 USE_CASE_STYLES = {

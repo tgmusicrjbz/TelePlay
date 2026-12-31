@@ -177,7 +177,7 @@ class Transcription:
             stt_model=job.stt_model or settings.gemini_stt_model,
             text_model=job.text_model or "gemini-3.8-flash", stt_mode=job.stt_mode,
         )
-        self.use_worker = bool(self.worker_key and not job.prompt.strip() and job.stt_mode == "verbatim")
+        self.use_worker = bool(self.worker_key and not job.prefer_gemini and not job.prompt.strip() and job.stt_mode == "verbatim")
         self.keep_time = prompt_requests_timestamps(job.prompt)
         self.lock = asyncio.Lock()
 

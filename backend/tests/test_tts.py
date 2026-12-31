@@ -385,6 +385,48 @@ class TTSQuotaTests(unittest.IsolatedAsyncioTestCase):
             await db.refresh(user)
             self.user_id = user.id
 
+    async def test_job_pickers_override_routing_without_changing_defaults(self):
+        from unittest.mock import AsyncMock, patch
+        from fastapi import HTTPException
+        from app.models import File
+        from app.routers import tts, stt
+        from app.stt_pipeline import Transcription
+
+        async with async_session() as db:
+            user = await db.get(User, self.user_id)
+            defaults = user.tts_settings_json
+            source = File(user_id=user.id, file_id="audio", file_unique_id="unique", file_type="audio",
+                          file_name="test.ogg", duration=30, file_size=128, channel_message_id=123)
+            db.add(source)
+            await db.commit()
+            with patch.object(tts.tts_queue.provider, "api_keys", ["fake"]), patch.object(
+                tts.tts_queue, "enqueue", AsyncMock(return_value=1)
+            ) as enqueue:
+                result = await tts.enqueue_tts_job(tts.TTSCreate(
+                    text="سلام", voice="Puck", style="رسمی و شمرده", model="gemini-3.8-flash-tts",
+                ), user, db)
+                prefs = enqueue.await_args.args[0].preferences
+                self.assertEqual((prefs["model"], prefs["voice"], prefs["style"]),
+                                 ("gemini-3.8-flash-tts", "Puck", "رسمی و شمرده"))
+                self.assertEqual(result["quota_cost"], 2)
+                with self.assertRaises(HTTPException):
+                    await tts.enqueue_tts_job(tts.TTSCreate(text="سلام", model="fake"), user, db)
+                enqueue.assert_awaited_once()
+            with patch.object(stt.stt_queue.provider, "api_keys", ["fake"]), patch.object(
+                stt.stt_queue, "enqueue", AsyncMock(return_value=1)
+            ) as enqueue:
+                result = await stt.enqueue_stt_job(stt.STTCreate(file_id=source.id, model="gemini-3.8-flash"), user, db)
+                job = enqueue.await_args.args[0]
+                self.assertEqual(job.stt_model, "gemini-3.8-flash")
+                self.assertEqual(result["quota_cost"], 2)
+                self.assertTrue(job.prefer_gemini)
+                self.assertFalse(Transcription(stt.stt_queue,job,{},{}).use_worker)
+                with self.assertRaises(HTTPException):
+                    await stt.enqueue_stt_job(stt.STTCreate(file_id=source.id, model="gemini-3.8-flash-tts"), user, db)
+                enqueue.assert_awaited_once()
+            await db.refresh(user)
+            self.assertEqual(user.tts_settings_json, defaults)
+
     async def test_daily_limit_and_character_limit_are_enforced(self):
         async with async_session() as db:
             db.add(TTSUsage(user_id=self.user_id, daily_limit=1, max_chars=10))

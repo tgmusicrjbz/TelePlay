@@ -16,6 +16,7 @@ from ..models import AppSetting, File, Folder, User
 from ..processing_jobs import TERMINAL_STATES, delete_finished_jobs, delete_job, job_status, list_job_statuses
 from ..stt import GeminiSTTProvider, STTJob, consume_stt_quota, stt_queue
 from ..gemini_keys import decrypt_user_keys
+from .tts import load_model_catalog, validate_job_model
 from ..tts import STT_MODEL_OPTIONS, load_tts_settings, model_options, model_quota_cost, route_ai_model
 
 router = APIRouter(prefix="/stt", tags=["Speech to text"])
@@ -24,6 +25,7 @@ _refine_jobs: dict[str, dict] = {}
 
 
 class STTCreate(BaseModel):
+    model: str | None = Field(default=None, min_length=1, max_length=120)
     file_id: int
     title: str = Field(default="رونویسی صدا", min_length=1, max_length=180)
     prompt: str = Field(default="", max_length=4000)
@@ -125,9 +127,12 @@ async def enqueue_stt_job(
     if any(len(item) > 4_000 for item in post_prompts):
         raise HTTPException(status_code=422, detail="هر دستور پس از تبدیل باید حداکثر ۴۰۰۰ نویسه باشد.")
     preferences = load_tts_settings(current_user)
-    if (payload.prompt.strip() or post_prompts or preferences["stt_mode"] != "verbatim") and not (personal_keys or stt_queue.provider.api_keys):
+    if (payload.model or payload.prompt.strip() or post_prompts or preferences["stt_mode"] != "verbatim") and not (personal_keys or stt_queue.provider.api_keys):
         raise HTTPException(status_code=503, detail="برای این نوع رونویسی یا ویرایش متن، کلید Gemini لازم است.")
-    stt_model = route_ai_model(preferences, "stt", int(source.duration or 0), bool(payload.prompt.strip()))
+    stt_model = (
+        validate_job_model("stt", payload.model, await load_model_catalog(db)) if payload.model
+        else route_ai_model(preferences, "stt", int(source.duration or 0), bool(payload.prompt.strip()))
+    )
     text_model = route_ai_model(preferences, "text", sum(len(item) for item in post_prompts), sum(len(item) for item in post_prompts) > 300)
     costs: dict[str, int] = {item["value"]: int(item.get("cost", 1)) for item in model_options(STT_MODEL_OPTIONS, [])}
     costs_row = await db.get(AppSetting, AI_MODEL_COSTS_KEY)
@@ -147,7 +152,7 @@ async def enqueue_stt_job(
         user_id=current_user.id, source_file_id=source.id, title=payload.title.strip(),
         folder_id=folder_id, prompt=payload.prompt.strip(), post_prompts=post_prompts,
         output_mode=payload.output_mode, api_keys=personal_keys, telegram_id=output_chat_id,
-        stt_model=stt_model, text_model=text_model,
+        stt_model=stt_model, text_model=text_model, prefer_gemini=bool(payload.model),
         stt_mode=preferences["stt_mode"], lyrics_mode=payload.lyrics_mode,
     )
     position = await stt_queue.enqueue(job)
