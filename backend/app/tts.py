@@ -5,6 +5,7 @@ import asyncio
 import base64
 import hashlib
 from contextlib import contextmanager
+from functools import cached_property
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import io
@@ -29,6 +30,7 @@ from . import telegram, gemini_catalog
 from .config import get_settings
 from .database import async_session
 from . import speech_review
+from .stt_diagnostics import failure_reason, record as record_stage
 from .models import File, Folder, TTSUsage, User
 from .gemini_keys import decrypt_user_keys
 from .processing_jobs import create_job, load_jobs, update_job
@@ -59,14 +61,14 @@ DEFAULT_TTS_SETTINGS = {
 TTS_MODEL_OPTIONS = [
     {
         "value": "gemini-3.8-flash-tts",
-        "label": "کیفیت بهتر",
+        "label": "Gemini 3.8 Flash TTS",
         "description": "برای روایت، متن‌های احساسی و خروجی نهایی",
         "profile": "quality",
         "cost": 2,
     },
     {
         "value": "gemini-3.8-flash-lite-tts",
-        "label": "سریع و کم‌مصرف",
+        "label": "Gemini 3.8 Flash Lite TTS",
         "description": "برای پیش‌نمایش و متن‌های روزمره با هزینه کمتر",
         "profile": "economy",
         "cost": 1,
@@ -124,6 +126,14 @@ def route_ai_model(preferences: dict, task: str, workload: int = 0, has_instruct
         return selected
     base = {"tts": TTS_MODEL_OPTIONS, "stt": STT_MODEL_OPTIONS, "text": TEXT_MODEL_OPTIONS}[task]
     choices = gemini_catalog.options(task, base)
+    # Avoid the slow first batch observed on long recordings. Keep the same
+    # voice model throughout a long narration and respect explicit overrides.
+    if mode == "auto" and not has_instruction and (
+        (task == "stt" and workload >= 1800) or (task == "tts" and workload >= 3600)
+    ):
+        lite = next((item["value"] for item in choices if "-flash-lite" in item["value"]), None)
+        if lite:
+            return lite
     simple = (task == "tts" and workload <= 800 and not has_instruction) or (task == "stt" and workload <= 600 and not has_instruction) or (task == "text" and workload <= 6000 and not has_instruction)
     profile = ("economy" if simple else "quality") if mode == "auto" else mode
     return next((item["value"] for item in choices if item["profile"] == profile), choices[0]["value"])
@@ -458,28 +468,31 @@ class GeminiTTSProvider:
         ready = [key for key in ordered if self.cooldowns.get(key, datetime.min) <= now]
         return ready or ordered
 
-    async def synthesize(self, text: str, preferences: dict) -> bytes:
+    async def synthesize(self, text: str, preferences: dict, *, on_model=None) -> bytes:
         last_error: Exception | None = None
         async with self._key_lock:
             ordered_keys = self._ordered_keys()
             if ordered_keys:
                 self.cursor = (self.api_keys.index(ordered_keys[0]) + 1) % len(self.api_keys)
-        for key in ordered_keys:
+        for index, key in enumerate(ordered_keys):
             try:
+                if index and on_model:
+                    on_model(preferences["model"])
                 audio = await self._request(key, text, preferences)
                 return audio
             except GeminiRequestError as error:
                 last_error = error
                 status = error.status
                 if status == 404 and gemini_catalog.uses_audio_interactions(preferences.get("model", "")):
-                    # Model rollout differs between API projects. Try the
-                    # established Flash TTS endpoint, then the quality 3.8
-                    # sibling so economy mode still produces an answer.
-                    candidates = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts"]
+                    # Try another compatible speech model available in the catalog.
+                    candidates = [item["value"] for item in gemini_catalog.options("tts", TTS_MODEL_OPTIONS)
+                                  if gemini_catalog.uses_audio_interactions(item["value"])][:3]
                     for candidate in candidates:
                         if candidate == preferences.get("model"):
                             continue
                         try:
+                            if on_model:
+                                on_model(candidate)
                             return await self._request(key, text, {**preferences, "model": candidate})
                         except GeminiRequestError as fallback_error:
                             last_error = fallback_error
@@ -701,6 +714,11 @@ class TTSQueue:
         self.request_semaphore = asyncio.Semaphore(6)
         self._recovered = False
 
+    @cached_property
+    def processor(self):
+        from .stt_pipeline import SpeechReports
+        return SpeechReports(self, "tts")
+
     @property
     def available(self) -> bool:
         return bool(self.provider.api_keys)
@@ -759,6 +777,11 @@ class TTSQueue:
             status.update(state="queued", message="ادامه پس از راه‌اندازی دوباره", progress=0,
                           fingerprint=payload.get("fingerprint") or status.get("fingerprint"))
             self.statuses[job_id] = status
+            self.processor.traces[job_id] = payload.get("diagnostics") or {}
+            if (job.telegram_id == user.telegram_id and job.telegram_id in settings.admin_users
+                    and job.request_message_id and not job.output_chat_id and not job.status_chat_id):
+                from .bot import watch_private_speech
+                watch_private_speech(job, None, self, diagnostics=True, resume=True)
             self.controls[job_id] = {"paused": False, "cancelled": False}
             self.durable_job_ids.add(job_id)
             await self._persist_status(job_id)
@@ -904,10 +927,21 @@ class TTSQueue:
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                logger.exception("TTS job %s failed", job.id)
-                self.statuses[job.id].update(state="error", message=str(error) or "ساخت صدا انجام نشد.", finished_at=datetime.utcnow().isoformat())
+                trace = self.processor.traces.setdefault(job.id, {})
+                previous = (trace.get("events") or [{"stage": "شروع ساخت صدا"}])[-1]
+                if not previous.get("reason"):
+                    record_stage(trace, previous["stage"], reason=failure_reason(error))
+                logger.error("TTS job %s failed: %s", job.id, failure_reason(error))
+                if self.statuses.get(job.id, {}).get("state") == "cancelled":
+                    continue
+                self.statuses[job.id].update(state="error", message="ساخت صدا انجام نشد.", finished_at=datetime.utcnow().isoformat())
                 await self._persist_status(job.id)
             finally:
+                if job.id in self.durable_job_ids and job.id in self.processor.traces:
+                    try:
+                        await asyncio.wait_for(self.processor._save_trace(job.id, self.processor.traces[job.id]), 5)
+                    except TimeoutError:
+                        logger.warning("Could not checkpoint TTS job %s", job.id)
                 if job.status_chat_id and job.status_message_id and self.statuses.get(job.id, {}).get("state") in TERMINAL_STATES:
                     try:
                         await telegram.tg_client.delete_messages(job.status_chat_id, job.status_message_id)
@@ -917,16 +951,20 @@ class TTSQueue:
                 self.queue.task_done()
 
     async def _process(self, job: TTSJob) -> None:
+        trace = self.processor.traces.setdefault(job.id, {})
+        trace.update(started=datetime.utcnow().isoformat(), active={}, active_since={}, completed=0)
+        self.processor._trim()
+        record_stage(trace, "تقسیم متن")
         started = time.perf_counter()
         provider = GeminiTTSProvider(list(dict.fromkeys((job.api_keys or []) + self.provider.api_keys))) if job.api_keys else self.provider
         chunks = split_long_text(job.text, speech_chunk_size(len(job.text)))
         if not chunks:
             raise RuntimeError("متنی برای ساخت صدا وجود ندارد.")
+        trace["total"] = len(chunks)
         parallelism = speech_parallelism(len(provider.api_keys), len(chunks))
         with tempfile.TemporaryDirectory(prefix="komod-tts-build-") as build_dir:
             build_path = Path(build_dir)
             part_paths = [build_path / f"part-{index:04d}.wav" for index in range(len(chunks))]
-            completed = 0
             for batch_start in range(0, len(chunks), parallelism):
                 if not await self._checkpoint(job):
                     return
@@ -938,22 +976,52 @@ class TTSQueue:
                 await self._persist_status(job.id)
 
                 async def synthesize_part(index: int) -> None:
-                    async with self.request_semaphore:
-                        payload = await provider.synthesize(chunks[index], job.preferences)
-                    await asyncio.to_thread(part_paths[index].write_bytes, payload)
+                    part = str(index + 1)
 
-                await asyncio.gather(*(synthesize_part(index) for index in range(batch_start, batch_end)))
-                completed = batch_end
-                self.statuses[job.id].update(chunks_done=completed, progress=round(completed / len(chunks) * 80))
+                    def on_model(model):
+                        stage = f"ساخت صدا با {model}"
+                        trace["active"][part] = stage
+                        trace["active_since"][part] = datetime.utcnow().isoformat()
+                        record_stage(trace, stage, part=index + 1)
+
+                    on_model(job.preferences.get("model") or "Gemini")
+                    try:
+                        async with self.request_semaphore:
+                            options = {"on_model": on_model} if isinstance(provider, GeminiTTSProvider) else {}
+                            payload = await provider.synthesize(chunks[index], job.preferences, **options)
+                        await asyncio.to_thread(part_paths[index].write_bytes, payload)
+                        trace["completed"] += 1
+                        record_stage(trace, "تکمیل قطعه", part=index + 1)
+                        self.statuses[job.id].update(
+                            chunks_done=trace["completed"], progress=round(trace["completed"] / len(chunks) * 80),
+                        )
+                    except Exception as error:
+                        record_stage(trace, trace["active"][part], reason=failure_reason(error), part=index + 1)
+                        raise
+                    finally:
+                        trace["active"].pop(part, None)
+                        trace["active_since"].pop(part, None)
+
+                tasks = [asyncio.create_task(synthesize_part(i)) for i in range(batch_start, batch_end)]
+                try:
+                    await asyncio.gather(*tasks)
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
                 await self._persist_status(job.id)
             if not await self._checkpoint(job):
                 return
+            record_stage(trace, "اتصال قطعه‌های صدا")
             synthesized = time.perf_counter()
             self.statuses[job.id].update(state="merging", message="آماده‌سازی نهایی", progress=85)
             await self._persist_status(job.id)
             merged_path = await asyncio.to_thread(merge_wav_files, part_paths, build_path / "merged.wav")
+            with wave.open(str(merged_path), "rb") as audio:
+                trace["audio"] = round(audio.getnframes() / audio.getframerate(), 1)
             merged = time.perf_counter()
             if job.output_mode == "preview":
+                record_stage(trace, "پیش‌نمایش آماده شد")
                 self.audio_outputs.put(job.id, merged_path)
                 self.statuses[job.id].update(
                     state="done", message="آمادهٔ پخش", progress=100,
@@ -963,7 +1031,11 @@ class TTSQueue:
                 logger.info("TTS job %s finished: chunks=%d parallelism=%d synth=%.2fs merge=%.2fs output=%.2fs", job.id, len(chunks), parallelism, synthesized - started, merged - synthesized, time.perf_counter() - merged)
                 return
             if job.output_mode == "telegram":
+                record_stage(trace, "ارسال صدا به تلگرام")
                 delivered = await self._send_only(job, merged_path)
+                media = getattr(delivered, "voice", None) or getattr(delivered, "audio", None)
+                record_stage(trace, "صدا به تلگرام ارسال شد")
+                trace["audio"] = getattr(media, "duration", None) or trace["audio"]
                 self.statuses[job.id].update(
                     state="done", message="در تلگرام فرستاده شد", progress=100,
                     finished_at=datetime.utcnow().isoformat(),
@@ -973,7 +1045,10 @@ class TTSQueue:
                     await speech_review.offer(job, "tts", delivered)
                 logger.info("TTS job %s finished: chunks=%d parallelism=%d synth=%.2fs merge=%.2fs output=%.2fs", job.id, len(chunks), parallelism, synthesized - started, merged - synthesized, time.perf_counter() - merged)
                 return
+            record_stage(trace, "ذخیره در کمد")
             stored = await self._store(job, merged_path)
+            trace["audio"] = getattr(stored, "duration", None) or trace["audio"]
+            record_stage(trace, "صدا در کمد ذخیره شد")
             self.statuses[job.id].update(
                 state="done", message="صدا آماده شد", progress=100, file_id=stored.id,
                 stream_url=f"/api/stream/{stored.id}?workspace={stored.user_id}", finished_at=datetime.utcnow().isoformat(),
@@ -1081,7 +1156,8 @@ class TTSQueue:
                     )
                     if job.bot_review:
                         await speech_review.offer(job, "tts", delivered)
-                except Exception:
+                except Exception as error:
+                    record_stage(self.processor.traces[job.id], "ارسال صدا به تلگرام", reason=failure_reason(error))
                     self.statuses[job.id].update(delivery_failed=True)
                     logger.warning("TTS output was saved but could not be copied to chat %s", job.output_chat_id or job.telegram_id, exc_info=True)
                 return record

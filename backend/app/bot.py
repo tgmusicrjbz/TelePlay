@@ -2488,32 +2488,43 @@ async def tts_command(client, message: Message, *, output_mode=None):
     position = await tts_queue.enqueue(job)
     queue_note = f" · نوبت {to_persian_digits(str(position))}" if position > 1 else ""
     sent = await reply_to_request(message, await bot_message("tts_queued", queue_note=queue_note))
-    watch_private_speech(job, sent, tts_queue)
+    watch_private_speech(job, sent, tts_queue, diagnostics=job.telegram_id in settings.admin_users)
 
 
 @tg_client.on_message(filters.command("sttstatus") & filters.private)
 async def stt_status_command(client, message: Message):
+    await speech_status_command(message, stt_queue)
+
+
+@tg_client.on_message(filters.command("ttsstatus") & filters.private)
+async def tts_status_command(client, message: Message):
+    await speech_status_command(message, tts_queue)
+
+
+async def speech_status_command(message, queue):
     if (not message.from_user or message.from_user.id not in settings.admin_users
             or message.chat.id != message.from_user.id):
         return
     args = getattr(message, "command", None) or []
     requested = args[1].lstrip("#").lower() if len(args) > 1 else ""
-    reports = await stt_queue.processor.recent(20 if requested else 5)
+    tts = queue is tts_queue
+    command = "ttsstatus" if tts else "sttstatus"
+    reports = await queue.processor.recent(20 if requested else 5)
     if requested:
         reports = [item for item in reports if item["id"] == requested]
     if not reports:
-        await reply_to_request(message, "این شناسه در گزارش‌های اخیر نیست." if requested else "هنوز گزارشی برای صدا به متن ثبت نشده.")
+        await reply_to_request(message, "این شناسه در گزارش‌های اخیر نیست." if requested else "هنوز گزارشی برای این تبدیل ثبت نشده.")
         return
 
-    text = format_report(reports[0], history=bool(requested))
+    text = format_report(reports[0], tts=tts, history=bool(requested))
     if len(reports) > 1:
         text += "\n\n🗂️ <b>درخواست‌های دیگر</b>"
         for item in reports[1:]:
-            card = format_report(item, compact=True)
+            card = format_report(item, tts=tts, compact=True)
             if len(text) + len(card) + 2 <= 4000:
                 text += "\n\n" + card
     if not requested:
-        text += f"\n\n🔎 جزئیات مراحل\n<code>/sttstatus {reports[0]['id']}</code>"
+        text += f"\n\n🔎 جزئیات مراحل\n<code>/{command} {reports[0]['id']}</code>"
     await reply_to_request(message, text, parse_mode=enums.ParseMode.HTML)
 
 
@@ -2529,7 +2540,7 @@ def watch_admin_stt(job: STTJob, sent, *, resume=False):
 def watch_private_speech(job, sent, queue, *, diagnostics=False, resume=False):
     if not job.telegram_id or job.telegram_id <= 0:
         return
-    if diagnostics and (queue is not stt_queue or job.telegram_id not in settings.admin_users):
+    if diagnostics and (queue not in (stt_queue, tts_queue) or job.telegram_id not in settings.admin_users):
         return
     if not resume and getattr(getattr(sent, "chat", None), "id", None) != job.telegram_id:
         return
@@ -2558,7 +2569,7 @@ def watch_private_speech(job, sent, queue, *, diagnostics=False, resume=False):
             terminal = state in {"done", "error", "cancelled"}
             if diagnostics:
                 report = snapshot(status, queue.processor.traces.get(job.id, {}))
-                text = format_report(report)
+                text = format_report(report, tts=queue is tts_queue)
             else:
                 text = public_speech_status(status, tts=queue is tts_queue)
             try:

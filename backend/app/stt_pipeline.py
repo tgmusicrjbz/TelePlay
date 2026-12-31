@@ -39,8 +39,10 @@ NETWORK_ERRORS = (RuntimeError, TimeoutError, ConnectionError, URLError)
 MEDIA_ERRORS = (OSError, subprocess.SubprocessError, RuntimeError)
 
 
-class SpeechProcessor:
-    def __init__(self, queue: STTQueue):
+class SpeechReports:
+    """Private diagnostics for both queues, separate from user-facing job results."""
+    def __init__(self, queue, kind: str):
+        self.kind = kind
         self.queue = queue
         self.traces: OrderedDict[str, dict] = OrderedDict()
 
@@ -50,13 +52,13 @@ class SpeechProcessor:
         try:
             async with async_session() as db:
                 row = await db.get(ProcessingJob, job_id)
-                if row and row.kind == "stt":
+                if row and row.kind == self.kind:
                     payload = json.loads(row.payload_json)
                     payload["diagnostics"] = trace
                     row.payload_json = json.dumps(payload, ensure_ascii=False)
                     await db.commit()
         except Exception:
-            logger.warning("Could not save STT diagnostics for %s", job_id)
+            logger.warning("Could not save %s diagnostics for %s", self.kind, job_id)
 
     async def recent(self, limit: int = 20) -> list[dict]:
         jobs = [s for s in self.queue.statuses.values() if s.get("created_at") and s.get("id")]
@@ -70,7 +72,7 @@ class SpeechProcessor:
         if missing:
             async with async_session() as db:
                 rows = (await db.execute(select(ProcessingJob.id, ProcessingJob.payload_json).where(
-                    ProcessingJob.kind == "stt", ProcessingJob.id.in_(missing),
+                    ProcessingJob.kind == self.kind, ProcessingJob.id.in_(missing),
                 ))).all()
             for job_id, payload in rows:
                 self.traces.setdefault(job_id, json.loads(payload).get("diagnostics", {}))
@@ -82,6 +84,11 @@ class SpeechProcessor:
     def _trim(self):
         while len(self.traces) > 100:
             self.traces.popitem(last=False)
+
+
+class SpeechProcessor(SpeechReports):
+    def __init__(self, queue: STTQueue):
+        super().__init__(queue, "stt")
 
     async def process(self, job: STTJob):
         status = self.queue.statuses[job.id]

@@ -349,7 +349,7 @@ async def _save(db, client, user, row, info):
     return f"✅ توی «{short_name(folder.name)}» ذخیره شد."
 
 
-async def decide(client, key, stage, callback=None, choice=None):
+async def decide(client, key, stage, callback=None, choice=None, *, owner=None):
     """Serialize a timeout and simultaneous taps. A previous stage can never answer the next."""
     lock = _locks.setdefault(key, asyncio.Lock())
     async with lock, async_session() as db:
@@ -362,6 +362,10 @@ async def decide(client, key, stage, callback=None, choice=None):
         if (
             not row
             or row.state != stage
+            or (owner is not None and (
+                row.user_id != owner.id or owner.telegram_id != info["uid"]
+                or info["kind"] != "stt" or choice not in ("yes", "no")
+            ))
             or (
                 callback
                 and (
@@ -379,7 +383,7 @@ async def decide(client, key, stage, callback=None, choice=None):
             return
         user = await db.get(User, row.user_id)
         expired = time.time() >= info["deadline"]
-        if not callback and not expired:
+        if not callback and owner is None and not expired:
             _schedule(key, stage, info["deadline"])
             return
         if callback:
@@ -393,11 +397,13 @@ async def decide(client, key, stage, callback=None, choice=None):
             await db.commit()
             return
         answer = "💬 توی چت موند."
+        failed = False
         if save:
             try:
                 async with db.begin_nested():
                     answer = await _save(db, client, user, row, info)
             except Exception:
+                failed = True
                 logger.exception("Could not store speech item %s %s", key, stage)
                 answer = "⚠️ ذخیره نشد. برای تلاش دوباره روی پیام /save بفرست."
         if expired:
@@ -439,9 +445,13 @@ async def decide(client, key, stage, callback=None, choice=None):
         except Exception:
             logger.warning("Cannot update speech review panel %s", key, exc_info=True)
             if view["reply_markup"]:
-                replacement = await client.send_message(
-                    info["uid"], reply_to_message_id=info["out_id"], **view
-                )
-                info["panel"] = replacement.id
-                row.payload_json = json.dumps(info, ensure_ascii=False)
-                await db.commit()
+                try:
+                    replacement = await client.send_message(
+                        info["uid"], reply_to_message_id=info["out_id"], **view
+                    )
+                    info["panel"] = replacement.id
+                    row.payload_json = json.dumps(info, ensure_ascii=False)
+                    await db.commit()
+                except Exception:
+                    logger.warning("Could not replace speech review panel %s", key)
+        return {"message": answer, "failed": failed, "expired": expired}

@@ -87,6 +87,33 @@ class SpeechReportTests(unittest.IsolatedAsyncioTestCase):
             await bot.stt_status_command(None, msg)
             self.assertNotIn("Gemini", msg.reply.await_args.args[0])
 
+    async def test_tts_admin_report_and_public_progress(self):
+        telegram.build_clients()
+        from app import bot
+        from app.stt_diagnostics import public_speech_status, snapshot
+        msg = panel()
+        msg.from_user = Obj(id=111)
+        status = dict(id="a123456789", state="synthesizing", progress=40,
+                      created_at="2026-12-31T00:00:00")
+        item = snapshot(status, dict(total=2, completed=1, audio=75, active={"2":"Gemini"}))
+        with patch.object(bot.settings, "admin_users_str", "222"), patch.object(
+            bot.tts_queue.processor, "recent", AsyncMock(return_value=[item]),
+        ) as recent:
+            await bot.tts_status_command(None, msg)
+            msg.from_user.id = 222
+            msg.chat.id = -10
+            await bot.tts_status_command(None, msg)
+            recent.assert_not_awaited()
+            msg.chat.id = 222
+            await bot.tts_status_command(None, msg)
+            text = msg.reply.await_args.args[0]
+            for label in ("زمان سپری‌شده:", "مدت صدا:", "شناسه:", "Gemini", "/ttsstatus a123456789"):
+                self.assertIn(label, text)
+        public = public_speech_status(status, tts=True)
+        self.assertIn("۴۰٪", public)
+        self.assertIn("▰▰▰▰▱", public)
+        self.assertNotIn("شناسه", public)
+
     async def test_stt_progress_is_readable_in_telegram(self):
         from app.stt_diagnostics import format_report, public_speech_status, snapshot
         from pyrogram.parser.html import HTML
@@ -658,6 +685,46 @@ class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
         self.review_key = "sr_" + job.id
         await speech_review.offer(job, kind, delivered)
         return actions(self.client.send_message.await_args.kwargs["reply_markup"])
+
+    async def test_stt_inbox_owner_can_decline_text_then_save_audio(self):
+        from app.routers.bot_inbox import decide_speech, SpeechDecision, speech_items
+        from fastapi import HTTPException
+        yes, _ = await self.offer_speech()
+        user = Obj(id=1, telegram_id=111)
+        skip = SpeechDecision(stage="out", choice="no")
+        async with self.sessions() as db:
+            entries = await speech_items(db, user)
+            self.assertEqual([e["stage"] for e in entries], ["out"])
+            self.assertNotIn("uid", entries[0])
+            self.assertTrue(entries[0]["ask_source"])
+        with self.assertRaises(HTTPException):
+            await decide_speech(self.review_key, skip, Obj(id=2, telegram_id=333))
+        await decide_speech(self.review_key, skip, user)
+        await self.press(yes)
+        with self.assertRaises(HTTPException):
+            await decide_speech(self.review_key, skip, user)
+        async with self.sessions() as db:
+            self.assertEqual((await speech_items(db, user))[0]["stage"], "src")
+        result = await decide_speech(self.review_key, SpeechDecision(stage="src", choice="yes"), user)
+        self.assertFalse(result["failed"])
+        async with self.sessions() as db:
+            self.assertFalse(await speech_items(db, user))
+            self.assertIsNotNone(await db.scalar(select(File).where(File.file_unique_id=="input")))
+            self.assertIsNone(await db.scalar(select(File).where(File.file_unique_id=="output")))
+        self.client.get_messages.assert_awaited_once_with(111, 90)
+
+    async def test_stt_inbox_can_save_markdown_then_skip_in_bot(self):
+        from app.routers.bot_inbox import decide_speech, SpeechDecision
+        await self.offer_speech()
+        result = await decide_speech(self.review_key, SpeechDecision(stage="out", choice="yes"),
+                                     Obj(id=1, telegram_id=111))
+        self.assertFalse(result["failed"])
+        _, skip = actions(self.client.edit_message_text.await_args.kwargs["reply_markup"])
+        await self.press(skip)
+        async with self.sessions() as db:
+            file = await db.scalar(select(File).where(File.file_unique_id=="output"))
+            self.assertTrue(file.file_name.endswith(".md"))
+            self.assertIsNone(await db.scalar(select(File).where(File.file_unique_id=="input")))
 
     async def test_stt_output_then_input_in_same_panel(self):
         yes, _no = await self.offer_speech()

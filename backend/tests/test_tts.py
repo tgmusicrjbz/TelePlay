@@ -98,6 +98,12 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(preferences["folder_id"], 42)
         self.assertEqual(preferences["use_case"], "podcast")
 
+    def test_long_auto_jobs_use_lite_without_overriding_manual_selection(self):
+        self.assertEqual(route_ai_model({}, "stt", 2498), "gemini-3.5-flash-lite")
+        self.assertEqual(route_ai_model({}, "tts", 7200), "gemini-3.8-flash-lite-tts")
+        self.assertEqual(route_ai_model({"ai_routing_mode":"manual","model":"custom"}, "tts", 7200), "custom")
+        self.assertEqual(route_ai_model({"ai_routing_mode":"quality"}, "stt", 2498), "gemini-4-hydrogen")
+
     def test_tts_model_is_allowlisted_and_lite_model_is_available(self):
         self.assertEqual(normalize_tts_settings({"model": "gemini-3.8-flash-lite-tts"})["model"], "gemini-3.8-flash-lite-tts")
         self.assertEqual(normalize_tts_settings({"model": "made-up-model"})["model"], "gemini-3.8-flash-tts")
@@ -252,6 +258,12 @@ class TTSHelpersTests(unittest.IsolatedAsyncioTestCase):
         await queue._process(job)
         self.assertGreater(provider.max_active, 1)
         self.assertEqual(queue.statuses[job.id]["state"], "done")
+        report, = await queue.processor.recent()
+        self.assertGreater(report["total"], 1)
+        self.assertEqual(report["completed"], report["total"])
+        self.assertFalse(report["active"])
+        self.assertNotIn("diagnostics", queue.status(job.id, job.user_id))
+        self.assertNotIn("کلمه", str(report))
 
     async def test_everyday_request_uses_parallel_synthesis_and_keeps_audio_order(self):
         class Provider:

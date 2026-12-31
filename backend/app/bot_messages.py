@@ -38,7 +38,7 @@ BOT_MESSAGE_DEFINITIONS = (
     BotMessageDefinition("link_failed_group", "خطای دریافت لینک در گروه", "لینک‌ها", "❌ این لینک آماده نشد: {error}", ("error",)),
     BotMessageDefinition("tts_unavailable", "غیرفعال بودن متن به صدا", "متن و صدا", "تبدیل متن به صدا هنوز روی سرور فعال نشده."),
     BotMessageDefinition("tts_text_required", "نبودن متن برای تبدیل", "متن و صدا", "متن را بعد از `/tts` بنویس، روی پیام متنی ریپلای کن، یا یک فایل `.txt`/`.md` را با کپشن `/tts temp` بفرست. با `temp` خروجی فقط در تلگرام ارسال می‌شود و در کمد ذخیره نمی‌شود."),
-    BotMessageDefinition("tts_queued", "ثبت درخواست متن به صدا", "متن و صدا", "⏳ **در صف ساخت صدا**{queue_note}", ("queue_note",)),
+    BotMessageDefinition("tts_queued", "ثبت درخواست متن به صدا", "متن و صدا", "⏳ **در صف تبدیل متن به صدا**{queue_note}", ("queue_note",)),
     BotMessageDefinition("group_tts_output_caption", "متن زیر خروجی متن به صدا در گروه", "گروه‌ها", "{title}", ("title",)),
     BotMessageDefinition("stt_unavailable", "غیرفعال بودن صوت به متن", "متن و صدا", "استخراج متن هنوز روی سرور فعال نشده."),
     BotMessageDefinition("stt_waiting_upload", "انتظار برای صوت یا ویدیو", "متن و صدا", "🎙️ حالا صدا یا ویدیو را بفرست. خود فایل در کمد ذخیره نمی‌شود."),

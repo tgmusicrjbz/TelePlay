@@ -118,11 +118,15 @@ def _stage(stage: str) -> str:
     return escape(stage)
 
 
-def _stt_progress(state: str, progress: int | None, *, download: int | None = None,
+def _speech_progress(state: str, progress: int | None, *, tts: bool, download: int | None = None,
                   compact: bool = False) -> str:
     if state == "queued":
-        return "⏳ <b>در صف تبدیل صدا به متن</b>"
+        return "⏳ <b>در صف تبدیل متن به صدا</b>" if tts else "⏳ <b>در صف تبدیل صدا به متن</b>"
     title = {
+        "synthesizing": "🎙️ در حال تبدیل متن به صدا",
+        "merging": "🎧 آماده‌سازی صدای نهایی",
+        "uploading": "📤 در حال ارسال صدا",
+        "paused": "⏸️ ساخت صدا متوقف شده",
         "downloading": "📥 در حال دریافت صدا",
         "saving": "📄 در حال آماده‌سازی متن",
     }.get(state, "📝 در حال تبدیل صدا به متن")
@@ -139,19 +143,21 @@ def _stt_progress(state: str, progress: int | None, *, download: int | None = No
     return f"<b>{title}</b>\n{label}  <b>{_number(value)}٪</b>  <code>{bar}</code>"
 
 
-def format_report(info: dict, *, history: bool = False, compact: bool = False) -> str:
+def format_report(info: dict, *, tts: bool = False, history: bool = False, compact: bool = False) -> str:
     """Admin-only Telegram view. Keep the live message stable and history opt-in."""
     state = info["state"]
     running = state not in {"done", "error", "cancelled", "queued"}
+    result = "صدا" if tts else "متن"
+    direction = "متن به صدا" if tts else "صدا به متن"
     if info.get("delivery_failed"):
-        heading = "⚠️ <b>متن آماده شد، ارسال به تلگرام ناموفق بود</b>"
+        heading = f"⚠️ <b>{result} آماده شد، ارسال به تلگرام ناموفق بود</b>"
     elif running or state == "queued":
-        heading = _stt_progress(state, info["progress"], download=info.get("download"), compact=compact)
+        heading = _speech_progress(state, info["progress"], tts=tts, download=info.get("download"), compact=compact)
     else:
         heading = {
-            "done": "✅ <b>متن آماده است</b>",
-            "error": "❌ <b>تبدیل صدا به متن ناموفق بود</b>",
-            "cancelled": "⏹️ <b>تبدیل صدا به متن لغو شد</b>",
+            "done": f"✅ <b>{result} آماده است</b>",
+            "error": f"❌ <b>تبدیل {direction} ناموفق بود</b>",
+            "cancelled": f"⏹️ <b>تبدیل {direction} لغو شد</b>",
         }[state]
 
     identifier = f"<code>#{escape(info['id'])}</code>"
@@ -178,7 +184,7 @@ def format_report(info: dict, *, history: bool = False, compact: bool = False) -
             "تکمیل قطعه", "دریافت فایل از تلگرام", "ذخیره در کمد",
         }:
             lines.append(_stage(events[-1]["stage"]))
-        if info["idle"] >= 60 and not groups:
+        if info["idle"] >= 60 and not groups and state != "paused":
             lines.append(f"⌛ {_duration(info['idle'])} بدون تغییر مرحله")
 
     issue = info.get("last_issue")
@@ -195,12 +201,12 @@ def format_report(info: dict, *, history: bool = False, compact: bool = False) -
 
     if not compact:
         time_label = "زمان سپری‌شده" if running or state == "queued" else "زمان کل"
-        lines.extend(["", f"⏱️ {time_label}  <b>{_duration(info['elapsed'])}</b>"])
+        lines.extend(["", f"⏱️ {time_label}: <b>{_duration(info['elapsed'])}</b>"])
         if state != "queued" and (info.get("queue") or 0) >= 1:
-            lines.append(f"⏳ انتظار در صف  {_duration(info['queue'])}")
+            lines.append(f"⏳ انتظار در صف: {_duration(info['queue'])}")
         if info["audio"]:
-            lines.append(f"🎧 مدت صدا  {_duration(info['audio'])}")
-        lines.append(f"🔖 شناسه  {identifier}")
+            lines.append(f"🎧 مدت صدا: {_duration(info['audio'])}")
+        lines.append(f"🔖 شناسه: {identifier}")
 
     if history:
         rows = []
@@ -225,13 +231,4 @@ def public_speech_status(status: dict, *, tts: bool) -> str:
     action = "ساخت صدا" if tts else "رونویسی"
     if state in {"error", "cancelled"}:
         return f"❌ <b>{action} ناموفق بود</b>" if state == "error" else f"⏹ <b>{action} لغو شد</b>"
-    if not tts:
-        return _stt_progress(state, status.get("progress"))
-    label = {
-        "paused": "⏸ متوقف شد", "downloading": "📥 دریافت صدا",
-        "saving": "📄 آماده‌سازی متن", "uploading": "📤 ارسال صدا",
-        "merging": "🎧 آماده‌سازی صدا", "synthesizing": "🎙 در حال ساخت صدا",
-    }.get(state, "📝 در حال رونویسی")
-    progress = status.get("progress")
-    percent = f"  {_number(progress)}٪" if progress else ""
-    return f"<b>{label}{percent}</b>"
+    return _speech_progress(state, status.get("progress"), tts=tts)

@@ -1,5 +1,6 @@
 """Personal review queue, independent of the current shared workspace."""
 import json
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,12 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import telegram
+from .. import telegram, speech_review
 from ..auth import get_current_user
 from ..bot_chat import clear_private_chat
 from ..database import get_db
 from ..json_fields import load_json_array, load_json_object
-from ..models import BotUserState, File, Folder, User
+from ..models import BotUserState, File, Folder, ProcessingJob, User
 from ..services import sanitize_filename, unreferenced_audio_variant_messages, unreferenced_storage_messages
 
 router = APIRouter(prefix="/accounts/bot-inbox", tags=["bot inbox"])
@@ -71,9 +72,45 @@ async def drawer_paths(db, user):
     return paths, next((r.id for r in rows if r.is_default and r.id in paths), None)
 
 
+class SpeechDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal["out", "src"]
+    choice: Literal["yes", "no"]
+
+
+async def speech_items(db, user):
+    rows = await db.scalars(select(ProcessingJob).where(
+        ProcessingJob.kind == speech_review.KIND, ProcessingJob.user_id == user.id,
+        ProcessingJob.state.in_(("out", "src")),
+    ).order_by(ProcessingJob.created_at.desc()))
+    items = []
+    for row in rows:
+        info = load_json_object(row.payload_json)
+        if (info.get("kind") != "stt" or info.get("uid") != user.telegram_id
+                or info.get("deadline", 0) <= time.time()):
+            continue
+        items.append({
+            "id": row.id, "stage": row.state, "title": row.title,
+            "source_name": info.get("source_name"), "deadline": info["deadline"],
+            "auto": row.state == "out" and bool(info.get("auto")),
+            "ask_source": row.state == "out" and not info.get("existing") and not info.get("requested"),
+        })
+    return items
+
+
+@router.post("/speech/{key}")
+async def decide_speech(key: str, decision: SpeechDecision, current_user: User = Depends(get_current_user)):
+    result = await speech_review.decide(telegram.tg_client, key, decision.stage,
+                                        choice=decision.choice, owner=current_user)
+    if result is None:
+        raise HTTPException(409, "این درخواست دیگر فعال نیست. صف به‌روز می‌شود.")
+    return result
+
+
 @router.get("/count")
 async def count_inbox(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return await db.scalar(pending(current_user).with_only_columns(func.count(File.id)))
+    files = await db.scalar(pending(current_user).with_only_columns(func.count(File.id)))
+    return files + len(await speech_items(db, current_user))
 
 
 @router.get("")
@@ -86,6 +123,7 @@ async def inbox(db: AsyncSession = Depends(get_db), current_user: User = Depends
     types = load_json_object(routing.get("types")) if routing.get("mode") == "type" and active not in paths else {}
     files = (await db.scalars(pending(current_user).order_by(File.id.desc()))).all()
     return {
+        "speech": await speech_items(db, current_user),
         "active_folder_id": active if active in paths else None,
         "destination": general, "per_type": {k: paths[v] for k, v in types.items() if v in paths},
         "review": state.app_only_review or state.review_uploads if state else True,

@@ -13,7 +13,12 @@ type Item = {
     file_type: string; file_size: number; folder_id: number | null;
     is_favorite: boolean; is_pinned: boolean; is_blurred: boolean;
 };
+type SpeechItem = {
+    id: string; stage: 'out' | 'src'; title: string; source_name?: string | null;
+    deadline: number; auto: boolean; ask_source: boolean;
+};
 type Queue = {
+    speech?: SpeechItem[];
     active_folder_id: number|null; destination: string; per_type: Record<string, string>; app_only: boolean; review: boolean; storage: string | null;
     folders: {id: number; name: string}[]; items: Item[];
 };
@@ -45,10 +50,11 @@ export default function BotInbox({close}:{close:()=>void}) {
     const [error,setError] = useState('');
 
     const {data, isFetching, isError, refetch} = useQuery({
-        queryKey:['bot-inbox'], gcTime:0, retry:false, refetchOnWindowFocus:false,
+        queryKey:['bot-inbox'], gcTime:0, retry:false, refetchOnWindowFocus:true,
+        refetchInterval: tab==='queue' && screen==='list' ? 10000 : false,
         queryFn:async () => {
             const result = (await api.get<Queue>(endpoint)).data;
-            cache.setQueryData(['bot-inbox-count'], result.items.length);
+            cache.setQueryData(['bot-inbox-count'], result.items.length + (result.speech?.length ?? 0));
             return result;
         },
     });
@@ -77,6 +83,14 @@ export default function BotInbox({close}:{close:()=>void}) {
             const detail=err?.response?.data?.detail;
             addToast(typeof detail==='string'?detail:'عملیات انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.','error');
         },
+        onSettled:()=>Promise.all(related.map(key=>cache.invalidateQueries({queryKey:[key]}))),
+    });
+    const decideSpeech = useMutation({
+        retry:false,
+        mutationFn:async ({item,choice}:{item:SpeechItem;choice:'yes'|'no'}) =>
+            (await api.post(endpoint+'/speech/'+item.id,{stage:item.stage,choice})).data,
+        onSuccess:result=>addToast(result.message,result.failed || result.expired ? 'error':'success'),
+        onError:()=>addToast('پاسخ ثبت نشد. وضعیت درخواست را دوباره بررسی کن.','error'),
         onSettled:()=>Promise.all(related.map(key=>cache.invalidateQueries({queryKey:[key]}))),
     });
     const items = data?.items || [];
@@ -133,7 +147,7 @@ export default function BotInbox({close}:{close:()=>void}) {
     const disabled = busy || !data;
     return <ModalShell key={screen} title={title} onClose={back} onDismissChild={dismissRow} width="lg" fitVisualViewport back={screen!=='list'}
         icon={screen==='list'?<Inbox/>:undefined}
-        subtitle={screen==='list'&&data?count(visible.length)+' مورد در انتظار تأیید':undefined}
+        subtitle={screen==='list'&&data?count(visible.length+(data.speech?.length ?? 0))+' مورد در انتظار تأیید':undefined}
         headerActions={screen==='list'&&<button className="btn-icon" aria-label="تازه‌سازی صف" disabled={busy||isFetching}
             onClick={()=>{setIds([]);navigate('list');void refetch()}}><RefreshCw size={16} className={isFetching?'animate-spin':''}/></button>}
         footer={(confirming||screen==='edit'||(tab==='queue'&&selected.length>0)||error)?<div className="w-full space-y-2">
@@ -179,7 +193,27 @@ export default function BotInbox({close}:{close:()=>void}) {
                     <div className="flex justify-between gap-4 py-3"><dt className="shrink-0 text-dark-300">فضای ذخیره</dt><dd className="min-w-0 break-words"><bdi>{storageTitle}</bdi></dd></div>
                 </dl>
             </div>:tab==='queue'?<>
-            {!visible.length ? <div className="my-8 text-center text-sm"><Check className="mx-auto mb-2 text-primary-300"/>موردی برای بررسی نمانده است.</div> :
+            {data.speech?.map(item=>{
+                const output = item.stage==='out';
+                const Icon = output ? FileText : Music;
+                const deadline = new Date(item.deadline*1000).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});
+                return <article key={item.id+item.stage} className="mb-3 rounded-xl bg-dark-800/60 p-3">
+                    <h3 className="flex items-center gap-2 text-sm font-bold">
+                        <Icon size={17} className="text-primary-300" aria-hidden/>
+                        {output?'ذخیرهٔ متن رونویسی‌شده (.md)':'ذخیرهٔ فایل صوتی اصلی'}
+                    </h3>
+                    <p dir="auto" className="mt-2 text-right text-sm [overflow-wrap:anywhere]">{output?item.title:item.source_name || item.title}</p>
+                    <p className="mt-1 text-xs leading-6 text-dark-300">
+                        {item.ask_source && 'در مرحلهٔ بعد دربارهٔ فایل اصلی تصمیم می‌گیری. '}
+                        {item.auto?'اگر تا ساعت '+deadline+' پاسخ ندهی، متن در کمد ذخیره می‌شود.':'اگر تا ساعت '+deadline+' پاسخ ندهی، این فایل فقط در تلگرام می‌ماند.'}
+                    </p>
+                    <div className="mt-3 flex gap-2 text-sm">
+                        <button disabled={busy||decideSpeech.isPending} className="btn-primary min-h-12 flex-1" onClick={()=>decideSpeech.mutate({item,choice:'yes'})}>ذخیره در کمد</button>
+                        <button disabled={busy||decideSpeech.isPending} className="btn-secondary min-h-12 flex-1" onClick={()=>decideSpeech.mutate({item,choice:'no'})}>فقط در تلگرام</button>
+                    </div>
+                </article>;
+            })}
+            {!visible.length ? data.speech?.length ? null : <div className="my-8 text-center text-sm"><Check className="mx-auto mb-2 text-primary-300"/>موردی برای بررسی نمانده است.</div> :
             <div className="space-y-2">
                 <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm">
                     <input className={checkbox} type="checkbox" disabled={!available.length||busy} checked={all} ref={el=>{if(el)el.indeterminate=!!selected.length&&!all}}

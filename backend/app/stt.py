@@ -33,7 +33,8 @@ from .gemini_catalog import is_transcriber
 from .gemini_keys import decrypt_user_keys
 from .processing_jobs import create_job, load_jobs, update_job
 from .services import sanitize_filename
-from .tts import GeminiRequestError
+from .tts import GeminiRequestError, STT_MODEL_OPTIONS
+from . import gemini_catalog
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -362,7 +363,11 @@ class GeminiSTTProvider:
             except (TimeoutError, URLError) as error:
                 last_error = error
                 self.cooldowns[key] = datetime.utcnow() + timedelta(seconds=15)
-                fallback_model = "gemini-3.5-flash-lite" if selected != "gemini-3.5-flash-lite" else "gemini-2.5-flash"
+                fallback_model = next(
+                    (item["value"] for item in gemini_catalog.options("stt", STT_MODEL_OPTIONS)
+                     if "-flash-lite" in item["value"] and item["value"] != selected),
+                    "gemini-3.8-flash" if selected != "gemini-3.8-flash" else "gemini-3.5-flash-lite",
+                )
                 await report(f"قطع ارتباط یا پایان مهلت · تلاش با {fallback_model}")
                 try:
                     result = await request(key, fallback_model)

@@ -238,3 +238,25 @@ it('shows the channel title only when the destination tab is requested',async()=
     expect(screen.queryByText('-100123')).toBeNull();
     expect(get).toHaveBeenCalledWith('/accounts/storage-channel');
 });
+
+it('keeps speech decisions separate from uploads and refreshes the source question',async()=>{
+    const item={id:'sr_test',title:'درس',source_name:'درس.ogg',deadline:Date.now()/1000+300,auto:false};
+    let stage='out';
+    vi.spyOn(api,'get').mockImplementation(async()=>({data:{
+        items:[],folders:[],per_type:{},speech:stage?[{...item,stage,ask_source:stage==='out'}]:[],
+    }}));
+    const post=vi.spyOn(api,'post').mockImplementation(async()=>{
+        stage=stage==='out'?'src':'';
+        return {data:{message:'ثبت شد'}};
+    });
+    render(<QueryClientProvider client={new QueryClient()}><BotInbox close={vi.fn()}/></QueryClientProvider>);
+    expect(await screen.findByText(/ذخیرهٔ متن رونویسی/)).toBeVisible();
+    expect(screen.queryByText('انتخاب همه')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('ذخیره در کمد'));
+    await screen.findByText('درس.ogg');
+    expect(post).toHaveBeenCalledWith('/accounts/bot-inbox/speech/sr_test',{stage:'out',choice:'yes'});
+    await waitFor(()=>expect(screen.getByText('فقط در تلگرام')).toBeEnabled());
+    fireEvent.click(screen.getByText('فقط در تلگرام'));
+    await screen.findByText('موردی برای بررسی نمانده است.');
+    expect(post).toHaveBeenCalledWith('/accounts/bot-inbox/speech/sr_test',{stage:'src',choice:'no'});
+});
