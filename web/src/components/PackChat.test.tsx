@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render,fireEvent,waitFor } from '@testing-library/react';
+import { act,render,fireEvent,waitFor,within } from '@testing-library/react';
 import { afterEach,expect,it,vi } from 'vitest';
 import { api, Pack } from '../lib/api';
 import { openChatMedia,stepChatMedia,useChatMedia } from '../lib/chatMedia';
@@ -149,7 +149,7 @@ it('shows the actual items in each full-screen chat section and opens the chosen
     expect(dialog).toHaveClass('h-dvh');
     fireEvent.click(view.getByRole('button',{name:/متن‌ها/}));
     await waitFor(()=>expect(dialog).toHaveTextContent('برنامهٔ سفر'));
-    fireEvent.click(view.getByRole('button',{name:/عکس و ویدیو/}));
+    fireEvent.click(view.getByRole('button',{name:/رسانه/}));
     fireEvent.click(view.getByRole('button',{name:'book.jpg'}));
     expect(view.queryByRole('dialog',{name:'مشخصات کشو'})).toBeNull();
     expect(useAppStore.getState().contentPreviewFile?.id).toBe(43);
@@ -173,4 +173,109 @@ it('keeps boxes out of file selection, with direct access from search and the pr
     expect(view.getByLabelText('پس‌زمینهٔ این چت')).toHaveAttribute('aria-expanded','false');
     fireEvent.click(view.getByLabelText('پس‌زمینهٔ این چت'));
     expect(view.getByLabelText('آپلود پس‌زمینه')).toBeInTheDocument();
+});
+
+
+function mediaRoom(count:number){
+    const selectMany=vi.fn();
+    const items=Array.from({length:count},(_,index)=>({
+        id:1000-index,
+        file:{id:index+1,file_type:index%2?'video':'image',file_name:'media-'+index,file_size:10}
+    }));
+    const room={...pack,name:'آلبوم',items} as Pack;
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <PackChat drawer pack={room} menu={vi.fn()} toggle={vi.fn()} close={vi.fn()} selectMany={selectMany} thumbnail={()=>null}/>
+    </QueryClientProvider>);
+    fireEvent.click(view.getByText('آلبوم'));
+    const dialog=within(view.getByRole('dialog'));
+    return {view,dialog,selectMany};
+}
+
+function touchPointer(target:HTMLElement,type:string,x:number){
+    const event=new MouseEvent(type,{bubbles:true,clientX:x,clientY:110});
+    Object.assign(event,{isPrimary:true,pointerType:'touch',pointerId:1});
+    fireEvent(target,event);
+}
+
+it('selects on hold and finds an old item without rendering the entire history',()=>{
+    const {view,dialog}=mediaRoom(80);
+    fireEvent.click(dialog.getByRole('button',{name:/عکس/}));
+    const first=dialog.getByLabelText('media-0');
+    vi.useFakeTimers();
+    try{
+        touchPointer(first,'pointerdown',120);
+        act(()=>vi.advanceTimersByTime(500));
+        touchPointer(first,'pointerup',120);
+        fireEvent.click(first,{detail:1});
+        expect(first).toHaveAttribute('aria-pressed','true');
+        fireEvent.click(dialog.getByLabelText('نمایش در چت'));
+        expect(view.queryByRole('dialog')).toBeNull();
+        const log=view.getByRole('log');
+        expect(log.querySelector('[data-located=true]')).toHaveAttribute('data-message-id','1000');
+        expect(log.querySelectorAll('article').length).toBeLessThanOrEqual(24);
+        fireEvent.click(view.getByTitle('آخرین پیام'));
+        expect(log.querySelector('[data-message-id="921"]')).not.toBeNull();
+    }finally{vi.useRealTimers();view.unmount()}
+});
+
+it('fills the selected interval only within the active photo tab, preserving entry IDs',()=>{
+    const {view,dialog,selectMany}=mediaRoom(7);
+    fireEvent.click(dialog.getByRole('button',{name:/ویدیو/}));
+    expect(dialog.queryByLabelText('media-0')).toBeNull();
+    expect(dialog.getByLabelText('media-1')).toBeVisible();
+    fireEvent.click(dialog.getByRole('button',{name:/عکس/}));
+    fireEvent.contextMenu(dialog.getByLabelText('media-6'));
+    fireEvent.click(dialog.getByLabelText('media-2'));
+    fireEvent.click(dialog.getByLabelText('انتخاب فاصله'));
+    expect(dialog.getByLabelText('media-4')).toHaveAttribute('aria-pressed','true');
+    expect(dialog.getByLabelText('media-0')).toHaveAttribute('aria-pressed','false');
+    fireEvent.click(dialog.getByLabelText('انتخاب در چت'));
+    expect(selectMany).toHaveBeenCalledWith(new Set([994,996,998]));
+    view.unmount();
+});
+
+it('resizes the grid on pinch and supports successive RTL swipes without opening media',()=>{
+    localStorage.setItem('komod-chat-columns','3');
+    const {view,dialog}=mediaRoom(8);
+    const panel=dialog.getByLabelText('media-1').parentElement!;
+    const touches=(width:number)=>[{clientX:40,clientY:110},{clientX:40+width,clientY:110}];
+    fireEvent.touchStart(panel,{touches:touches(120)});
+    fireEvent.touchMove(panel,{touches:touches(60)});
+    expect(panel).toHaveAttribute('data-columns','6');
+    fireEvent.touchMove(panel,{touches:touches(240)});
+    expect(panel).toHaveAttribute('data-columns','2');
+    fireEvent.touchEnd(panel,{touches:[]});
+    for(const name of [/عکس/,/ویدیو/]){
+        touchPointer(panel,'pointerdown',120);
+        touchPointer(panel,'pointermove',220);
+        touchPointer(panel,'pointerup',220);
+        expect(dialog.getByRole('button',{name})).toHaveAttribute('aria-pressed','true');
+    }
+    expect(view.queryByLabelText('نمایش در چت')).toBeNull();
+    view.unmount();
+    localStorage.removeItem('komod-chat-columns');
+});
+
+it('folds rendered text after ten lines and toggles in both directions without opening the menu',async()=>{
+    const menu=vi.fn();
+    vi.spyOn(HTMLElement.prototype,'scrollHeight','get').mockImplementation(function(this:HTMLElement){
+        return this.classList.contains('flow-root')?310:0;
+    });
+    const original=window.getComputedStyle;
+    vi.spyOn(window,'getComputedStyle').mockImplementation((node,pseudo)=>{
+        const style=original(node,pseudo);
+        if(node.classList.contains('flow-root'))style.lineHeight='28px';
+        return style;
+    });
+    const view=show(vi.fn(),menu);
+    const note=await view.findByText('برنامهٔ سفر');
+    const more=within(note.closest('article')!).getByRole('button',{name:'بیشتر'});
+    expect(more).toHaveAttribute('aria-expanded','false');
+    fireEvent.click(more);
+    expect(more).toHaveTextContent('کمتر');
+    expect(more).toHaveAttribute('aria-expanded','true');
+    fireEvent.click(more);
+    expect(more).toHaveTextContent('بیشتر');
+    expect(menu).not.toHaveBeenCalled();
+    view.unmount();
 });

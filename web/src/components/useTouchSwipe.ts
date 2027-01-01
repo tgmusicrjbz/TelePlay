@@ -50,6 +50,7 @@ export function useTouchSwipe(actions: Actions, rowSelector?: string) {
         'data-touch-swipe': actions.up ? 'player' : 'horizontal',
         onPointerDown(event: PointerEvent<HTMLElement>) {
             reset();
+            rebound.current?.cancel();
             ignoreClickUntil.current = 0;
             if (event.pointerType !== 'touch' || !event.isPrimary || event.clientX < 18 ||
                 event.clientX > window.innerWidth - 18) return;

@@ -1,6 +1,7 @@
 import { usePickerFiles } from '../lib/usePickerFiles';
 import { AutoTextarea } from './AutoTextarea';
 import { usePacks } from '../lib/api';
+import { selectionRange } from './selectionRange';
 import ChatSelectionBar from './ChatSelectionBar';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -147,6 +148,7 @@ export default function DrawerChat({folder,close,onOpenPack,suspended}:{folder:F
         {!data&&!isError&&<Loader2 className="absolute left-1/2 top-1/2 z-10 motion-safe:animate-spin"/>}
         {ids.length>0&&<ChatSelectionBar files={selected} clear={clear} readOnly={Boolean(readOnly)}
             all={!hasNextPage&&ids.length===data?.length} loading={hasNextPage}
+            selectRange={()=>select(selectionRange(room.items,selection))}
             toggleAll={()=>ids.length===data?.length?clear():select(new Set(data?.map(f=>f.id)))}
             send={()=>void batch(sendFilesToTelegram(ids))}
             offline={()=>void batch(Promise.all(selected.map(f=>saveFileOffline(f))))}
@@ -158,7 +160,7 @@ export default function DrawerChat({folder,close,onOpenPack,suspended}:{folder:F
         <PackChat pack={room} drawer boxes={onOpenPack?packs:undefined} openBox={onOpenPack} suspended={suspended} close={close} total={history?.pages[0].total} historyLoading={!data||hasNextPage}
             requestHistory={setHistoryLimit}
             onEditRoom={()=>setEditing(true)} refresh={()=>void refetch({cancelRefetch:false})}
-            thumbnail={file=><ChatThumbnail file={file}/>} selected={ids.length?selection:undefined} clearSelection={clear}
+            thumbnail={file=><ChatThumbnail file={file}/>} selected={ids.length?selection:undefined} clearSelection={clear} selectMany={select}
             toggle={id=>select(current=>{
                 const next=new Set(current);
                 if(next.has(id))next.delete(id);else next.add(id);

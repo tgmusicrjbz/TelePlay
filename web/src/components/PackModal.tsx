@@ -2,6 +2,7 @@ import { usePickerFiles } from '../lib/usePickerFiles';
 import { AutoTextarea } from './AutoTextarea';
 import ActionTile from './ActionTile';
 import ModalShell from './ModalShell';
+import { selectionRange } from './selectionRange';
 import ChatSelectionBar from './ChatSelectionBar';
 import CabinetPopover from './CabinetPopover';
 import { ChatThumbnail, chatUrl } from './ChatThumbnail';
@@ -276,6 +277,7 @@ export function PackViewer({ packId, editOnOpen=false, initialFileId, onClose, o
         {selectionMode&&!cleanView&&<ChatSelectionBar files={selectedEntries.map(entry=>entry.file)}
             all={selectedItemIds.size===pack.items.length} clear={clearPackSelection}
             readOnly={localStorage.getItem('komod-active-workspace-permission')==='read'}
+            selectRange={()=>setSelectedItemIds(selectionRange(pack.items,selectedItemIds))}
             toggleAll={()=>setSelectedItemIds(selectedItemIds.size===pack.items.length?new Set():new Set(pack.items.map(entry=>entry.id)))}
             send={sendSelected} offline={saveSelectedOffline}
             remove={()=>setConfirmDelete('selected-remove')} deleteFiles={()=>setConfirmDelete('selected-delete')}/>}
@@ -283,7 +285,7 @@ export function PackViewer({ packId, editOnOpen=false, initialFileId, onClose, o
         {chat ? <PackChat key={packId} pack={{...pack,cover_url:chatUrl(pack.cover_url)}} menu={openItemMenu}
             close={onClose} actions={actions} onEditRoom={()=>setEditing(true)}
             refresh={(id,body)=>{if(id&&body!==undefined)packTextPreviewCache.set(id,body)}}
-            selected={selectionMode?selectedItemIds:undefined} clearSelection={clearPackSelection}
+            selected={selectionMode?selectedItemIds:undefined} clearSelection={clearPackSelection} selectMany={ids=>{setSelectionMode(true);setSelectedItemIds(ids)}}
             toggle={id=>{
                 if(selectedItemIds.size===1&&selectedItemIds.has(id))clearPackSelection();
                 else {setSelectionMode(true);togglePackItem(id)}

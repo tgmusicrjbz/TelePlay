@@ -1483,14 +1483,38 @@ bdi {
   padding: 0;
   position: relative;
 }
-[data-selection-action-menu] .open-mode-action, [role="toolbar"] .open-mode-action {
-  flex: none;
-  gap: 6px;
-  padding-inline: 10px;
-  white-space: nowrap;
-  font-size: 13px;
-  background: rgb(var(--app-white) / .055);
+/* Group controls and their portalled menus share the same icon palette. */
+:is([data-selection-tools],.selection-tools,.open-mode-action) {
+  --tool-blue: #65caff;
+  --tool-green: #50deb1;
+  --tool-purple: #c6a5ff;
+  --tool-orange: #ffbf69;
+  --tool-red: #ff878f;
 }
+.light :is([data-selection-tools],.selection-tools,.open-mode-action) {
+  --tool-blue: #0369a1;
+  --tool-green: #047857;
+  --tool-purple: #7e22ce;
+  --tool-orange: #b45309;
+  --tool-red: #be123c;
+}
+:is([data-selection-tools],.selection-tools,.open-mode-action) svg.lucide {
+  color: var(--tool-blue) !important;
+}
+:is([data-selection-tools],.selection-tools) svg:is(.lucide-download,.lucide-download-cloud,.lucide-cloud-download,.lucide-play,.lucide-list-checks,.lucide-check-square,.lucide-square-check,.lucide-check) {
+  color: var(--tool-green) !important;
+}
+:is([data-selection-tools],.selection-tools,.open-mode-action) svg:is(.lucide-book-open,.lucide-boxes,.lucide-list-plus,.lucide-combine,.lucide-file-audio,.lucide-eye-off,.lucide-palette,.lucide-more-vertical,.lucide-ellipsis-vertical) {
+  color: var(--tool-purple) !important;
+}
+:is([data-selection-tools],.selection-tools) svg:is(.lucide-tags,.lucide-pencil,.lucide-folder-input,.lucide-upload-cloud,.lucide-cloud-upload) {
+  color: var(--tool-orange) !important;
+}
+:is([data-selection-tools],.selection-tools) svg:is(.lucide-trash2,.lucide-trash-2,.lucide-trash,.lucide-x) {
+  color: var(--tool-red) !important;
+}
+.selection-tools > .context-menu-item { width: 100%; min-height: 44px; }
+.selection-tools .context-menu-item:disabled { opacity: .45; }
 [data-selection-action-menu] .context-menu-item svg { width: 20px; height: 20px; flex: none; }
 
 :root .chat-input:is(input,textarea) {
@@ -1631,7 +1655,7 @@ input[type=checkbox] { accent-color: var(--ny-accent,rgb(var(--primary-500))); }
 }
 .lyrics-actions > button { flex: 1 1 5.5rem; }
 
-.context-menu-item.open-mode-action {
+.context-menu-item.open-mode-action:not(:has(span)) {
     min-width: 44px;
     min-height: 44px;
     justify-content: center;

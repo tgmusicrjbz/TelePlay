@@ -1879,7 +1879,7 @@ export default function FileBrowser() {
                                 {selectedSpeechFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>openSelectedSTT(selectedSpeechFilesForActions)}><FileAudio className="h-4 w-4"/><span className={desktop?'':'sr-only'}>تبدیل جداگانه به متن</span></button>}
                                 {selectedFilesForActions.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>{window.dispatchEvent(new CustomEvent('komod-upload-to-drive',{detail:{fileIds:selectedFilesForActions.map(file=>file.id),files:selectedFilesForActions}}));setMobileMore(null)}}><UploadCloud className="h-4 w-4"/><span className={desktop?'':'sr-only'}>ارسال به گوگل درایو</span></button>}
                                 {selectedItems.length>0&&<button className="context-menu-item rounded-xl" onClick={()=>void hideSelectedItems()}><EyeOff className="h-4 w-4"/><span className={desktop?'':'sr-only'}>گاوصندوق</span></button>}
-        {!readOnlyWorkspace&&<OpenModeActions files={selectedFilesForActions} layout="icons" close={cancelSelection}/>}
+        {!readOnlyWorkspace&&<OpenModeActions files={selectedFilesForActions} layout={desktop?"list":"icons"} close={cancelSelection}/>}
     </>;
 
     return (
@@ -2025,7 +2025,7 @@ export default function FileBrowser() {
                             </div> : <div className="flex shrink-0 items-center gap-1"><span className="rounded-lg bg-white/[.045] px-2 py-1 text-[10px] text-dark-300 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"><b className="ml-1 text-dark-100">{shownFolderCount.toLocaleString('fa-IR')}</b>کشو</span><span className="rounded-lg bg-white/[.045] px-2 py-1 text-[10px] text-dark-300 sm:rounded-xl sm:px-2.5 sm:py-1.5 sm:text-xs"><b className="ml-1 text-dark-100">{(shownPackCount+shownFileCount).toLocaleString('fa-IR')}</b>مورد</span></div>)}
                         </div>
                         {!readOnlyWorkspace && activeSection === 'files' && (selectionMode || selectedItemCount > 0) && <div
-                            data-desktop-selection-bar className="fixed inset-x-4 bottom-6 z-40 mx-auto hidden w-max max-w-[calc(100vw-8rem)] items-center gap-1 rounded-2xl border border-white/[.09] bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:right-28 md:flex">
+                            data-selection-tools data-desktop-selection-bar className="fixed inset-x-4 bottom-6 z-40 mx-auto hidden w-max max-w-[calc(100vw-8rem)] items-center gap-1 rounded-2xl border border-white/[.09] bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:right-28 md:flex">
                             <span className="shrink-0 rounded-xl bg-white/[.06] px-3 py-2 text-xs font-semibold text-dark-100">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
                             {selectedItems.length > 0 && <button type="button" className={desktopSelectionButton} onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput className="h-4 w-4"/>جابه‌جایی</button>}
                             {selectedFilesForActions.length > 0 && <>
@@ -2037,7 +2037,7 @@ export default function FileBrowser() {
                                 <button type="button" className={desktopSelectionButton} aria-haspopup="dialog" aria-expanded={Boolean(desktopMore)} onClick={event => setDesktopMore(desktopMore ? null : event.currentTarget)}><MoreVertical className="h-4 w-4"/>بیشتر</button>
                             </>}
                             <button type="button" className="btn-icon h-9 w-9 shrink-0" aria-label="پایان انتخاب گروهی" onClick={cancelSelection}><X className="h-4 w-4"/></button>
-                            {desktopMore && hasSelectionActions && <CabinetPopover anchor={desktopMore} above label="کارهای بیشتر انتخاب گروهی" onClose={() => setDesktopMore(null)}>
+                            {desktopMore && hasSelectionActions && <CabinetPopover anchor={desktopMore} above panelClassName="selection-tools" label="کارهای بیشتر انتخاب گروهی" onClose={() => setDesktopMore(null)}>
                                 <div onClick={() => setDesktopMore(null)} className="[&_.context-menu-item]:min-h-9 [&_.context-menu-item]:text-xs">
                                     {(selectedFilesForActions.length > 0 || selectedPacksForActions.length > 0) && <button className="context-menu-item rounded-xl" onClick={() => void sendSelectedToTelegram()}><Send className="h-4 w-4"/>ارسال به تلگرام</button>}
                                     {selectedFilesForActions.length > 0 && <button className="context-menu-item rounded-xl" onClick={() => {
@@ -2050,13 +2050,13 @@ export default function FileBrowser() {
                         </div>}
                     </div>
                     {!readOnlyWorkspace && (selectionMode || selectedItemCount > 0) && activeSection === 'files' && (
-                        <div {...selectionHintEvents} className="sticky top-0 z-[105] mx-auto mb-3 flex min-h-14 max-w-md items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:hidden">
+                        <div data-selection-tools {...selectionHintEvents} className="sticky top-0 z-[105] mx-auto mb-3 flex min-h-14 max-w-md items-center gap-1 rounded-2xl border border-primary-500/25 bg-dark-900/95 p-1.5 shadow-2xl backdrop-blur-xl md:hidden">
                             <span aria-live="polite" className="min-w-0 flex-1 px-2 text-xs font-semibold text-primary-200">{selectedItemCount ? `${selectedItemCount.toLocaleString('fa-IR')} انتخاب` : 'انتخاب گروهی'}</span>
                             <button type="button" disabled={!selectedItems.length} className="btn-icon !h-11 !w-11 shrink-0 text-dark-200 disabled:opacity-30" aria-label="جابه‌جایی" title="جابه‌جایی" onClick={() => setMoveItems({ files: selectedFilesForActions, folders: selectedFoldersForActions })}><FolderInput className="h-5 w-5" /></button>
                             <button type="button" disabled={!hasSelectionActions} className="btn-icon !h-11 !w-11 shrink-0 text-red-300 hover:bg-red-500/10 disabled:opacity-30" aria-label="حذف" title="حذف" onClick={requestSelectionDelete}><Trash2 className="h-5 w-5" /></button>
                             {hasSelectionActions && <button type="button" className={`btn-icon !h-11 !w-11 shrink-0 ${mobileMore?'app-control-selected':'text-dark-300'}`} aria-label="کارهای بیشتر" title="کارهای بیشتر" aria-haspopup="dialog" aria-expanded={Boolean(mobileMore)} onClick={event=>setMobileMore(mobileMore?null:event.currentTarget)}><MoreVertical className="h-5 w-5"/></button>}
                             <button type="button" className="btn-icon !h-11 !w-11 shrink-0 text-dark-300" aria-label="پایان انتخاب گروهی" title="پایان انتخاب" onClick={cancelSelection}><X className="h-5 w-5" /></button>
-                            {mobileMore && hasSelectionActions && <CabinetPopover anchor={mobileMore} toolbar label="کارهای بیشتر انتخاب گروهی" onClose={()=>setMobileMore(null)}>
+                            {mobileMore && hasSelectionActions && <CabinetPopover anchor={mobileMore} toolbar panelClassName="selection-tools" label="کارهای بیشتر انتخاب گروهی" onClose={()=>setMobileMore(null)}>
                                 <div data-selection-action-menu className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain" onClick={event=>{if((event.target as HTMLElement).closest('button'))setMobileMore(null)}}>
                                     {(selectedFilesForActions.length>0||selectedPacksForActions.length>0) && <button type="button" className="context-menu-item rounded-xl" onClick={()=>void sendSelectedToTelegram()}><Send className="h-4 w-4"/><span className="sr-only">ارسال به تلگرام</span></button>}
                                     {selectedFilesForActions.length>0 && <button type="button" className="context-menu-item rounded-xl" onClick={()=>{
