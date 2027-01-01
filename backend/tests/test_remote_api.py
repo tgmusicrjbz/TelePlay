@@ -100,6 +100,91 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
             await db.commit()
         await self.call("GET", "/folders", 401)
 
+    async def test_granted_scopes_usage_and_revocation(self):
+        member = bearer(create_access_token(202))
+        url = "/api/automation/users/2"
+
+        async def configure(limits, status=200, headers=self.jwt):
+            result = await self.client.put(url, headers=headers, json={"limits": limits})
+            self.assertEqual(result.status_code, status, result.text)
+
+        async def issue():
+            response = await self.client.put(self.key_url, headers=member)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.headers = bearer(response.json()["token"])
+
+        await configure({"read": 1}, 403, member)
+        await configure({"invalid": 0}, 422)
+        await configure({"read": -1}, 422)
+        await configure({"read": True}, 422)
+        await configure({"read": 1, "tts": 1})
+        await issue()
+        await self.call("GET", "/stream/3", 403)
+        await self.call("DELETE", "/files/3", 403)
+        await self.call("GET", "/accounts/preferences", 403)
+        await self.call("POST", "/tts/jobs", 403, json={"text":"hello"})
+        with patch("app.processing_jobs.async_session", self.session):
+            await self.call("GET", "/tts/jobs")
+        async with self.session() as db:
+            (await db.get(File, 3)).public_hash = "public-file"
+            await db.commit()
+        data = await self.call("GET", "/files/3")
+        self.assertEqual(data["id"], 3)
+        self.assertIsNone(data.get("public_hash"))
+        self.assertIsNone(data.get("public_stream_url"))
+        await self.call("GET", "/folders", 429)
+        await issue()
+        await self.call("GET", "/files", 429)
+        status = (await self.client.get(self.key_url, headers=member)).json()
+        self.assertEqual(status["used"], {"read":1})
+        await configure({"edit": 0})
+        await self.call("GET", "/files", 403)
+        await self.call("POST", "/folders", 201, json={"name":"new"})
+        await configure({"read": 2})
+        await self.call("GET", "/files/1", 404)
+        await self.call("GET", "/files", 429)
+        await configure({})
+        await configure({"read": 0})
+        await self.call("GET", "/files", 401)
+
+    async def test_daily_reset_and_separate_grants(self):
+        from datetime import date
+        from app.models import RemoteApiGrant
+
+        url = "/api/automation/users/2"
+        response = await self.client.put(url, headers=self.jwt, json={"limits":{"read":1, "links":1}})
+        self.assertEqual(response.status_code, 200)
+        token = (await self.client.put(self.key_url, headers=bearer(create_access_token(202)))).json()["token"]
+        self.headers = bearer(token)
+        await self.call("GET", "/files")
+        await self.call("GET", "/files", 429)
+        await self.call("POST", "/files/import-link", 403, json={
+            "url": "https://youtu.be/abcdefghijk", "send_to_telegram": True,
+        })
+        await self.call("POST", "/files/import-link", 403, json={
+            "url": "https://youtu.be/abcdefghijk", "new_folder_name": "new",
+        })
+        async with self.session() as db:
+            self.assertEqual((await db.get(RemoteApiGrant, (2, "links"))).used_today, 0)
+            (await db.get(RemoteApiGrant, (2, "read"))).usage_date = date(2000, 1, 1)
+            await db.commit()
+        await self.call("GET", "/files")
+        await self.call("GET", "/files", 429)
+        async with self.session() as db:
+            (await db.get(User, 2)).is_active = False
+            await db.commit()
+        await self.call("GET", "/files", 403)
+
+    def test_all_exposed_operations_have_a_permission(self):
+        operations = {handler.__name__ for handler in remote.OPERATIONS}
+        operations.update({"synthesize", "transcribe", "submit_link"})
+        paths = remote.api.openapi()["paths"]
+        for methods in paths.values():
+            for operation in methods.values():
+                self.assertTrue(any(operation["operationId"].startswith(name + "_") for name in operations),
+                                operation["operationId"])
+        self.assertFalse(set(remote.OPERATIONS.values()) - remote_keys.SCOPES.keys())
+
     async def test_library_crud(self):
         await self.call("PATCH", "/files/1/text", json={"content": "Updated text"})
         self.assertEqual((await self.call("GET", "/files/1/text"))["content"], "Updated text")

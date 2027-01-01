@@ -26,6 +26,7 @@ from ..models import AppSetting, AuthSession, BotUserState, File, FileActivity, 
 from ..performance import timing_summary
 from ..schemas import AccountPreferences, AccountPreferencesUpdate, AdminHealthResponse, AdminStatsResponse, AdminUserCreate, AdminUserResponse, AdminUserUpdate, SavedFilter, SavedFiltersUpdate, ServiceHealthItem, StorageChannelItem, StorageChannelResponse, StorageChannelUpdate, StuckJobResponse, TagBatchDelete, TagDefinitionResponse, TagSettingsResponse, TagSettingsUpdate, VaultPasswordRequest, VaultStatus, VaultTokenResponse, WorkspaceGrantCreate, WorkspaceResponse
 from .. import telegram
+from ..authorized_users import allow_telegram_user
 from ..audit import add_security_event
 from ..build_info import get_build_info
 from ..services import sanitize_filename
@@ -1254,30 +1255,7 @@ async def admin_users(_: User = Depends(require_admin), db: AsyncSession = Depen
 
 @router.post("/admin/users", response_model=AdminUserResponse)
 async def add_authorized_user(payload: AdminUserCreate, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    """Add an allowed Telegram account without deleting any previous data."""
-    if payload.telegram_id <= 0:
-        raise HTTPException(status_code=422, detail="آیدی تلگرام معتبر نیست.")
-    user = (await db.execute(select(User).where(User.telegram_id == payload.telegram_id))).scalar_one_or_none()
-    if user is None:
-        user = User(telegram_id=payload.telegram_id, display_name=(payload.display_name or "").strip() or None)
-        db.add(user)
-    else:
-        user.is_active = True
-        if payload.display_name is not None:
-            user.display_name = payload.display_name.strip() or None
-    # If Telegram already knows this account (for example it has started the
-    # bot before), fill the real profile automatically. Failure is harmless:
-    # Telegram bots cannot resolve an arbitrary numeric id they never met.
-    if telegram.tg_client is not None:
-        try:
-            profile = await telegram.tg_client.get_users(payload.telegram_id)
-            user.username = profile.username
-            user.first_name = profile.first_name
-            user.last_name = profile.last_name
-        except Exception:
-            pass
-    await db.commit()
-    await db.refresh(user)
+    user = await allow_telegram_user(db, payload.telegram_id, payload.display_name)
     return AdminUserResponse.model_validate(user, from_attributes=True).model_copy(update={
         "is_admin": user.telegram_id in settings.admin_users,
         "can_use_monitors": user.telegram_id in settings.admin_users or user.can_use_monitors,

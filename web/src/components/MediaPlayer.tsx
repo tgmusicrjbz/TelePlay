@@ -116,6 +116,7 @@ interface MediaPlayerContentProps {
     restored?: boolean;
     setMinimized: (minimized: boolean) => void;
     inline?: boolean;
+    publicPlayback?: boolean;
     localQueue?:TelegramFile[];
     move?:(id:number)=>void;
     inlineExpanded?: boolean;
@@ -128,7 +129,26 @@ export function InlineMediaPlayer({ file, expanded = false, queue, move }: { fil
     return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline localQueue={queue} move={move} inlineExpanded={expanded} />;
 }
 
-function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setMinimized, inline = false, localQueue, move, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
+// Public links have no private file identity. Use only the URL supplied by the
+// share endpoint, with an isolated queue and no library lookups or checkpoints.
+export function PublicMediaPlayer({info, streamUrl, autoStart=false}: {
+    info: Pick<TelegramFile,'file_name'|'file_type'|'file_size'> & {mime_type?:string|null; duration?:number|null};
+    streamUrl:string;
+    autoStart?:boolean;
+}) {
+    const file: TelegramFile = {
+        id:0, user_id:0, folder_id:null, file_id:'', file_unique_id:'',
+        file_name:info.file_name, file_type:info.file_type, file_size:info.file_size,
+        mime_type:info.mime_type??null, description:null, duration:info.duration??null,
+        width:null, height:null, thumbnail_url:null, created_at:'', updated_at:'', stream_url:streamUrl,
+    };
+    return <div className="h-[clamp(24rem,68dvh,34rem)] w-full overflow-hidden rounded-3xl border border-white/10">
+        <MediaPlayerContent key={streamUrl} file={file} publicPlayback restored={!autoStart}
+            inline inlineExpanded localQueue={[file]} isMinimized={false} onClose={()=>undefined} setMinimized={()=>undefined}/>
+    </div>;
+}
+
+function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, restored = false, setMinimized, inline = false, localQueue, move, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
     const deleteFile = useDeleteFile();
     const removePlaylistItem = useRemovePlaylistItem();
@@ -245,7 +265,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const [showQueue, setShowQueue] = useState(false);
     const [playlistTarget, setPlaylistTarget] = useState<TelegramFile | null>(null);
     const [showMoreMenu, setShowMoreMenu] = useState(false);
-    const [playbackSource,setPlaybackSource]=useState<{key:string;offlineUrl:string|null;ready:boolean}>(()=>({key:playbackSourceKey,offlineUrl:null,ready:file.stream_url.startsWith('blob:')}));
+    const [playbackSource,setPlaybackSource]=useState<{key:string;offlineUrl:string|null;ready:boolean}>(()=>({key:playbackSourceKey,offlineUrl:null,ready:publicPlayback||file.stream_url.startsWith('blob:')}));
     const playbackSourceReady=playbackSource.key===playbackSourceKey&&playbackSource.ready;
     const offlineStreamUrl=playbackSource.key===playbackSourceKey?playbackSource.offlineUrl:null;
     const formatPlayerTime = (seconds: number) => {
@@ -258,6 +278,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     const formatPersianMetaTime = (seconds: number) => formatPlayerTime(seconds).replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
 
     const readPlaybackCheckpoint = useCallback(() => {
+        if (publicPlayback) return 0;
         try {
             const saved = JSON.parse(localStorage.getItem(playbackCheckpointKey) || 'null') as {position?:number;updatedAt?:number}|null;
             if (!saved || !Number.isFinite(saved.position) || Number(saved.position) <= 0) return 0;
@@ -266,14 +287,14 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             if (Date.now() - Number(saved.updatedAt || 0) > 30 * 24 * 60 * 60 * 1000) return 0;
             return Number(saved.position);
         } catch { return 0; }
-    }, [playbackCheckpointKey]);
+    }, [playbackCheckpointKey,publicPlayback]);
     const writePlaybackCheckpoint = useCallback((position:number, force=false) => {
-        if (!Number.isFinite(position) || position < 1) return;
+        if (publicPlayback || !Number.isFinite(position) || position < 1) return;
         const now=Date.now();
         if (!force && now-lastCheckpointWrite.current<2000) return;
         lastCheckpointWrite.current=now;
         try { localStorage.setItem(playbackCheckpointKey, JSON.stringify({position,updatedAt:now})); } catch { /* storage may be unavailable */ }
-    },[playbackCheckpointKey]);
+    },[playbackCheckpointKey,publicPlayback]);
 
     useEffect(() => {
         const media = videoRef.current;
@@ -292,6 +313,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     useEffect(()=>{audioVariantFailed.current=false;audioSwitch.current=null;setAudioOnly(false);setVideoHidden(false);setAudioVariantUrl(file.audio_stream_url||null);setCompatibleVideoUrl(file.compatible_video_stream_url||null);setCompatibilityMessage(null);setCompatibilityProgress(0);compatibilityAttempted.current=false;},[file.id,file.audio_stream_url,file.compatible_video_stream_url]);
     useEffect(()=>{
         let disposed=false; let settled=false; let objectUrl:string|null=null;
+        if(publicPlayback)return;
         if(file.offlineBlob){
             const url=URL.createObjectURL(file.offlineBlob);
             setPlaybackSource({key:playbackSourceKey,offlineUrl:url,ready:true});
@@ -308,11 +330,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         const timeout=window.setTimeout(()=>complete(),navigator.onLine?80:700);
         void getOfflineMedia(file.id).then(record=>complete(record)).catch(()=>complete());
         return()=>{disposed=true;window.clearTimeout(timeout);if(objectUrl)URL.revokeObjectURL(objectUrl)};
-    },[file.id,file.stream_url,file.offlineBlob,playbackSourceKey]);
+    },[file.id,file.stream_url,file.offlineBlob,playbackSourceKey,publicPlayback]);
 
     // Fetch fresh file details to get latest progress
-    const { data: extendedFile } = useFile(file.id, !file.offlineBlob && !file.stream_url.startsWith('blob:') && navigator.onLine);
-    const readOnlyWorkspace = Boolean(localStorage.getItem('komod-active-workspace')) && localStorage.getItem('komod-active-workspace-permission') === 'read';
+    const { data: libraryFile } = useFile(file.id, !publicPlayback && !file.offlineBlob && !file.stream_url.startsWith('blob:') && navigator.onLine);
+    const extendedFile = publicPlayback ? undefined : libraryFile;
+    const readOnlyWorkspace = publicPlayback || Boolean(localStorage.getItem('komod-active-workspace')) && localStorage.getItem('komod-active-workspace-permission') === 'read';
     const { mutate: updateProgress } = useUpdateProgress();
 
     const isVideo = file.file_type === 'video';
@@ -435,7 +458,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     useEffect(() => {
         if (!videoHidden || audioOnly || !playbackSourceReady || audioVariantFailed.current) return;
-        if (offlineStreamUrl || file.stream_url.startsWith('blob:')) return;
+        if (publicPlayback || offlineStreamUrl || file.stream_url.startsWith('blob:')) return;
         if (audioVariantUrl) {
             rememberAudioSwitch();
             setAudioOnly(true);
@@ -454,7 +477,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 // The existing video stream keeps playing with its picture hidden.
             });
         return () => abort.abort();
-    }, [isVideo, videoHidden, audioOnly, playbackSourceReady, audioVariantUrl, offlineStreamUrl, file.id, file.stream_url]);
+    }, [isVideo, videoHidden, audioOnly, playbackSourceReady, audioVariantUrl, offlineStreamUrl, file.id, file.stream_url, publicPlayback]);
 
     const prepareCompatibleVideo = useCallback(async () => {
         if (!isVideo || compatibilityAttempted.current || offlineStreamUrl) return;
@@ -539,6 +562,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     // Save progress periodically
     useEffect(() => {
+        if (publicPlayback) return;
         const interval = setInterval(() => {
             if (isPlaying && videoRef.current && !error) {
                 updateProgress({
@@ -550,16 +574,16 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }, 10000); // Save every 10s
 
         return () => clearInterval(interval);
-    }, [isPlaying, file.id, error, updateProgress]);
+    }, [isPlaying, file.id, error, updateProgress, publicPlayback]);
 
     // Save on close/pause
     const saveProgress = useCallback((media=videoRef.current) => {
-        if (media && !error && Number.isFinite(media.duration) && media.currentTime > 0) {
+        if (!publicPlayback && media && !error && Number.isFinite(media.duration) && media.currentTime > 0) {
             if (!media.ended && media.currentTime < media.duration*.95) writePlaybackCheckpoint(media.currentTime,true);
             else try { localStorage.removeItem(playbackCheckpointKey); } catch { /* storage unavailable */ }
             updateProgress({fileId: file.id, position: Math.floor(media.currentTime), duration: media.duration});
         }
-    }, [file.id, error, updateProgress,writePlaybackCheckpoint,playbackCheckpointKey]);
+    }, [file.id, error, updateProgress,writePlaybackCheckpoint,playbackCheckpointKey,publicPlayback]);
 
     // Capture this entry's element. By cleanup the ref may already point at its successor.
     useEffect(() => {
@@ -699,7 +723,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
     }, [showSpeedMenu,showSleepMenu,isVideo,portraitScreen]);
 
     const caption = useVisibleCaption(localQueue?.[queueIndex]?._packCaption || file._packCaption || (extendedFile?.id === file.id ? extendedFile.description : file.description))?.trim();
-    const { data: audioInfo, isFetching: fetchingArtist, isError: textError, refetch: retryAudio } = useAudioInfo(file,showCaption&&!isVideo);
+    const { data: audioInfo, isFetching: fetchingArtist, isError: textError, refetch: retryAudio } = useAudioInfo(publicPlayback ? null : file,showCaption&&!isVideo);
     const [editingText,setEditingText]=useState<'lyrics'|'search'|'caption'|null>(null);
     useEffect(()=>setEditingText(null),[playbackEntryKey,isMinimized,showCaption]);
     const artist = (extendedFile?.id===file.id&&extendedFile.artist!==undefined?extendedFile.artist:file.artist)?.trim() || audioInfo?.artist?.trim();
@@ -722,7 +746,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
         return text;
     },[audioInfo?.lyrics,file.id,file.is_hidden,duration,showCaption,isVideo,transcripts]);
-    const hasText = !isVideo || Boolean(caption);
+    const hasText = !publicPlayback && (!isVideo || Boolean(caption));
     const textLabel = isVideo ? 'توضیحات ویدیو' : lyrics ? (caption && caption !== lyrics ? 'متن آهنگ و کپشن' : 'متن آهنگ') : caption ? 'توضیحات آهنگ' : 'متن آهنگ و کپشن';
     useLayoutEffect(() => {
         const media = videoRef.current;
@@ -894,8 +918,8 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             videoRef.current.volume = volume;
             videoRef.current.muted = isMuted;
             const resumeKey = `komod-player-resume-${file.id}`;
-            const resumeAt = Number(sessionStorage.getItem(resumeKey) || 0);
-            sessionStorage.removeItem(resumeKey);
+            const resumeAt = publicPlayback ? 0 : Number(sessionStorage.getItem(resumeKey) || 0);
+            if (!publicPlayback) sessionStorage.removeItem(resumeKey);
             if (completedFiles.current.has(file.id) && !audioSwitch.current) {
                 sourceResumePosition.current = 0;
                 videoRef.current.currentTime = 0;
@@ -1019,7 +1043,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         setIsLoading(false);
         setIsPlaying(false);
 
-        if (!offlineStreamUrl) {
+        if (!publicPlayback && !offlineStreamUrl) {
             try {
                 await api.get(`/files/${file.id}`);
             } catch (requestError) {
@@ -1045,7 +1069,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         if (code === 2 || (!offlineStreamUrl && !navigator.onLine)) {
             setError('connection');
         } else if (code === 3 || code === 4) {
-            if (isVideo && !compatibleVideoUrl && !offlineStreamUrl && !compatibilityAttempted.current) {
+            if (!publicPlayback && isVideo && !compatibleVideoUrl && !offlineStreamUrl && !compatibilityAttempted.current) {
                 void prepareCompatibleVideo();
                 return;
             }
@@ -1064,7 +1088,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         sourceResumePosition.current = 0;
         media.currentTime = time;
         setCurrentTime(time);
-        if (time < 1) {
+        if (!publicPlayback && time < 1) {
             localStorage.removeItem(playbackCheckpointKey);
             if (duration) updateProgress({fileId: file.id, position: 0, duration});
         } else writePlaybackCheckpoint(time, true);
@@ -1238,7 +1262,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         }
         // Music controls stay visible. Hiding transport controls on every tap is
         // useful for video, but makes an audio player feel broken.
-        if (!isVideo) return;
+        if (!isVideo || (publicPlayback && !isPlaying)) return;
         if (showVolumePopover || showSpeedMenu || showSleepMenu || showMoreMenu) return;
         hideControlsTimeout.current = setTimeout(() => {
             if (!isMinimized) {
@@ -1246,7 +1270,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                 setShowSpeedMenu(false);
             }
         }, 3000);
-    }, [controlsLocked, isMinimized, isVideo, showSleepMenu, showSpeedMenu, showMoreMenu, showVolumePopover]);
+    }, [publicPlayback, isPlaying, controlsLocked, isMinimized, isVideo, showSleepMenu, showSpeedMenu, showMoreMenu, showVolumePopover]);
 
     const toggleVideoControls = useCallback(() => {
         if (hideControlsTimeout.current) clearTimeout(hideControlsTimeout.current);
@@ -1406,7 +1430,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         : undefined;
     const queuePosition = hasQueue && queueIndex >= 0 ? queueIndex + 1 : 1;
     const queueLength = hasQueue ? playQueue.length : 1;
-    const token = localStorage.getItem('access_token');
+    const token = publicPlayback ? null : localStorage.getItem('access_token');
 
     const getAbsoluteUrl = (url: string) => {
         if (!url) return '';
@@ -1416,9 +1440,9 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
 
     const selectedStreamUrl = audioOnly && audioVariantUrl ? audioVariantUrl : (offlineStreamUrl||compatibleVideoUrl||file.stream_url);
     const isOfflineSource = selectedStreamUrl.startsWith('blob:');
-    const relativeStreamUrl = isOfflineSource ? selectedStreamUrl : `${selectedStreamUrl}${selectedStreamUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token || '')}&retry=${streamRetry}${economy ? '&economy=1' : ''}`;
-    const primaryStream = isOfflineSource ? relativeStreamUrl : getAbsoluteUrl(relativeStreamUrl);
-    const backup = primaryStream.startsWith(location.origin + '/api/stream/') && /^\/api\/stream\/\d+(?:\/(?:audio|compatible))?$/.test(new URL(primaryStream).pathname) ? backupOrigin(location.origin) : '';
+    const relativeStreamUrl = publicPlayback || isOfflineSource ? selectedStreamUrl : `${selectedStreamUrl}${selectedStreamUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token || '')}&retry=${streamRetry}${economy ? '&economy=1' : ''}`;
+    const primaryStream = publicPlayback || isOfflineSource ? relativeStreamUrl : getAbsoluteUrl(relativeStreamUrl);
+    const backup = !publicPlayback && primaryStream.startsWith(location.origin + '/api/stream/') && /^\/api\/stream\/\d+(?:\/(?:audio|compatible))?$/.test(new URL(primaryStream).pathname) ? backupOrigin(location.origin) : '';
     const authorizedStreamUrl = backup && alternateEntry === playbackEntryKey ? backup + primaryStream.slice(location.origin.length) : primaryStream;
     const externalUrl = publicUrl || authorizedStreamUrl;
 
@@ -1434,7 +1458,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
         right: hasQueue && previous !== null ? playPrevious : undefined,
         up: restoreFromMinimized,
     });
-    const upcoming=next===null?null:playQueue[next];
+    const upcoming=publicPlayback||next===null?null:playQueue[next];
     const upcomingId=!economy&&!isVideo&&isPlaying&&upcoming?.file_type==='audio'&&!upcoming.is_hidden&&
         !upcoming.offlineBlob&&!upcoming.stream_url.startsWith('blob:')?upcoming.id:0;
     useEffect(()=>{
@@ -1534,7 +1558,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             loop={repeatMode === 'one' && sleepMode !== 'track' && sleepMode !== 'end'}
             controls={false}
             playsInline
-            preload={playbackSourceReady ? economy ? 'metadata' : 'auto' : 'none'}
+            preload={playbackSourceReady ? publicPlayback || economy ? 'metadata' : 'auto' : 'none'}
         />
     ) : (
         <audio
@@ -1551,7 +1575,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             onError={handleError}
             onEnded={handleEnded}
             loop={repeatMode === 'one' && sleepMode !== 'track' && sleepMode !== 'end'}
-            preload={playbackSourceReady ? economy ? 'metadata' : 'auto' : 'none'}
+            preload={playbackSourceReady ? publicPlayback || economy ? 'metadata' : 'auto' : 'none'}
         />
     );
 
@@ -1823,7 +1847,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                     <Maximize />{fullscreenActive ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
                 </button>}
             </>}
-            <button onClick={() => {setShowMoreMenu(false); downloadCurrentFile();}}><Download />دانلود فایل</button>
+            {!publicPlayback && <button onClick={() => {setShowMoreMenu(false); downloadCurrentFile();}}><Download />دانلود فایل</button>}
         </div>
         {!inline && <div className="komod-menu-group" role="group" aria-label="حذف">
             {queueSource === 'playlist' && file._playlistItemId && <button className="komod-danger" onClick={removeCurrentPlaylistItem}><Trash2 />حذف از پلی‌لیست</button>}
@@ -1882,6 +1906,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
             data-rotated={rotateStage || undefined}
             data-media-kind={isVideo ? 'video' : 'audio'}
             data-inline={compactInline ? 'true' : 'false'}
+            data-public-player={publicPlayback || undefined}
             data-embedded={inline ? 'true' : 'false'}
             data-fullscreen={isFullscreen ? 'true' : 'false'}
             data-audio-surface={!isVideo || audioOnly || videoHidden ? 'true' : 'false'}
@@ -1940,11 +1965,12 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                     sourceResumePosition.current = Math.max(sourceResumePosition.current, currentTime || readPlaybackCheckpoint());
                                     userPausedEntryRef.current = null;
                                     compatibilityAttempted.current = false;
+                                    if (publicPlayback) restoredPausedSession.current = false;
                                     setStreamRetry(Date.now());
                                     setIsLoading(true);
                                     setError(null);
                                 }}><RotateCw aria-hidden="true" className="h-4 w-4" />تلاش دوباره</button>
-                            <div className="mt-2 flex flex-wrap justify-center gap-x-3 text-xs">
+                            {!publicPlayback && <div className="mt-2 flex flex-wrap justify-center gap-x-3 text-xs">
                                 <button type="button" className="inline-flex min-h-9 items-center gap-1 text-dark-300 hover:text-white" onClick={downloadCurrentFile}><Download aria-hidden="true" className="h-4 w-4" />دانلود</button>
                                 <button type="button" className="inline-flex min-h-9 items-center gap-1 text-dark-300 hover:text-white"
                                     onClick={async () => {
@@ -1952,7 +1978,7 @@ function MediaPlayerContent({ file, onClose, isMinimized, restored = false, setM
                                         catch { addToast('کپی پیوند انجام نشد.', 'error'); }
                                     }}><Copy aria-hidden="true" className="h-4 w-4" />کپی پیوند</button>
                                 {!inline && <button type="button" className="min-h-9 px-1 text-dark-300 hover:text-white" onClick={onClose}>بستن</button>}
-                            </div>
+                            </div>}
                         </>}
                         {!inline && (error === 'missing' || error === 'signIn' || error === 'forbidden') &&
                             <button type="button" className="btn-secondary mt-3 min-h-10 px-4" onClick={onClose}>بستن</button>}

@@ -28,6 +28,7 @@ from . import telegram, speech_review
 from .routers.folders import ensure_default_folder, resolve_incoming_folder
 from .database import async_session
 from .models import User, File, Folder, LoginCode, Playlist, PlaylistItem, BotUserState, TelegramDestination, TelegramGroupSettings, GroupCabinet, GroupCabinetItem, GroupCabinetMember, AppSetting, ProcessingJob
+from .authorized_users import allow_telegram_user
 from .config import get_settings
 from .auth import create_recipient_delivery_token, create_short_link_token, create_telegram_login_token, verify_recipient_delivery_token
 from .services import escape_like, select_best_thumbnail, telegram_text_with_links, unreferenced_audio_variant_messages, unreferenced_storage_messages
@@ -2410,7 +2411,25 @@ async def help_command(client, message: Message):
     """Show help message."""
     await load_user_ui_state(message.from_user.id)
     await set_current_drawer(message.from_user.id, None)
-    await reply_to_request(message, **help_view())
+    help_message = help_view()
+    if message.from_user.id in settings.admin_users:
+        help_message["text"] += "\n\nافزودن کاربر مجاز با شناسهٔ عددی تلگرام\n/adduser 123456789"
+    await reply_to_request(message, **help_message)
+
+
+@tg_client.on_message(filters.command("adduser") & filters.private)
+async def add_user_command(client, message: Message):
+    if not message.from_user or message.from_user.id not in settings.admin_users:
+        await reply_to_request(message, "فقط مدیر می‌تواند کاربر اضافه کند.")
+        return
+    raw = message.command[1] if len(message.command) == 2 else ""
+    if not raw.isdecimal() or len(raw) > 16 or not 0 < int(raw) < 2**53:
+        await reply_to_request(message, "شناسهٔ عددی تلگرام را به این شکل بفرست\n/adduser 123456789")
+        return
+    async with async_session() as db:
+        await allow_telegram_user(db, int(raw))
+    await reply_to_request(message, f"دسترسی کاربر {int(raw)} به ربات فعال شد.")
+
 
 
 async def speech_destination(message, user, options):

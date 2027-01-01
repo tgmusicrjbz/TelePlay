@@ -12,12 +12,25 @@ from ..database import get_db
 from ..models import File, Folder, TelegramDestination, User
 from ..schemas import FolderResponse, FolderUpdate
 from . import accounts, delivery, files, folders, packs, streaming, stt, tts
-from .remote_keys import remote_user
+from .remote_keys import consume, remote_user
+
+
+async def authorize_operation(request: Request, user: User = Depends(get_current_user),
+                              db: AsyncSession = Depends(get_db)):
+    endpoint = request.scope["endpoint"]
+    if endpoint in (synthesize, transcribe, submit_link):
+        # These operations reserve multiple permissions together after body validation.
+        return
+    scope = OPERATIONS.get(endpoint)
+    if not scope:
+        raise HTTPException(403, "این عملیات برای API فعال نیست.")
+    await consume(db, user, scope, count=endpoint not in JOB_CONTROLS)
+
 
 api = FastAPI(
     title="Komod Remote API", version="1.0.0", docs_url=None, redoc_url=None,
     description="Send the personal API key in Authorization: Bearer <key>. Use the numeric id of a file as file_id.",
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(authorize_operation)],
 )
 # Isolate these credentials from session, administration and key management routes.
 api.dependency_overrides[get_current_user] = remote_user
@@ -26,9 +39,9 @@ api.state.limiter = limiter
 api.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
-def expose(router: APIRouter, *handlers, dependencies=None) -> None:
+def expose(router: APIRouter, dependencies=None) -> None:
     """Preserve existing validation, response models, dependencies and route order."""
-    selected = [route for route in router.routes if route.endpoint in handlers]
+    selected = [route for route in router.routes if route.endpoint in OPERATIONS]
     api.include_router(APIRouter(routes=selected), dependencies=dependencies)
 
 
@@ -68,6 +81,12 @@ async def synthesize(
         raise HTTPException(422, "فقط یکی از text یا file_id را وارد کن.")
     if payload.destination_id is not None and payload.output_mode == "preview":
         raise HTTPException(422, "برای پیش‌نمایش نمی‌توان مقصد تلگرام تعیین کرد.")
+    scopes = ["tts"]
+    if payload.output_mode != "preview":
+        scopes.append("send")
+    if payload.file_id is not None:
+        scopes.append("read")
+    await consume(db, user, *scopes)
     content = payload.text
     if payload.file_id is not None:
         preview = await files.get_text_preview(payload.file_id, db, user, request)
@@ -100,6 +119,7 @@ async def transcribe(
     payload: TranscriptionRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     """Transcribe a saved audio or video file."""
+    await consume(db, user, "stt", *(["send"] if payload.destination_id else []))
     await require_owned_file(payload.file_id, user, db)
     chat_id = await output_chat(db, user, payload.destination_id)
     return await stt.enqueue_stt_job(payload, user, db, output_chat_id=chat_id)
@@ -159,6 +179,12 @@ async def submit_link(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     """Import a YouTube, Instagram, Pinterest or Castbox URL."""
+    scopes = ["links"]
+    if payload.destination_ids or payload.send_to_telegram:
+        scopes.append("send")
+    if payload.new_folder_name and payload.new_folder_name.strip():
+        scopes.append("edit")
+    await consume(db, user, *scopes)
     if payload.destination_ids:
         await validate_destinations(db, user, payload.destination_ids)
         payload.send_to_telegram = True
@@ -202,25 +228,42 @@ async def remove_folder(
     return await folders.delete_folder(folder_id, False, None, db, user, request)
 
 
-expose(streaming.router, streaming.stream_file, streaming.get_thumbnail,
-       streaming.stream_audio_variant, streaming.stream_compatible_video,
-       dependencies=[Depends(require_owned_file)])
-expose(files.router,
-       files.upload_file, files.list_files, files.get_file, files.update_file, files.delete_file,
-       files.get_text_preview, files.update_text_content, files.update_file_description,
-       files.import_link_status, files.import_link_queue, files.cancel_import_link,
-       files.toggle_import_link_pause, files.import_link_metadata)
-expose(folders.router, folders.list_folders, folders.get_folder_tree, folders.get_folder,
-       folders.create_folder)
-expose(packs.router, packs.list_packs, packs.get_pack, packs.create_pack, packs.update_pack,
-       packs.delete_pack, packs.add_pack_items, packs.remove_pack_item, packs.remove_pack_items,
-       packs.reorder_pack, packs.update_pack_caption)
-expose(tts.router, tts.get_tts_settings, tts.update_tts_settings,
-       tts.control_tts_job, tts.get_tts_job_audio)
-expose(stt.router, stt.list_stt_jobs, stt.cancel_stt_job,
-       stt.create_refine_job, stt.get_refine_job)
-expose(delivery.router, delivery.list_destinations, delivery.create_destination,
-       delivery.update_destination, delivery.delete_destination)
-expose(accounts.router, accounts.get_account_preferences, accounts.update_account_preferences,
-       accounts.get_bot_upload_drawer, accounts.update_bot_upload_drawer, accounts.get_tag_settings,
-       accounts.update_tag_settings, accounts.get_saved_filters, accounts.update_saved_filters)
+# Use the actual selected handler so aliases, path parameters and trailing slashes
+# cannot change the permission applied to a request.
+OPERATIONS = {
+    handler: scope
+    for scope, handlers in {
+        "read": (files.list_files, files.get_file, files.get_text_preview, folders.list_folders,
+                 folders.get_folder_tree, folders.get_folder, packs.list_packs, packs.get_pack),
+        "stream": (streaming.stream_file, streaming.get_thumbnail, streaming.stream_audio_variant,
+                   streaming.stream_compatible_video),
+        "upload": (files.upload_file,),
+        "edit": (files.update_file, files.update_text_content, files.update_file_description,
+                 folders.create_folder, edit_folder, packs.create_pack, packs.update_pack,
+                 packs.add_pack_items, packs.remove_pack_item, packs.remove_pack_items,
+                 packs.reorder_pack, packs.update_pack_caption),
+        "delete": (files.delete_file, remove_folder, packs.delete_pack),
+        "links": (files.import_link_status, files.import_link_queue, files.cancel_import_link,
+                  files.toggle_import_link_pause, files.import_link_metadata),
+        "tts": (speech_jobs, speech_status, tts.control_tts_job, tts.get_tts_job_audio),
+        "stt": (transcription_status, stt.list_stt_jobs, stt.cancel_stt_job),
+        "refine": (stt.create_refine_job, stt.get_refine_job),
+        "send": (send_files,),
+        "destinations": (delivery.list_destinations, delivery.create_destination,
+                         delivery.update_destination, delivery.delete_destination),
+        "settings": (tts.get_tts_settings, tts.update_tts_settings, accounts.get_account_preferences,
+                     accounts.update_account_preferences, accounts.get_bot_upload_drawer,
+                     accounts.update_bot_upload_drawer, accounts.get_tag_settings,
+                     accounts.update_tag_settings, accounts.get_saved_filters, accounts.update_saved_filters),
+    }.items()
+    for handler in handlers
+}
+JOB_CONTROLS = {
+    files.import_link_status, files.import_link_queue, files.cancel_import_link, files.toggle_import_link_pause,
+    speech_jobs, speech_status, tts.control_tts_job, tts.get_tts_job_audio,
+    transcription_status, stt.list_stt_jobs, stt.cancel_stt_job, stt.get_refine_job,
+}
+
+expose(streaming.router, dependencies=[Depends(require_owned_file)])
+for router in (files.router, folders.router, packs.router, tts.router, stt.router, delivery.router, accounts.router):
+    expose(router)

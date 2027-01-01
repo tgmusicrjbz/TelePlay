@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 from .models import File, WatchProgress, Folder, Playlist
 from .json_fields import load_json_array
 
-remote_library = ContextVar("remote_library", default=False)
+remote_library: ContextVar[str | None] = ContextVar("remote_library", default=None)
 
 
 def media_url(file_id: int, user_id: int, suffix: str = "") -> str:
@@ -115,7 +115,8 @@ def add_urls_to_file(file: File) -> dict:
         "last_pos": file.watch_progress[0].position if file.watch_progress else 0,
     }
     
-    if file.public_hash:
+    # A public URL would let a restricted key skip the stream permission and quota.
+    if file.public_hash and remote_library.get() != "restricted":
         data["public_hash"] = file.public_hash
         data["public_stream_url"] = f"/api/stream/s/{file.public_hash}"
         

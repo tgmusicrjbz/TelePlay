@@ -1,70 +1,74 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PublicMediaPlayer } from './PublicSharePage';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { api } from '../lib/api';
+import { PublicMediaPlayer } from './MediaPlayer';
 
-const info = {
-    file_name: 'نمونه.mp4', file_type: 'video' as const, file_size: 1024,
-    password_required: false, allow_download: true,
-};
+function renderPlayer(kind: 'audio'|'video' = 'video') {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLMediaElement.prototype,'pause').mockImplementation(()=>{});
+    vi.spyOn(HTMLMediaElement.prototype,'play').mockResolvedValue();
+    const info = { file_name:'نمونه.mp4', file_type:kind, file_size:1024 };
+    return render(<QueryClientProvider client={new QueryClient()}>
+        <PublicMediaPlayer info={info} streamUrl="/api/stream/s/share?access_token=public"/>
+    </QueryClientProvider>);
+}
 
-afterEach(() => {
-    vi.useRealTimers();
+afterEach(()=>{
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    localStorage.clear();
 });
 
-describe('PublicMediaPlayer', () => {
-    it('offers audio-only playback without replacing the media element', () => {
-        const {container} = render(<PublicMediaPlayer info={info} streamUrl="/video.mp4"/>);
-        fireEvent.click(screen.getByTitle('فقط صدا'));
-        expect(screen.getByText('حالت فقط صدا')).toBeInTheDocument();
-        expect(container.querySelector('video')).toHaveClass('invisible');
-        expect(screen.getByTitle('بازگشت به ویدیو')).toBeInTheDocument();
-    });
+it.each(['audio','video'] as const)('uses only the public %s source and keeps private actions out',kind=>{
+    localStorage.setItem('access_token','private');
+    const get=vi.spyOn(api,'get');
+    const post=vi.spyOn(api,'post');
+    const view=renderPlayer(kind);
+    const media=view.container.querySelector<HTMLMediaElement>(kind)!;
+    expect(media.closest('.komod-player')).toHaveAttribute('data-public-player','true');
+    expect(media.getAttribute('src')).toBe('/api/stream/s/share?access_token=public');
+    expect(media.play).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByTitle('گزینه‌های بیشتر')[0]);
+    expect(screen.queryByText('دانلود فایل')).toBeNull();
+    expect(screen.queryByText('افزودن به پلی‌لیست')).toBeNull();
+    expect(screen.queryByText('حذف از کمد')).toBeNull();
+    if (kind==='video') {
+        fireEvent.click(screen.getByText('فقط صدا'));
+        expect(media).toHaveClass('invisible');
+        expect(view.container.querySelector('video')).toBe(media);
+    }
+    Object.defineProperty(media,'duration',{value:60});
+    media.currentTime=15;
+    fireEvent.timeUpdate(media);
+    view.unmount();
+    expect(get).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(Object.keys(localStorage).some(key=>key.startsWith('komod-playback-position'))).toBe(false);
+});
 
-    it('hides video controls shortly after interaction stops', () => {
-        vi.useFakeTimers();
-        const {container} = render(<PublicMediaPlayer info={info} streamUrl="/video.mp4"/>);
-        const overlay = container.querySelector('[data-player-tools]')?.parentElement;
-        expect(overlay).toHaveClass('opacity-100');
-        act(() => vi.advanceTimersByTime(2300));
-        expect(overlay).toHaveClass('opacity-0');
-        fireEvent.pointerMove(container.firstElementChild as Element);
-        expect(overlay).toHaveClass('opacity-100');
-    });
+it('uses the app speed controls and starts on explicit play',()=>{
+    const view=renderPlayer();
+    const media=view.container.querySelector('video')!;
+    fireEvent.click(screen.getAllByTitle('پخش')[0]);
+    expect(media.play).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getAllByTitle('سرعت پخش')[0]);
+    fireEvent.change(screen.getByRole('slider',{name:'سرعت پخش'}),{target:{value:'80'}});
+    expect(media.playbackRate).toBe(2);
+    view.unmount();
+});
 
-    it('cycles through horizontal and vertical orientation controls', () => {
-        render(<PublicMediaPlayer info={info} streamUrl="/video.mp4"/>);
-        fireEvent.click(screen.getByTitle('چرخش خودکار؛ بعدی افقی'));
-        expect(screen.getByTitle('قفل افقی؛ بعدی عمودی')).toBeInTheDocument();
-        fireEvent.click(screen.getByTitle('قفل افقی؛ بعدی عمودی'));
-        expect(screen.getByTitle('قفل عمودی؛ بعدی خودکار')).toBeInTheDocument();
-    });
-
-    it('dismisses the public speed sheet from its handle and preserves slider drags', () => {
-        vi.stubGlobal('innerWidth',390);
-        render(<PublicMediaPlayer info={info} streamUrl="/video.mp4"/>);
-        fireEvent.click(screen.getByTitle('سرعت پخش'));
-        const menu = screen.getByRole('menu',{name:'سرعت پخش'});
-        const pull = (node: HTMLElement) => {
-            const at = (clientY: number) => ({touches:[{identifier:2,clientX:100,clientY}]});
-            fireEvent.touchStart(node,at(200));
-            fireEvent.touchMove(node,at(310));
-            fireEvent.touchEnd(node,{touches:[]});
-        };
-        pull(screen.getByRole('slider',{name:'تنظیم سرعت پخش'}));
-        expect(menu).toBeInTheDocument();
-        pull(menu);
-        expect(menu).not.toBeInTheDocument();
-    });
-
-    it('shows unclipped speed options and applies double speed to the media element', () => {
-        const {container}=render(<PublicMediaPlayer info={info} streamUrl="/video.mp4"/>);
-        fireEvent.click(screen.getByTitle('سرعت پخش'));
-        const menu=screen.getByRole('menu',{name:'سرعت پخش'});
-        expect(menu).toHaveAttribute('data-speed-menu');
-        expect(menu.closest('[data-player-tools]')).toBeNull();
-        fireEvent.click(screen.getByRole('menuitemradio',{name:'2×'}));
-        expect((container.querySelector('video') as HTMLVideoElement).playbackRate).toBe(2);
-        expect(screen.getByTitle('سرعت پخش')).toHaveTextContent('2×');
-    });
+it('does not request a private fallback on a public playback error',()=>{
+    const get=vi.spyOn(api,'get');
+    const post=vi.spyOn(api,'post');
+    const view=renderPlayer();
+    const media=view.container.querySelector('video')!;
+    Object.defineProperty(media,'error',{value:{code:4}});
+    fireEvent.error(media);
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByText('دانلود')).toBeNull();
+    expect(screen.queryByText('کپی پیوند')).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    view.unmount();
 });

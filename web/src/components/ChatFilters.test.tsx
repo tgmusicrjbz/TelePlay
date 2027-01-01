@@ -5,13 +5,15 @@ import { api, type Pack } from '../lib/api';
 import PackChat from './PackChat';
 import CustomSelect from './CustomSelect';
 
-it('keeps the selected layout and check mark inside the left viewport edge',()=>{
-    const view=render(<CustomSelect ariaLabel="تنظیم نما" menuMinWidth={176} value="compact"
+it('matches the layout menu to the trigger without a check mark',()=>{
+    const view=render(<CustomSelect ariaLabel="تنظیم نما" showCheck={false} value="compact"
         onChange={vi.fn()} options={[{value:'compact',label:'فشرده'}]}/>);
     const trigger=view.getByRole('button');
     trigger.parentElement!.getBoundingClientRect=()=>new DOMRect(8,100,128,44);
     fireEvent.click(trigger);
     const menu=view.getByRole('listbox').parentElement!;
+    expect(menu.style.width).toBe('128px');
+    expect(view.getByRole('option',{selected:true}).querySelector('svg')).toBeNull();
     expect(window.innerWidth-parseFloat(menu.style.right)-parseFloat(menu.style.width)).toBe(8);
     expect(view.getByRole('option',{selected:true})).toHaveTextContent('فشرده');
     view.unmount();

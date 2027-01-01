@@ -362,7 +362,7 @@ async def get_current_user(
         "/api/files/play-history",
         "/api/files/offline-manifest",
     }
-    if request and request.url.path not in private_identity_paths and not request.url.path.startswith(("/api/auth", "/api/admin", "/api/accounts")):
+    if request and request.url.path not in private_identity_paths and not request.url.path.startswith(("/api/auth", "/api/admin", "/api/accounts", "/api/automation/")):
         workspace_raw = request.headers.get("X-Workspace-User") or request.query_params.get("workspace")
         if workspace_raw:
             try:

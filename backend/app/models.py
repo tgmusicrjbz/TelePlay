@@ -89,6 +89,18 @@ class LinkAutomationKey(Base):
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
 
+class RemoteApiGrant(Base):
+    """A disabled grant retains today's usage across key and permission changes."""
+    __tablename__ = "remote_api_grants"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    daily_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+    usage_date: Mapped[Optional[date]] = mapped_column(Date)
+    used_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
 class RemoteApiKey(Base):
     """Personal library automation credential, invalidated on global logout."""
     __tablename__ = "remote_api_keys"

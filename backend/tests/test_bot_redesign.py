@@ -216,6 +216,30 @@ class BotRedesignTests(unittest.IsolatedAsyncioTestCase):
         self.cb.data = data
         await self.bot.handle_callback(self.client, self.cb)
 
+    async def test_admin_can_allow_a_telegram_id(self):
+        msg = Obj(from_user=self.user, command=["adduser", "۲۲۲"])
+        with patch.object(self.bot.settings, "admin_users_str", "333"), \
+                patch.object(self.bot, "reply_to_request", AsyncMock()), patch.object(telegram, "tg_client", None):
+            await self.bot.add_user_command(self.client, msg)
+            async with self.sessions() as db:
+                self.assertIsNone(await db.scalar(select(User).where(User.telegram_id == 222)))
+            msg.from_user = Obj(id=333)
+            await self.bot.add_user_command(self.client, msg)
+            async with self.sessions() as db:
+                user = await db.scalar(select(User).where(User.telegram_id == 222))
+                self.assertTrue(user.is_active)
+                user.is_active = False
+                user.display_name = "alias"
+                await db.commit()
+            await self.bot.add_user_command(self.client, msg)
+            async with self.sessions() as db:
+                user = await db.scalar(select(User).where(User.telegram_id == 222))
+                self.assertTrue(user.is_active)
+                self.assertEqual(user.display_name, "alias")
+            update = Obj(from_user=Obj(id=222), command=["start"], stop_propagation=Mock())
+            await self.bot.check_auth(self.client, update)
+            update.stop_propagation.assert_not_called()
+
     async def test_minimal_home_tools_settings_and_inbox(self):
         await self.press("home")
         markup = self.msg.edit.await_args.kwargs["reply_markup"]
