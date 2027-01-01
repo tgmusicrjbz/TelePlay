@@ -3,8 +3,9 @@ import { backupOrigin, constrainedNetwork } from '../lib/networkQuality';
 import {miniDefault} from '../lib/visualDefaults';
 import LyricsEditor from './LyricsEditor';
 import { alignWithTranscript } from '../lib/alignTranscript';
+import {isMediaSwipe} from '../lib/mediaSwipe';
 import {collapsePlayer,playerFrame} from '../lib/playerMotion';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useChatMedia, stepChatMedia, openChatMedia } from '../lib/chatMedia';
 import { Loader2, Pencil, Rewind } from 'lucide-react';
 import './player-viewport.css';
@@ -118,15 +119,16 @@ interface MediaPlayerContentProps {
     inline?: boolean;
     publicPlayback?: boolean;
     localQueue?:TelegramFile[];
-    move?:(id:number)=>void;
+    move?:(id:number,vertical?:boolean)=>void;
+    onPackSwipe?:(step:1|-1)=>void;
     inlineExpanded?: boolean;
     minimizedReader?: TelegramFile | null;
     onRestoreReader?: () => void;
     onCloseReader?: () => void;
 }
 
-export function InlineMediaPlayer({ file, expanded = false, queue, move }: { file: TelegramFile; expanded?: boolean; queue?:TelegramFile[];move?:(id:number)=>void }) {
-    return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline localQueue={queue} move={move} inlineExpanded={expanded} />;
+export function InlineMediaPlayer({ file, expanded = false, queue, move, onPackSwipe }: Pick<MediaPlayerContentProps,'file'|'move'|'onPackSwipe'> & {expanded?:boolean;queue?:TelegramFile[]}) {
+    return <MediaPlayerContent file={file} onClose={() => undefined} isMinimized={false} setMinimized={() => undefined} inline localQueue={queue} move={move} onPackSwipe={onPackSwipe} inlineExpanded={expanded} />;
 }
 
 // Public links have no private file identity. Use only the URL supplied by the
@@ -148,16 +150,16 @@ export function PublicMediaPlayer({info, streamUrl, autoStart=false}: {
     </div>;
 }
 
-function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, restored = false, setMinimized, inline = false, localQueue, move, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
+function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, restored = false, setMinimized, inline = false, localQueue, move, onPackSwipe, inlineExpanded = false, minimizedReader = null, onRestoreReader, onCloseReader }: MediaPlayerContentProps) {
     const queryClient = useQueryClient();
     const deleteFile = useDeleteFile();
     const removePlaylistItem = useRemovePlaylistItem();
     const { playQueue:globalQueue, queueIndex:globalIndex, queueSource, repeatMode, autoAdvance, playNext:globalNext, playPrevious:globalPrevious, shuffleQueue, setRepeatMode, setAutoAdvance, addToast } = useAppStore(useShallow(state=>({playQueue:state.playQueue,queueIndex:state.queueIndex,queueSource:state.queueSource,repeatMode:state.repeatMode,autoAdvance:state.autoAdvance,playNext:state.playNext,playPrevious:state.playPrevious,shuffleQueue:state.shuffleQueue,setRepeatMode:state.setRepeatMode,setAutoAdvance:state.setAutoAdvance,addToast:state.addToast})));
     const playQueue=localQueue??globalQueue;
     const queueIndex=localQueue?localQueue.findIndex(f=>f.id===file.id):globalIndex;
-    const pickLocal=useCallback((next:number|null)=>{
+    const pickLocal=useCallback((next:number|null,vertical=false)=>{
         if(next===null||!move||!localQueue?.[next])return false;
-        move(localQueue[next].id);
+        move(localQueue[next].id,vertical);
         return true;
     },[localQueue,move]);
     const playNext=useCallback(()=>localQueue?pickLocal(nextQueueIndex(localQueue.length,queueIndex,repeatMode)):globalNext(),[localQueue,pickLocal,queueIndex,repeatMode,globalNext]);
@@ -417,7 +419,7 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
         const next=neighbors[step];
         if (next >= 0) {
             if(chatIndex>=0)openChatMedia(gallery[next]);
-            else if(localQueue)pickLocal(next);
+            else if(localQueue)pickLocal(next,true);
             else useAppStore.getState().playQueueItem(next);
         } else if (motionEnabled()) {
             const plane = videoRef.current?.closest('.komod-media-plane');
@@ -832,6 +834,8 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
 
     const hasMinimizedReader = Boolean(minimizedReader);
     const badgeClass = `bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-2.5 h-14 ${hasMinimizedReader ? 'w-[17.25rem]' : 'w-[8.75rem]'} overflow-visible rounded-full border border-white/10 bg-dark-900/95 shadow-2xl backdrop-blur-xl md:bottom-3 md:left-3`;
+    const [docking,setDocking]=useState(false);
+    const dockTarget=useRef<HTMLDivElement>(null);
     const flight=useRef<Animation>();
     const restoreBounds=useRef<DOMRect>();
     const minimizeBounds=useRef<DOMRect>();
@@ -848,9 +852,9 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
             ],{duration:260,easing:'cubic-bezier(.23,1,.32,1)'});
         }else if(isMinimized&&minimizeBounds.current){
             minimizeBounds.current=undefined;
-            const target=chatDock?.firstElementChild??player;
-            // Keep the bar's CSS translateX(-50%) intact through the handoff.
-            if(motionEnabled())flight.current=target.animate?.([{opacity:.55},{opacity:1}],{duration:125,easing:'cubic-bezier(.23,1,.32,1)'});
+            if(!dockTarget.current&&motionEnabled()){
+                flight.current=player.animate?.([{opacity:.35},{opacity:1}],{duration:125,easing:'cubic-bezier(.23,1,.32,1)'});
+            }
         }
         return ()=>{flight.current?.cancel();flight.current=undefined};
     },[isMinimized,playbackEntryKey,chatDock]);
@@ -861,21 +865,39 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
         setMiniPlayerMode(mode);
         closePanels();
         if(typeof player.animate==='function'&&motionEnabled()){
-            // Measure with the same responsive CSS as the destination, including safe areas.
-            const probe=document.createElement('div');
-            probe.className=chatDock?'absolute inset-x-0 top-0 mx-auto h-16 max-w-3xl':'fixed mini-player '+(mode==='bar'?'mini-bar':badgeClass);
-            probe.style.visibility='hidden';
-            if(!chatDock&&mode==='badge'&&badgePosition)Object.assign(probe.style,{left:badgePosition.left+'px',top:badgePosition.top+'px',bottom:'auto'});
-            (chatDock??player.parentElement??document.body).appendChild(probe);
-            const bounds=probe.getBoundingClientRect();
-            probe.remove();
+            // Mount the final bar behind the full player before the first frame.
+            // This also joins the bottom dock while it is still covered.
+            const hasDock=Boolean(chatDock)||mode==='bar';
+            let bounds:DOMRect;
+            if(hasDock){
+                flushSync(()=>setDocking(true));
+                const target=dockTarget.current;
+                if(!target){setDocking(false);return}
+                bounds=target.getBoundingClientRect();
+            }else{
+                const probe=document.createElement('div');
+                probe.className='fixed mini-player '+badgeClass;
+                probe.dataset.miniPlayerMode='badge';
+                probe.style.visibility='hidden';
+                if(badgePosition)Object.assign(probe.style,{left:badgePosition.left+'px',top:badgePosition.top+'px',bottom:'auto'});
+                (player.parentElement??document.body).appendChild(probe);
+                bounds=probe.getBoundingClientRect();
+                probe.remove();
+            }
             minimizeBounds.current=bounds;
-            const animation=collapsePlayer(player,bounds,flight.current);
+            const animation=collapsePlayer(player,bounds,flight.current,hasDock);
             flight.current=animation;
-            try{await animation.finished}catch{minimizeBounds.current=undefined;return}
-            if(flight.current!==animation)return;
+            try{
+                await animation.finished;
+                if(flight.current!==animation)return;
+            }catch{
+                minimizeBounds.current=undefined;
+                setDocking(false);
+                return;
+            }
         }
         setMinimized(true);
+        setDocking(false);
         setLandscapeRequested(false);
         try { (window as Window & { Telegram?: { WebApp?: { exitFullscreen?: () => void } } }).Telegram?.WebApp?.exitFullscreen?.(); } catch { /* optional API */ }
         try {
@@ -1414,7 +1436,7 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
                 return;
             }
         } catch { sessionStorage.removeItem('komod-pack-preview-origin'); }
-        restoreBounds.current=(chatDock?.firstElementChild??containerRef.current)?.getBoundingClientRect();
+        restoreBounds.current=(dockTarget.current??containerRef.current)?.getBoundingClientRect();
         setMinimized(false);
     };
     const currentName = extendedFile?.id===file.id && extendedFile.file_unique_id===file.file_unique_id ? extendedFile.file_name : file.file_name;
@@ -1581,7 +1603,7 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
 
     // The compact player remains above the mobile navigation, but below menus and
     // modal sheets.  This keeps destructive/confirming actions fully tappable.
-    const swipe=useRef<{x:number;y:number}>();
+    const swipe=useRef<{x:number;y:number;time:number}>();
     const playerLayer = isMinimized ? 'z-[120]' : 'z-[240]';
     const compactMiniPlayer = isMinimized && !chatDock && miniPlayerMode === 'badge';
 
@@ -1889,15 +1911,12 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
     </div>;
 
     // Unified Render
-    return (
+    return (<>
         <div
             ref={containerRef}
             className={`${isMinimized ? 'mini-player' : 'video-player komod-player'} ${inline ? 'relative h-full w-full overflow-hidden bg-black' : `fixed ${playerLayer}`} transition-colors duration-150 ${
                 inline ? '' :
-                isMinimized && chatDock ? 'hidden' : isMinimized
-                    ? compactMiniPlayer
-                        ? badgeClass
-                        : 'mini-bar'
+                isMinimized ? (compactMiniPlayer ? badgeClass : 'hidden')
                 : 'inset-0 bg-black flex items-center justify-center font-sans'
             }`}
             data-queue-open={(showQueue || Boolean(playlistTarget)) && !isMinimized}
@@ -1910,6 +1929,7 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
             data-embedded={inline ? 'true' : 'false'}
             data-fullscreen={isFullscreen ? 'true' : 'false'}
             data-audio-surface={!isVideo || audioOnly || videoHidden ? 'true' : 'false'}
+            data-panel-open={openPanel||undefined}
             data-controls-locked={controlsLocked ? 'true' : 'false'}
             data-mini-player-badge={isMinimized ? 'true' : 'false'}
             data-mini-player-mode={isMinimized ? miniPlayerMode : 'full'}
@@ -1931,14 +1951,16 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
             onTouchStartCapture={event=>{
                 const target=event.target as HTMLElement;
                 const t=event.touches[0];
-                swipe.current=chatIndex>=0&&!portrait&&!isMinimized&&!controlsLocked&&!openPanel&&event.touches.length===1&&!target.closest('button,input,textarea,[role=slider]')?{x:t.clientX,y:t.clientY}:undefined;
+                swipe.current=chatIndex>=0&&!portrait&&!isMinimized&&!controlsLocked&&!openPanel&&event.touches.length===1&&!target.closest('button,input,textarea,[role=slider],.progress-track-area')?{x:t.clientX,y:t.clientY,time:event.timeStamp}:undefined;
             }}
+            onTouchCancelCapture={()=>{swipe.current=undefined}}
             onTouchEndCapture={event=>{
                 const start=swipe.current,t=event.changedTouches[0];
                 swipe.current=undefined;
-                if(!start||!t)return;
-                const delta=t.clientY-start.y;
-                if(Math.abs(delta)>65&&Math.abs(delta)>Math.abs(t.clientX-start.x)*1.5)stepChatMedia(file.id,delta>0?1:-1);
+                if(!start||!t||openPanel||controlsLocked)return;
+                const dx=t.clientX-start.x,dy=t.clientY-start.y,elapsed=event.timeStamp-start.time;
+                if(isVideo&&isMediaSwipe(dx,dy,elapsed))stepChatMedia(file.id,dx>0?1:-1);
+                else if(isMediaSwipe(dy,dx,elapsed))stepChatMedia(file.id,dy>0?1:-1);
             }}
             onPointerDown={compactMiniPlayer ? handleBadgePointerDown : undefined}
             onPointerMove={compactMiniPlayer ? handleBadgePointerMove : undefined}
@@ -2013,7 +2035,7 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
                 )}
             </div>
 
-            {isMinimized&&chatDock&&createPortal(<div dir="rtl" className="chat-now-playing relative mx-auto flex h-16 max-w-3xl items-center gap-1 overflow-hidden px-3" role="group" aria-label="پخش در چت">
+            {(isMinimized||docking)&&chatDock&&createPortal(<div ref={dockTarget} aria-hidden={!isMinimized} dir="rtl" className="chat-now-playing relative mx-auto flex h-16 max-w-3xl items-center gap-1 overflow-hidden px-3" role="group" aria-label="پخش در چت">
                 <button {...miniSwipe} className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={restoreFromMinimized} aria-label="بازکردن پخش‌کننده">
                     <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl">{miniCover}</span>
                     <span className="min-w-0 flex-1">
@@ -2054,37 +2076,6 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
                 </div>
             )}
 
-            {!chatDock && isMinimized && miniPlayerMode === 'bar' && (
-                <div dir="rtl" className="mini-bar-content" role="group" aria-label="نوار پخش">
-                    <button {...miniSwipe} onClick={restoreFromMinimized} className="mini-bar-media" title="بازکردن پخش‌کننده">
-                        <span className="mini-bar-cover">{miniCover}</span>
-                        <span className="min-w-0">
-                            <strong dir="auto" className="block truncate">{cleanFileName}</strong>
-                            <span className="mini-bar-meta">
-                                {artist ? <bdi className="truncate">{artist}</bdi> : artistPlaceholder}
-                                <bdi dir="ltr" className="font-player">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
-                            </span>
-                        </span>
-                    </button>
-                    <div dir="ltr" className="mini-bar-transport">
-                        <button onClick={playPrevious} disabled={!hasQueue} title="قبلی" aria-label="قبلی"><SkipBack/></button>
-                        <button onClick={togglePlay} className="mini-bar-play" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause/> : <Play/>}</button>
-                        <button onClick={playNext} disabled={!hasQueue} title="بعدی" aria-label="بعدی"><SkipForward/></button>
-                    </div>
-                    <div className="mini-bar-actions">
-                        <div id="komod-transfer-dock" className="flex max-w-[6.5rem] shrink-0 items-center gap-1 overflow-hidden" aria-label="وضعیت انتقال‌ها" />
-                        {minimizedReader && (
-                            <div className="mini-bar-reader relative flex shrink-0 items-center border-r border-white/10 pr-2">
-                                <button onClick={onRestoreReader} className="flex h-10 max-w-36 items-center gap-1.5 rounded-xl px-1.5 transition hover:bg-white/[.05]" title="بازکردن متن"><FileText className="h-5 w-5 shrink-0" /><span dir="auto" className="max-w-20 truncate text-xs">{minimizedReader.file_name}</span></button>
-                                <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
-                            </div>
-                        )}
-                        <button onClick={onClose} title="بستن پخش" aria-label="بستن پخش"><X/></button>
-                    </div>
-                    <div dir="ltr" className="mini-bar-progress" aria-hidden="true"><span style={{width:`${progressPercent}%`}} /></div>
-                </div>
-            )}
-
             {!isMinimized && <div className="komod-panel-shade" data-active={Boolean(openPanel && openPanel !== 'caption')} aria-hidden="true" />}
 
             {!error && !isMinimized && (
@@ -2092,6 +2083,7 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
                     {portrait ? <div className="portrait-video">
                         {!controlsLocked && <>
                             <PortraitGestures key={playbackEntryKey} video={videoRef} speed={savedSpeed}
+                                onPackSwipe={chatIndex>=0?step=>stepChatMedia(file.id,step):onPackSwipe}
                                 locked={lockedEntry===playbackEntryKey} onLock={locked=>setLockedEntry(locked?playbackEntryKey:null)}
                                 playing={isPlaying} loading={isLoading} blocked={Boolean(openPanel)}
                                 toggle={togglePlay} onSkip={skipByDoubleTap} onQuickMenu={() => { ignoreHoldClick.current = true; setQuickMenu(true); }} navigate={navigateVideo} available={step=>neighbors[step]>=0}/>
@@ -2252,7 +2244,39 @@ function MediaPlayerContent({ file, publicPlayback=false, onClose, isMinimized, 
                 localQueue={localQueue} onPick={move} file={file} playing={isPlaying} onToggle={togglePlay} readOnly={readOnlyWorkspace} onClose={() => setShowQueue(false)} />}</SheetPresence>
             </div>
         </div>
-    );
+        {!chatDock && (isMinimized || docking) && miniPlayerMode === 'bar' && (
+            <div ref={dockTarget} aria-hidden={!isMinimized} className="mini-player mini-bar fixed z-[120]" data-mini-player-mode="bar">
+                <div dir="rtl" className="mini-bar-content" role="group" aria-label="نوار پخش">
+                    <button {...miniSwipe} onClick={restoreFromMinimized} className="mini-bar-media" title="بازکردن پخش‌کننده">
+                        <span className="mini-bar-cover">{miniCover}</span>
+                        <span className="min-w-0">
+                            <strong dir="auto" className="block truncate">{cleanFileName}</strong>
+                            <span className="mini-bar-meta">
+                                {artist ? <bdi className="truncate">{artist}</bdi> : artistPlaceholder}
+                                <bdi dir="ltr" className="font-player">{formatPersianMetaTime(safeCurrentTime)} / {formatPersianMetaTime(safeDuration)}</bdi>
+                            </span>
+                        </span>
+                    </button>
+                    <div dir="ltr" className="mini-bar-transport">
+                        <button onClick={playPrevious} disabled={!hasQueue} title="قبلی" aria-label="قبلی"><SkipBack/></button>
+                        <button onClick={togglePlay} className="mini-bar-play" title={isPlaying ? 'مکث' : 'پخش'} aria-label={isPlaying ? 'مکث' : 'پخش'}>{isPlaying ? <Pause/> : <Play/>}</button>
+                        <button onClick={playNext} disabled={!hasQueue} title="بعدی" aria-label="بعدی"><SkipForward/></button>
+                    </div>
+                    <div className="mini-bar-actions">
+                        <div id="komod-transfer-dock" className="flex max-w-[6.5rem] shrink-0 items-center gap-1 overflow-hidden" aria-label="وضعیت انتقال‌ها" />
+                        {minimizedReader && (
+                            <div className="mini-bar-reader relative flex shrink-0 items-center border-r border-white/10 pr-2">
+                                <button onClick={onRestoreReader} className="flex h-10 max-w-36 items-center gap-1.5 rounded-xl px-1.5 transition hover:bg-white/[.05]" title="بازکردن متن"><FileText className="h-5 w-5 shrink-0" /><span dir="auto" className="max-w-20 truncate text-xs">{minimizedReader.file_name}</span></button>
+                                <button onClick={onCloseReader} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-dark-950 text-dark-300 shadow-lg hover:text-red-300" title="بستن متن" aria-label="بستن متن"><X className="h-2.5 w-2.5" /></button>
+                            </div>
+                        )}
+                        <button onClick={onClose} title="بستن پخش" aria-label="بستن پخش"><X/></button>
+                    </div>
+                    <div dir="ltr" className="mini-bar-progress" aria-hidden="true"><span style={{width:`${progressPercent}%`}} /></div>
+                </div>
+            </div>
+        )}
+    </>);
 }
 
 function CommentIcon() {

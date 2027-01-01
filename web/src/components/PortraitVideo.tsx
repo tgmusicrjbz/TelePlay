@@ -4,6 +4,7 @@ import SyncedText from './SyncedText';
 import { useSheetDrag } from './useSheetDrag';
 import { useFilterSlide } from './useFilterSlide';
 import { useAppStore } from '../lib/store';
+import {isMediaSwipe} from '../lib/mediaSwipe';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { ArrowRight, ChevronsUpDown, LockKeyhole, Play, UnlockKeyhole, X } from 'lucide-react';
 
@@ -34,11 +35,12 @@ interface Props {
     toggle: () => void;
     onSkip: (seconds: -10 | 10) => void;
     onQuickMenu?: () => void;
+    onPackSwipe?: (step:1|-1) => void;
     available?: (direction: 1 | -1) => boolean;
     navigate: (direction: 1 | -1) => void;
 }
 
-export function PortraitGestures({ video, playing, loading, blocked, speed, locked, onLock, toggle, onSkip, navigate, available, onQuickMenu }: Props) {
+export function PortraitGestures({ video, playing, loading, blocked, speed, locked, onLock, toggle, onSkip, navigate, available, onQuickMenu, onPackSwipe }: Props) {
     const gesture = useRef<Gesture | null>(null);
     const pendingTap = useRef<{ seconds: -10 | 10; timer: number }>();
     const cancelTap = () => {
@@ -156,6 +158,10 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, lock
             press.moved = true;
             const target = planeRef.current;
             if (!target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            if (onPackSwipe && Math.abs(event.clientX-press.x) > Math.abs(dy)) {
+                target.style.transform = '';
+                return;
+            }
             const edge = available && !available(dy>0?1:-1);
             const offset = Math.max(-press.height, Math.min(press.height, press.initialOffset-dy));
             const travel = edge ? offset * .38 / (1 + Math.abs(offset) / (press.height * .25)) : offset;
@@ -181,8 +187,14 @@ export function PortraitGestures({ video, playing, loading, blocked, speed, lock
         const delta = dy - press.initialOffset;
         const step = delta>0?1:-1;
         const velocity = Math.abs(dy)/Math.max(1,event.timeStamp-press.started);
-        const swipe = !cancelled && Math.abs(delta)>Math.abs(dx)*1.2 &&
-            (Math.abs(delta)>Math.min(100,press.height*.14) || (Math.abs(delta)>38 && velocity>.5));
+        if (!cancelled && onPackSwipe && isMediaSwipe(dx,dy,event.timeStamp-press.started)) {
+            resetMotion();
+            onPackSwipe(dx>0?1:-1);
+            return;
+        }
+        const swipe = !cancelled && (onPackSwipe ? isMediaSwipe(delta,dx,event.timeStamp-press.started)
+            : Math.abs(delta)>Math.abs(dx)*1.2 &&
+                (Math.abs(delta)>Math.min(100,press.height*.14) || (Math.abs(delta)>38 && velocity>.5)));
         const target = planeRef.current;
         if (!press.initialOffset && !swipe && !cancelled && !press.moved && Math.hypot(dx,dy)<=12) {
             const seconds = press.skipSeconds;

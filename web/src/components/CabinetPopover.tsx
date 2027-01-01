@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function CabinetPopover({ anchor, label, onClose, children, above = false, compact = false, toolbar = false, panelClassName = '', focusKey }: {
+export default function CabinetPopover({ anchor, label, onClose, children, above = false, compact = false, centered = false, toolbar = false, panelClassName = '', focusKey }: {
     anchor: HTMLElement | { left: number; right: number; top: number; bottom: number };
     label: string;
     onClose: () => void;
     children: ReactNode;
     above?: boolean;
     compact?: boolean;
+    centered?: boolean;
     toolbar?: boolean;
     panelClassName?: string;
     focusKey?: string;
@@ -31,8 +32,8 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
                 closeRef.current();
                 return;
             }
-            const aligned = toolbar ? (innerWidth - width) / 2 : compact && rect.left + width <= innerWidth - edge ? rect.left : rect.right - width;
-            const below = rect.bottom + edge;
+            const aligned = centered ? (rect.left + rect.right - width) / 2 : toolbar ? (innerWidth - width) / 2 : compact && rect.left + width <= innerWidth - edge ? rect.left : rect.right - width;
+            const below = rect.bottom + (centered ? 4 : edge);
             const upper = rect.top - height - edge;
             const preferred = above ? upper : below;
             const alternate = above ? below : upper;
@@ -66,7 +67,7 @@ export default function CabinetPopover({ anchor, label, onClose, children, above
             window.removeEventListener('scroll', place, true);
             if (panel.contains(document.activeElement)) previous?.focus({ preventScroll: true });
         };
-    }, [anchor, above, compact, toolbar]);
+    }, [anchor, above, compact, centered, toolbar]);
     useLayoutEffect(() => {
         if (positioned) ref.current?.focus({ preventScroll: true });
     }, [anchor, focusKey, positioned]);

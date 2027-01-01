@@ -30,7 +30,7 @@
 .queue-heading, .queue-item, .queue-play { display: flex; align-items: center; }
 .queue-heading { min-height: 48px; gap: 6px; }
 .queue-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 5px; padding-inline-start: 10px; }
-.queue-actions small { margin-inline-end: auto; }
+.playback-queue .queue-actions small { margin-inline-end: auto; color: var(--queue-accent); }
 .queue-actions button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding-inline: 9px; font-size: 13px; border-radius: 12px; }
 .playback-queue .queue-actions svg { width: 17px; height: 17px; color: var(--queue-accent); }
 .queue-heading h2 { font-size: 16px; font-weight: 750; }

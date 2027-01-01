@@ -22,7 +22,7 @@ from app.auth import create_access_token
 from app.config import get_settings
 from app.database import Base, get_db
 from app.models import File, RemoteApiKey, User
-from app.routers import remote, remote_keys
+from app.routers import accounts, remote, remote_keys
 
 
 def bearer(token):
@@ -51,6 +51,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
                 yield db
 
         app = FastAPI()
+        app.include_router(accounts.router, prefix="/api")
         app.include_router(remote_keys.router, prefix="/api")
         app.mount("/api/v1", remote.api)
         app.dependency_overrides[get_db] = test_db
@@ -99,6 +100,31 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
             (await db.get(User, 1)).auth_version += 1
             await db.commit()
         await self.call("GET", "/folders", 401)
+
+    async def test_admin_enrolment_through_first_quota_rejection(self):
+        payload = {"telegram_id": 303, "display_name": "Test member"}
+        denied = await self.client.post("/api/admin/users", headers=bearer(create_access_token(202)), json=payload)
+        self.assertEqual(denied.status_code, 403)
+        response = await self.client.post("/api/admin/users", headers=self.jwt, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        added = response.json()
+        self.assertTrue(added["is_active"])
+        self.assertFalse(added["is_admin"])
+        member = bearer(create_access_token(303))
+        self.assertEqual((await self.client.put(self.key_url, headers=member)).status_code, 403)
+        url = f"/api/automation/users/{added['id']}"
+        grant = await self.client.put(url, headers=self.jwt, json={"limits": {"read": 1}})
+        self.assertEqual(grant.status_code, 200, grant.text)
+        key = await self.client.put(self.key_url, headers=member)
+        self.assertEqual(key.status_code, 200, key.text)
+        self.headers = bearer(key.json()["token"])
+        await self.call("GET", "/accounts/preferences", 403)
+        await self.call("GET", "/files")
+        await self.call("GET", "/files", 429)
+        usage = await self.client.get(url, headers=self.jwt)
+        self.assertEqual(usage.json()["used"], {"read": 1})
+        self.assertEqual((await self.client.delete(self.key_url, headers=member)).status_code, 204)
+        await self.call("GET", "/files", 401)
 
     async def test_granted_scopes_usage_and_revocation(self):
         member = bearer(create_access_token(202))

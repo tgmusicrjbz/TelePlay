@@ -316,7 +316,7 @@ function TagFiles({tag,onClose}:{tag:TagDefinition;onClose:()=>void}){
     };
     return <ModalShell width="xl" title={`#${tag.name}`} onClose={onClose} footer={<div className="flex flex-wrap items-center gap-2">
         <button disabled={page<=1||isFetching} className="btn-icon" aria-label="صفحه قبل" onClick={()=>setPage(page-1)}><ChevronRight className="h-4 w-4"/></button>
-        <span className="text-xs">{count(page)} از {count(Math.max(1,Math.ceil((data?.total||0)/(data?.per_page||50))))}</span>
+        <span className="item-counter text-xs">{count(page)} از {count(Math.max(1,Math.ceil((data?.total||0)/(data?.per_page||50))))}</span>
         <button disabled={!data||page*data.per_page>=data.total||isFetching} className="btn-icon" aria-label="صفحه بعد" onClick={()=>setPage(page+1)}><ChevronLeft className="h-4 w-4"/></button>
         <button disabled={!selected.size||isFetching||batch.isPending} className={`mr-auto text-xs disabled:opacity-50 ${adding?'btn-primary':'btn-secondary text-red-300'}`} onClick={()=>void apply()}>
             {adding?'افزودن تگ به':'برداشتن تگ از'} {count(selected.size)} فایل

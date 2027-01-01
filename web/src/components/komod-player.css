@@ -151,7 +151,7 @@
 }
 
 .komod-player .counter-pill strong {
-  color: var(--komod-accent-soft);
+  color: rgb(var(--accent-ink, var(--primary-300)));
   font-weight: 700;
 }
 
@@ -1013,6 +1013,8 @@
 .komod-player [data-player-backdrop] {
   position: absolute;
   inset: -3rem;
+  /* Keep the blurred cover on its own layer while the player moves. */
+  will-change: transform;
   background-size: cover;
   background-position: center;
   filter: blur(48px);
@@ -1481,7 +1483,7 @@
 .komod-player .audio-desktop-timer, .komod-player .audio-source { display: none; }
 .komod-player .audio-layout :is(.icon-btn, .speed-pill, .time-label, .counter-pill) { color: rgb(var(--dark-200)); }
 .komod-player .audio-layout .counter-pill { background: transparent; border: 0; font-size: .85rem; }
-.komod-player .audio-layout :is(.counter-pill strong, .icon-btn.active, .speed-pill.active) { color: var(--audio-ink); }
+.komod-player .audio-layout :is(.icon-btn.active, .speed-pill.active) { color: var(--audio-ink); }
 .komod-player .audio-layout .eq-bar { background: var(--audio-ink); }
 .komod-player .audio-layout .progress-track { background: rgb(var(--app-white) / .18); }
 .komod-player .audio-layout .progress-fill { background: rgb(var(--primary-500)); }
@@ -1624,6 +1626,8 @@
 
 /* The portrait viewport uses the same gesture surface for all video ratios. */
 .komod-player[data-portrait] { overscroll-behavior: contain; }
+.komod-player[data-embedded="true"][data-media-kind="video"] .komod-media-plane,
+.komod-player[data-embedded="true"][data-media-kind="video"]:not([data-panel-open]) .komod-player-surface,
 .komod-player[data-portrait] .komod-media-plane { touch-action: none; }
 .komod-player[data-portrait] .portrait-touch[aria-disabled="true"] { cursor: default; }
 .komod-player[data-controls-locked="true"] .komod-lock-slot { display: flex; }

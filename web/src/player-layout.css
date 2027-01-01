@@ -33,6 +33,7 @@
 
 [data-main-scroll] > .max-w-7xl { max-width: 64rem; }
 
+.mini-bar[aria-hidden="true"], .chat-now-playing[aria-hidden="true"] { pointer-events: none; }
 /* The badge remains independently draggable. Only the bar joins the dock. */
 .mini-player.mini-bar {
   container: mini-bar / inline-size;
@@ -53,13 +54,12 @@
     box-shadow: 0 -5px 18px rgb(0 0 0 / .07);
   }
   body:has(.mini-player.mini-bar) .komod-bottom-dock {
-    border-top: 0;
+    border-top-color: transparent;
     border-radius: 0 0 var(--dock-radius) var(--dock-radius);
     background: rgb(var(--dark-900));
   }
   body:has(.mini-player.mini-bar) .komod-dock-item[data-section="files"] .komod-dock-icon {
     transform: none;
-    width: clamp(42px, 12vw, 48px);
   }
 }
 @media (min-width: 768px) {

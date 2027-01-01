@@ -539,6 +539,27 @@ it('keeps the quick sheet open on release, changes speed and opens the queue', (
     player.unmount();
 });
 
+it.each(['audio','video'])('mounts one stable bar throughout the %s collapse',async type=>{
+    localStorage.setItem('komod-mini-player-default','bar');
+    const view=renderPortraitPlayer(null,type);
+    const player=view.container.querySelector<HTMLElement>('.komod-player')!;
+    const media=player.querySelector(type);
+    let finish!:()=>void;
+    const finished=new Promise<void>(resolve=>{finish=resolve});
+    const animate=vi.fn(()=>({finished,cancel:vi.fn()}));
+    Object.assign(player,{animate});
+    fireEvent.click(view.getByLabelText('کوچک‌نمایی'));
+    const bar=view.container.querySelector('.mini-bar')!;
+    expect(bar).toHaveAttribute('aria-hidden','true');
+    expect(animate).toHaveBeenCalledWith([expect.anything(),expect.objectContaining({opacity:0})],expect.anything());
+    await act(async()=>finish());
+    expect(view.container.querySelector('.mini-bar')).toBe(bar);
+    expect(bar).toHaveAttribute('aria-hidden','false');
+    expect(view.container.querySelector(type)).toBe(media);
+    expect(useAppStore.getState().isPlayerMinimized).toBe(true);
+    view.unmount();
+});
+
 it('docks controls in the chat and restores without recreating the media element',()=>{
     const dock=document.createElement('div');
     useChatMedia.setState({dock});

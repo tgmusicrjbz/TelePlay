@@ -156,6 +156,23 @@ it('shows the actual items in each full-screen chat section and opens the chosen
     view.unmount();
 });
 
+it('requests embedded artwork for audio without a thumbnail in the chat profile',()=>{
+    const room={...pack,name:'صداهای من',items:[
+        {id:3,file:{id:45,user_id:8,file_type:'audio',file_name:'music.mp3',file_size:500,thumbnail_url:null}}
+    ]} as Pack;
+    const view=render(<QueryClientProvider client={new QueryClient()}>
+        <PackChat drawer pack={room} menu={vi.fn()} toggle={vi.fn()} close={vi.fn()} thumbnail={()=>null}/>
+    </QueryClientProvider>);
+    fireEvent.click(view.getByText(room.name));
+    const row=within(view.getByRole('dialog')).getByText('music.mp3').closest('button')!;
+    const cover=row.querySelector('img')!;
+    expect(cover.src).toContain('/api/stream/45/thumbnail?');
+    expect(cover.src).toContain('artwork=1');
+    fireEvent.error(cover);
+    expect(row.querySelector('img')).toBeNull();
+    expect(row.querySelector('svg')).not.toBeNull();
+});
+
 it('keeps boxes out of file selection, with direct access from search and the profile',async()=>{
     const openBox=vi.fn();
     const box={id:3,name:'خاطرات سفر',item_count:2,created_at:'2026-01-01'} as Pack;

@@ -8,11 +8,13 @@ export function playerFrame(full:DOMRect,small:DOMRect) {
     return {transform:`translate3d(${x}px,${y}px,0)`,clipPath:`inset(${height}px ${width}px round ${radius}px)`,opacity:.35};
 }
 
-export function collapsePlayer(player:HTMLElement, bounds:DOMRect, previous?:Animation){
+export function collapsePlayer(player:HTMLElement, bounds:DOMRect, previous?:Animation, dockVisible=false){
     const style=getComputedStyle(player);
     const start={transform:style.transform,opacity:style.opacity,clipPath:style.clipPath==="none"?"inset(0 round 0px)":style.clipPath};
     previous?.cancel();
-    return player.animate([start,playerFrame(player.getBoundingClientRect(),bounds)],{
+    const end=playerFrame(player.getBoundingClientRect(),bounds);
+    if(dockVisible)end.opacity=0;
+    return player.animate([start,end],{
         duration:260,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'
     });
 }
